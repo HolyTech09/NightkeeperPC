@@ -153,7 +153,7 @@ class VentanaPrincipal(QMainWindow):
         textos.setSpacing(0)
         n = QLabel("NightkeeperPC")
         n.setObjectName("marca")
-        s = QLabel("SYSTEM CARE")
+        s = QLabel("MANTENIMIENTO")
         s.setObjectName("marcaSub")
         textos.addWidget(n)
         textos.addWidget(s)
