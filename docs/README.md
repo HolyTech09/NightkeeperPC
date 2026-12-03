@@ -19,6 +19,7 @@ discusión, amenazas a la validez). Todo lo medido es reproducible con los scrip
 | 11 | [Actualizar sin supervisión, confianza de los restos, CompactOS y clonar la configuración](11-politicas-confianza-compactos-clonar.md) | diseño + prueba |
 | 12 | [Kit de drivers de red para PCs sin internet](12-kit-red-sin-internet.md) | diseño + prueba |
 | 13 | [Limpiadores de la comunidad (winapp2.ini) y actualizar como el usuario de la sesión](13-winapp2-y-pasada-de-usuario.md) | diseño + prueba |
+| 14 | [Reinstalar los programas en otra PC y avisar de versiones nuevas](14-reinstalar-programas-y-version-nueva.md) | diseño + prueba |
 
 **Cómo leerla.** Si vienes a usar el programa, basta el [README](../README.md). Si vienes a
 construir algo parecido, empieza por el 8. Si vienes por la parte de optimización, el 5 y el 6.

@@ -147,3 +147,44 @@ class DialogoReglasActualizar(QDialog):
             self.pol["saltar"] = {}
         actualizador.guardar_politicas(self.pol)
         self.accept()
+
+
+class DialogoElegir(QDialog):
+    """Lista con casillas: (texto, detalle, marcado). `elegidos()` da los indices marcados."""
+
+    def __init__(self, padre, titulo: str, nota: str, filas: list[tuple[str, str, bool]],
+                 columnas=("Programa", "Id"), si: str = "Aceptar"):
+        super().__init__(padre)
+        self.resize(760, 600)
+        capa = _base(self, titulo, nota)
+        self.t = tabla(list(columnas), estirar=0)
+        self.t.setSortingEnabled(False)
+        for i, (texto, detalle, marcado) in enumerate(filas):
+            f = self.t.rowCount()
+            self.t.insertRow(f)
+            it = celda(texto, check=marcado)
+            it.setData(Qt.UserRole + 7, i)
+            self.t.setItem(f, 0, it)
+            self.t.setItem(f, 1, celda(detalle))
+        capa.addWidget(self.t, 1)
+        fila = QHBoxLayout()
+        todos, ninguno = boton("Marcar todos"), boton("Ninguno")
+        todos.clicked.connect(lambda: self._todos(True))
+        ninguno.clicked.connect(lambda: self._todos(False))
+        fila.addWidget(todos)
+        fila.addWidget(ninguno)
+        fila.addStretch(1)
+        cancelar, aceptar = boton("Cancelar"), boton(si, principal=True)
+        cancelar.clicked.connect(self.reject)
+        aceptar.clicked.connect(self.accept)
+        fila.addWidget(cancelar)
+        fila.addWidget(aceptar)
+        capa.addLayout(fila)
+
+    def _todos(self, si: bool):
+        for f in range(self.t.rowCount()):
+            self.t.item(f, 0).setCheckState(Qt.Checked if si else Qt.Unchecked)
+
+    def elegidos(self) -> list[int]:
+        return sorted(self.t.item(f, 0).data(Qt.UserRole + 7) for f in range(self.t.rowCount())
+                      if self.t.item(f, 0).checkState() == Qt.Checked)

@@ -84,6 +84,9 @@ QWidget#barraTitulo {{ background: transparent; }}
 QPushButton#botonVentana {{ background: transparent; border: none; border-radius: 0; min-height: 0;
     min-width: 46px; max-width: 46px; padding: 0; }}
 QPushButton#botonVentana:hover {{ background: {VIDRIO_FUERTE}; }}
+QPushButton#botonVersion {{ background: rgba(34, 211, 238, 0.16); color: {ACENTO}; border: 1px solid
+    rgba(34, 211, 238, 0.45); border-radius: 12px; min-height: 0; padding: 3px 10px; font-weight: 600; }}
+QPushButton#botonVersion:hover {{ background: rgba(34, 211, 238, 0.28); }}
 QPushButton#botonCerrar {{ background: transparent; border: none; border-radius: 0; min-height: 0;
     min-width: 46px; max-width: 46px; padding: 0; border-top-right-radius: 8px; }}
 QPushButton#botonCerrar:hover {{ background: #E5484D; }}

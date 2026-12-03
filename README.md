@@ -99,6 +99,10 @@ contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo q
   servicios se respaldan antes en un `.reg` (doble clic sobre él para devolverlos) y las tareas
   programadas en un `.xml`. Antes de tocar el registro se crea un punto de restauración.
 
+**Versión nueva.** Una vez al día, al abrirlo, NightkeeperPC pregunta a GitHub si hay versión
+nueva (sin mandar nada de tu PC). Si la hay, aparece un botón arriba: baja el instalador y se
+actualiza; tu configuración se queda igual.
+
 **Actualizar programas.** Usa winget (el gestor de paquetes de Windows) para ver qué programas
 tienen versión nueva y actualizarlos sin asistentes. Los que pueden dar problemas al subir de
 versión mayor (Podman, Docker Desktop, Python) vienen desmarcados con un aviso. Con los
@@ -173,14 +177,15 @@ organización* y no se toca.
 - *Comprimir Windows (CompactOS)*: libera de 2 a 4 GB comprimiendo los archivos de Windows; lo
   recomienda en discos de 64 GB o menos. Se deshace con el mismo botón.
 - *Copiar la configuración a otras PCs*: *Exportar…* guarda en `nightkeeper.json` qué limpiar,
-  perfiles, privacidad, reglas para actualizar y la frecuencia del mantenimiento. *Importar…* la
-  aplica en otra PC.
+  perfiles, privacidad, reglas para actualizar y la frecuencia del mantenimiento, y si quieres la
+  **lista de programas** (eliges cuáles; las dependencias vienen desmarcadas). *Importar…* la
+  aplica en otra PC y ofrece instalar con winget los programas que falten.
 - *Lo que decidí conservar*: lo que marcaste para que no se vuelva a proponer (restos, proyectos,
   actualizaciones). Desde ahí se devuelve a la lista.
 
 ## Instalar en otras computadoras
 
-`Instalar NightkeeperPC 1.3.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
+`Instalar NightkeeperPC 1.5.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
 nuevo) u 11 de 64 bits**; no necesita Python. Instala en Archivos de programa, crea los accesos
 del menú Inicio (y del escritorio, si se elige) y aparece en *Configuración → Aplicaciones* para
 desinstalarlo.
@@ -188,12 +193,13 @@ desinstalarlo.
 - **Mantenimiento automático**: viene marcado *cada semana*. La PC se limpia sola aunque nadie
   abra NightkeeperPC (si estaba apagada, al prenderla). Se puede cambiar a diario o mensual, o apagar.
 - Instalación sin preguntas (para varias PCs):
-  `"Instalar NightkeeperPC 1.3.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
+  `"Instalar NightkeeperPC 1.5.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
 - **Misma configuración en varias PCs**: exporta `nightkeeper.json` en una PC ya configurada y
   ponlo junto al instalador (por ejemplo en una USB): al instalar se aplica solo.
 - **USB de mantenimiento completa**: `Instalar NightkeeperPC.exe` + `nightkeeper.json` + la
   carpeta `Drivers de red` (Drivers → Kit sin internet). Al instalar, primero se instala la red,
-  después la configuración.
+  después la configuración y, al final, si dejas marcada la casilla, se abre NightkeeperPC para
+  reinstalar los programas de la lista.
 - Al desinstalarlo quita la limpieza automática y devuelve al inicio normal los programas que
   estaban retrasados. Los datos en `Documentos\NightkeeperPC` se quedan.
 - Para generar un instalador nuevo: sube `__version__` en `nightkeeper\__init__.py` y ejecuta

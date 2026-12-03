@@ -23,6 +23,7 @@ quien intente algo parecido.
 | F13 | DLL imborrables | extensiones de shell cargadas en `explorer.exe` | `MoveFileEx(DELAY_UNTIL_REBOOT)` en vez de reiniciar el Explorador | no interrumpas al usuario para algo que el reinicio resuelve |
 | F14 | El instalador salió como «Instalar NightkeeperPC .exe» | `for /f` + sustituciones con comillas en `cmd` | pedir la versión a Python | evita la aritmética de cadenas en `cmd` |
 | F15 | Un programa medido creó una carpeta `sentry_db_*` en el directorio de trabajo | hereda el `cwd` del lanzador | lanzar con `cwd` neutro | los procesos hijos heredan tu `cwd` |
+| F17 | Al reinstalar programas «faltaban» 43 de 46 que sí estaban | el lector de tablas de winget cortaba en el primer renglón sin la última columna; en `winget list` los programas sin origen no la tienen | una fila es fila si hay un espacio justo antes de la columna del id (§14.1) | prueba un lector con todas las salidas que va a leer, no solo con la que lo motivó |
 | F16 | El código de salida de winget en la cuenta del usuario llegaba vacío | `echo %errorlevel%> f` con código 0 es `echo 0> f`: cmd redirige el descriptor 0 | `>"f" echo %errorlevel%` (§13.2) | en cmd, un dígito pegado a `>` es un descriptor |
 
 ## 8.2 Fallos de diseño (los caros)

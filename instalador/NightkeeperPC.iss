@@ -62,7 +62,9 @@ Filename: "{app}\{#Exe}"; Parameters: "--programar mensual"; Flags: runhidden wa
 Filename: "{app}\{#Exe}"; Parameters: "--instalar-kit ""{src}\Drivers de red"""; Flags: runhidden waituntilterminated; Check: DirExists(ExpandConstant('{src}\Drivers de red')); StatusMsg: "Instalando drivers de red sin internet…"
 ; si junto al instalador hay un nightkeeper.json (exportado desde otra PC), se copia esa configuracion
 Filename: "{app}\{#Exe}"; Parameters: "--importar ""{src}\nightkeeper.json"""; Flags: runhidden waituntilterminated; Check: FileExists(ExpandConstant('{src}\nightkeeper.json')); StatusMsg: "Copiando la configuración…"
-Filename: "{app}\{#Exe}"; Description: "Abrir {#Nombre}"; Flags: nowait postinstall skipifsilent
+; y, si el usuario lo deja marcado, reinstalar los programas que traiga ese archivo (abre la ventana)
+Filename: "{app}\{#Exe}"; Parameters: "--reinstalar-programas ""{src}\nightkeeper.json"""; Description: "Abrir {#Nombre} y reinstalar los programas de nightkeeper.json"; Flags: nowait postinstall skipifsilent; Check: FileExists(ExpandConstant('{src}\nightkeeper.json'))
+Filename: "{app}\{#Exe}"; Description: "Abrir {#Nombre}"; Flags: nowait postinstall skipifsilent; Check: not FileExists(ExpandConstant('{src}\nightkeeper.json'))
 
 [UninstallRun]
 ; quita la limpieza automatica y devuelve al inicio normal los programas que NightkeeperPC retrasaba

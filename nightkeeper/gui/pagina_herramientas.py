@@ -111,7 +111,8 @@ class PaginaHerramientas(Pagina):
                          "existen.", self.b_accesos),
             _herramienta("Copiar la configuración a otras PCs",
                          "Qué limpiar, perfiles, privacidad, reglas para actualizar y mantenimiento "
-                         "automático. Deja «nightkeeper.json» junto al instalador y se aplica solo.",
+                         "automático, y si quieres la lista de programas para reinstalarlos. Deja "
+                         "«nightkeeper.json» junto al instalador y se aplica solo.",
                          self.b_exportar, self.b_importar),
             _herramienta("Lo que decidí conservar",
                          "Lo que marcaste para que NightkeeperPC no te lo vuelva a proponer. Desde aquí lo "
@@ -269,24 +270,46 @@ class PaginaHerramientas(Pagina):
                  self._fallo, lambda t: self.estado.setText(t))
 
     def exportar(self):
-        from PySide6.QtWidgets import QFileDialog
         from ..core import configuracion
         ruta, _ = QFileDialog.getSaveFileName(self, "Guardar configuración",
                                               str(perfil.carpeta("Desktop") / "nightkeeper.json"),
                                               "Configuración (*.json)")
         if not ruta:
             return
+        if not preguntar(self, "Exportar", "¿Incluir también la lista de programas instalados? En la "
+                         "otra PC se podrán reinstalar todos con winget (eliges cuáles).",
+                         si="Incluir programas", no="Solo la configuración"):
+            self._guardar_export(ruta, None)
+            return
+        self.ocupado("Armando la lista de programas con winget…")
+        from ..core import programas
+        en_fondo(lambda _: programas.instalados(), lambda lista: self._elegir_export(ruta, lista),
+                 self._fallo)
+
+    def _elegir_export(self, ruta, lista):
+        from .dialogos import DialogoElegir
+        self.libre("")
+        d = DialogoElegir(self, "Programas para la otra PC",
+                          f"{len(lista)} programas que winget sabe reinstalar. Las dependencias "
+                          "(Visual C++, runtimes, WebView…) vienen desmarcadas: cada programa instala "
+                          "las que necesita.", [(p.nombre, p.id, p.marcado) for p in lista],
+                          si="Guardar")
+        if d.exec():
+            self._guardar_export(ruta, [lista[i] for i in d.elegidos()])
+
+    def _guardar_export(self, ruta, lista):
+        from ..core import configuracion
         try:
-            configuracion.exportar(Path(ruta))
+            configuracion.exportar(Path(ruta), lista)
         except Exception as e:     # noqa: BLE001
             informar(self, "Exportar", str(e), error=True)
             return
-        informar(self, "Exportar", f"Guardado en:\n{ruta}\n\nPara otra PC: cópialo junto a «Instalar "
-                 "NightkeeperPC.exe» con el nombre nightkeeper.json (se aplica al instalar), o usa "
-                 "«Importar…» allá.")
+        extra = f"\n\nIncluye {len(lista)} programas para reinstalar." if lista else ""
+        informar(self, "Exportar", f"Guardado en:\n{ruta}{extra}\n\nPara otra PC: cópialo junto a "
+                 "«Instalar NightkeeperPC.exe» con el nombre nightkeeper.json (se aplica al instalar), "
+                 "o usa «Importar…» allá.")
 
     def importar(self):
-        from PySide6.QtWidgets import QFileDialog
         from ..core import configuracion
         ruta, _ = QFileDialog.getOpenFileName(self, "Elegir configuración", str(perfil.carpeta("Desktop")),
                                               "Configuración (*.json)")
@@ -295,10 +318,53 @@ class PaginaHerramientas(Pagina):
                                      "actualizar y mantenimiento). ¿Continuar?", si="Importar"):
             return
         self.ocupado("Importando…")
-        en_fondo(lambda _: configuracion.importar(Path(ruta)),
-                 lambda hecho: (self.libre("Configuración importada."),
-                                informar(self, "Importar", "\n".join(hecho) or "El archivo no traía nada.")),
-                 self._fallo)
+
+        def fin(hecho):
+            self.libre("Configuración importada.")
+            informar(self, "Importar", "\n".join(hecho) or "El archivo no traía nada.")
+            self.reinstalar_programas(Path(ruta))
+
+        en_fondo(lambda _: configuracion.importar(Path(ruta)), fin, self._fallo)
+
+    def reinstalar_programas(self, ruta: Path):
+        """Instala con winget los programas de nightkeeper.json que falten en esta PC."""
+        from ..core import actualizador, configuracion, programas
+        try:
+            lista = configuracion.programas_del_archivo(ruta)
+        except (OSError, ValueError) as e:
+            self.mostrar_fallo(str(e))
+            return
+        if not lista:
+            return
+        if not actualizador.disponible():
+            self.mostrar_fallo("Este Windows no tiene winget: instala «Instalador de aplicación» "
+                               "desde la Microsoft Store para reinstalar los programas.")
+            return
+        self.ocupado("Viendo qué programas faltan…")
+        en_fondo(lambda _: programas.faltantes(lista), self._elegir_reinstalar, self._fallo)
+
+    def _elegir_reinstalar(self, faltan):
+        from ..core import programas
+        from .dialogos import DialogoElegir
+        if not faltan:
+            self.libre("Todos los programas del archivo ya están instalados.")
+            return
+        self.libre("")
+        d = DialogoElegir(self, "Reinstalar programas",
+                          f"Faltan {len(faltan)} programas del archivo. Se instalan con winget, sin "
+                          "asistentes, uno por uno (puede tardar).",
+                          [(p.nombre, p.id, True) for p in faltan], si="Instalar")
+        if not d.exec():
+            return
+        elegidos = [faltan[i] for i in d.elegidos()]
+        if not elegidos:
+            return
+        self._bloquear(True)
+        self.ocupado("Instalando programas…")
+        self._ver_log(f"Instalando {len(elegidos)} programas… al terminar aquí aparece el resultado.")
+        en_fondo(lambda avisar: programas.informe(programas.instalar(elegidos, avisar)),
+                 lambda t: (self._bloquear(False), self.libre("Listo."), self._ver_log(t)),
+                 self._fallo, lambda t: self.estado.setText(t))
 
     def compact(self):
         activo = her.compactos_activo()

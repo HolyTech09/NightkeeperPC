@@ -297,3 +297,28 @@ FileKey1=%AppData%\MiApp\cache|*.bin
         c.cubiertas = (str(app / "cache").lower() + "\\",)
     assert cats[0].analizar().elementos == 0
     assert L._os_coincide("6.2|", (10, 0)) and not L._os_coincide("|6.1", (10, 0))
+
+
+def test_lista_de_programas_desmarca_dependencias_y_valida_ids():
+    from nightkeeper.core import programas as pr
+    datos = {"Sources": [
+        {"SourceDetails": {"Name": "winget"}, "Packages": [
+            {"PackageIdentifier": "7zip.7zip"}, {"PackageIdentifier": "Microsoft.VCRedist.2015+.x64"},
+            {"PackageIdentifier": "Microsoft.WindowsAppRuntime.1.8"}, {"PackageIdentifier": "7zip.7zip"}]},
+        {"SourceDetails": {"Name": "msstore"}, "Packages": [{"PackageIdentifier": "9NBLGGH4LS1F"}]}]}
+    lista = pr.parsear_export(datos)
+    assert [(p.id, p.marcado) for p in lista] == [("7zip.7zip", True), ("Microsoft.VCRedist.2015+.x64", False),
+                                                  ("Microsoft.WindowsAppRuntime.1.8", False), ("9NBLGGH4LS1F", True)]
+    assert lista[3].fuente == "msstore"
+    # lo que llega de un archivo: ids raros (comillas, espacios, «&») no pasan a la linea de comandos
+    leidos = pr.desde_json([p.dict() for p in lista] + [{"id": "x & del *"}, {"id": "a\"b"}, {"nombre": "sin id"},
+                                                        {"id": "Ok.App", "fuente": "otra"}])
+    assert [p.id for p in leidos][-1] == "Ok.App" and leidos[-1].fuente == "winget" and len(leidos) == 5
+
+
+def test_version_nueva_compara_numeros_y_elige_el_instalador():
+    from nightkeeper.core import version_nueva as vn
+    assert vn.mas_nueva("1.10.0", "1.9.3") and not vn.mas_nueva("v1.4.0", "1.4.0") and vn.mas_nueva("2", "1.9")
+    rel = {"assets": [{"name": "NightkeeperPC.exe", "browser_download_url": "x", "size": 1},
+                      {"name": "Instalar.NightkeeperPC.1.5.0.exe", "browser_download_url": "y", "size": 2}]}
+    assert vn.elegir_instalador(rel) == ("Instalar.NightkeeperPC.1.5.0.exe", "y", 2)

@@ -43,6 +43,12 @@ class BarraTitulo(QWidget):
         c.setContentsMargins(0, 0, 0, 0)
         c.setSpacing(0)
         c.addStretch(1)
+        self.b_version = QPushButton("")
+        self.b_version.setObjectName("botonVersion")
+        self.b_version.setCursor(Qt.PointingHandCursor)
+        self.b_version.hide()
+        c.addWidget(self.b_version)
+        c.addSpacing(8)
         self.b_min = self._boton("minimizar", "botonVentana", ventana.showMinimized)
         self.b_max = self._boton("maximizar", "botonVentana", self.alternar)
         self.b_cerrar = self._boton("cerrar", "botonCerrar", ventana.close)
@@ -219,6 +225,9 @@ class VentanaPrincipal(QMainWindow):
         self.panel.ir_a.connect(self.ir_a_nombre)
         self._bandeja()
         self._vigilar_instalaciones()
+        self.version_nueva: dict | None = None
+        self.barra.b_version.clicked.connect(self._actualizar_app)
+        QTimer.singleShot(8000, self._revisar_version)
 
     # ------------------------------------------------------------ ventana
     def showEvent(self, e):
@@ -297,6 +306,48 @@ class VentanaPrincipal(QMainWindow):
         self.showNormal()
         self.raise_()
         self.activateWindow()
+
+    # ------------------------------------------------------------ version nueva
+    def _revisar_version(self):
+        from ..core import version_nueva
+
+        def listo(datos):
+            self.version_nueva = datos
+            if datos:
+                self.barra.b_version.setText(f"  NightkeeperPC {datos['version']} disponible  ")
+                self.barra.b_version.setToolTip("Bajar e instalar la versión nueva.")
+                self.barra.b_version.show()
+
+        en_fondo(lambda _: version_nueva.revisar(), listo, lambda _: None)   # sin internet: nada
+
+    def _actualizar_app(self):
+        from ..core import version_nueva
+        from .comunes import preguntar
+        d = self.version_nueva
+        if not d:
+            return
+        notas = (d.get("notas") or "").strip()
+        texto = (f"Hay NightkeeperPC {d['version']} (tienes la {version_nueva.__version__}).\n\n"
+                 + (notas[:900] + "\n\n" if notas else "")
+                 + "Se baja el instalador desde GitHub y se abre; NightkeeperPC se cierra para "
+                 "actualizarse. Tu configuración se queda igual.")
+        if not preguntar(self, "Versión nueva", texto, si="Actualizar"):
+            return
+        self.barra.b_version.setEnabled(False)
+
+        def listo(ruta):
+            import subprocess
+            subprocess.Popen([str(ruta)], close_fds=True)
+            self.salir()
+
+        def fallo(t):
+            self.barra.b_version.setEnabled(True)
+            self.barra.b_version.setText(f"  NightkeeperPC {d['version']} disponible  ")
+            from .comunes import informar
+            informar(self, "Versión nueva", t, error=True)
+
+        en_fondo(lambda avisar: version_nueva.bajar(d, avisar), listo, fallo,
+                 lambda t: self.barra.b_version.setText(f"  {t}  "))
 
     def salir(self):
         self.salir_de_verdad = True

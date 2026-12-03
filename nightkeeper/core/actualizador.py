@@ -55,10 +55,16 @@ def _tabla(salida: str) -> list[list[str]]:
             inicios = [m.start() for m in re.finditer(r"\S+", cab)]
             filas = []
             for l in lineas[i + 1:]:
-                if not l.strip() or len(l) < inicios[-1]:
+                if not l.strip():
                     if filas:
                         break
                     continue
+                if len(inicios) < 2 or len(l) <= inicios[1] or l[inicios[1] - 1] != " ":
+                    if filas:       # pie («27 actualizaciones disponibles.»): texto corrido
+                        break
+                    continue
+                # en `winget list` los programas sin origen (MSIX, instalados a mano) no llegan a
+                # la última columna: siguen siendo filas, no el final de la tabla
                 cortes = inicios + [len(l)]
                 filas.append([l[cortes[j]:cortes[j + 1]].strip() for j in range(len(inicios))])
             return filas

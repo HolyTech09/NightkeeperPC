@@ -3,6 +3,8 @@ UniGetUI). Solo lo que tiene sentido en otra PC: que limpiar, perfiles, reglas d
 privacidad, frecuencia del mantenimiento y programas que no se actualizan. No viaja lo que es de
 esta maquina (programas retrasados, historial, respaldos, restos conservados por ruta).
 
+Opcionalmente lleva la lista de programas (`programas`) para reinstalarlos con winget.
+
 El instalador importa solo `nightkeeper.json` si esta junto a el: copiar ambos a una USB basta
 para clonar la configuracion en varias PCs.
 """
@@ -24,7 +26,7 @@ def _marcas_efectivas() -> dict[str, bool]:
     return {c.clave: bool(m.get(c.clave, c.marcada)) for c in limpieza.todas()}
 
 
-def exportar(destino: Path) -> dict:
+def exportar(destino: Path, programas: list | None = None) -> dict:
     cfg = rendimiento.cargar_config()
     from dataclasses import asdict
     datos = {
@@ -37,6 +39,8 @@ def exportar(destino: Path) -> dict:
         "privacidad": [e.ajuste.clave for e in privacidad.estados() if e.activo and not e.empresa],
         "mantenimiento": programada.frecuencia(),
     }
+    if programas:
+        datos["programas"] = [p.dict() for p in programas]
     destino.write_text(json.dumps(datos, indent=1, ensure_ascii=False), encoding="utf-8")
     return datos
 
@@ -84,4 +88,12 @@ def importar(origen: Path) -> list[str]:
             hecho.append(f"Mantenimiento automático: {programada.NOMBRES[frec].lower()}.")
         except Exception as e:     # noqa: BLE001
             hecho.append(f"Mantenimiento automático: no se pudo ({e}).")
+    if datos.get("programas"):
+        hecho.append(f"El archivo trae {len(datos['programas'])} programas para reinstalar.")
     return hecho
+
+
+def programas_del_archivo(origen: Path) -> list:
+    from . import programas
+    datos = json.loads(origen.read_text(encoding="utf-8"))
+    return programas.desde_json(datos.get("programas") or [])

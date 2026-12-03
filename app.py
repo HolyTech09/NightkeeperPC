@@ -72,6 +72,14 @@ def _abrir() -> int:
     sys.excepthook = sin_capturar
     ventana = VentanaPrincipal()
     ventana.show()
+    if "--reinstalar-programas" in sys.argv:    # el instalador, al terminar, si el usuario lo dejo marcado
+        i = sys.argv.index("--reinstalar-programas")
+        if i + 1 < len(sys.argv):
+            from pathlib import Path
+            from PySide6.QtCore import QTimer
+            ventana.ir_a_nombre("Herramientas")
+            herramientas = ventana.paginas[-1][2]
+            QTimer.singleShot(600, lambda: herramientas.reinstalar_programas(Path(sys.argv[i + 1])))
     return app.exec()
 
 

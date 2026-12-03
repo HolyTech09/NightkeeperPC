@@ -42,6 +42,7 @@ antes de implementarlos.
 | Exportar/importar configuración | winutil, UniGetUI | **implementada** (§11.4) |
 | Limpiadores declarativos e importación de winapp2.ini | BleachBit | **implementada** con vetos propios (§13.1) |
 | Pasada del actualizador con la cuenta del usuario | Winget-AutoUpdate | **implementada** (§13.2) |
+| Respaldo de la lista de paquetes para reinstalar | UniGetUI | **implementada** (§14.1) |
 
 ## 9.3 Ideas pendientes
 
