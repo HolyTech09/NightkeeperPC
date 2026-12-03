@@ -56,7 +56,10 @@ contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo q
   la PC estaba apagada, al prenderla. Solo empieza cuando la PC lleva **10 minutos sin usarse**
   (espera hasta 8 h, y se detiene si alguien vuelve) y **se pospone** si Windows tiene un reinicio
   pendiente, se está instalando algo o la batería está baja. Queda en el historial como
-  «Programada».
+  «Programada», y cada corrida deja un **informe**: qué limpió, qué se saltó y por qué (un
+  programa abierto), qué falló, qué programas actualizó y cómo estaban los discos. El Panel
+  muestra el último (en ámbar si hubo problemas); todos están en *Ver historial →
+  Mantenimiento automático…*.
 
 **Rendimiento.**
 - *Liberar RAM*: vacía la memoria que los programas tienen apartada y no usan, igual que RAMMap
@@ -164,6 +167,14 @@ organización* y no se toca.
 - *Extensiones de navegadores*: lista las de Chrome, Edge, Brave, Vivaldi y Firefox y avisa cuáles
   no vienen de la tienda oficial. Las marcadas se abren en el navegador, justo en la extensión,
   para quitarlas ahí (quitarlas por fuera hace que el navegador las marque como dañadas).
+- *Firmas de lo que corre solo*: revisa la firma digital de cada servicio, driver y tarea
+  programada (también las de Windows) y muestra arriba lo que no tiene firma, la tiene rota,
+  apunta a un archivo que ya no existe o usa PowerShell/cmd para correr algo desde AppData o
+  Temp, como hace el malware. Lo de Microsoft no se muestra. Solo revisa: no cambia nada.
+- *Archivos duplicados*: busca archivos de 1 MB o más con el mismo contenido en tus carpetas
+  personales (o en *Otra carpeta…*). En cada grupo propone conservar el más viejo y nunca el de
+  Descargas; el resto va a la papelera, y nunca todas las copias. No abre los archivos que están
+  solo en OneDrive (se descargarían) ni entra en carpetas de programas o juegos.
 - *Proyectos y modelos de programación*: busca en tu perfil, Escritorio y Documentos (o en *Otra
   carpeta…*) `node_modules`, entornos `.venv`, compilados de Rust/.NET/Next.js, worktrees de git y
   modelos de Hugging Face. Solo viene marcado lo que se regenera y es de proyectos sin tocar en
@@ -185,7 +196,7 @@ organización* y no se toca.
 
 ## Instalar en otras computadoras
 
-`Instalar NightkeeperPC 1.5.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
+`Instalar NightkeeperPC 1.6.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
 nuevo) u 11 de 64 bits**; no necesita Python. Instala en Archivos de programa, crea los accesos
 del menú Inicio (y del escritorio, si se elige) y aparece en *Configuración → Aplicaciones* para
 desinstalarlo.
@@ -193,7 +204,7 @@ desinstalarlo.
 - **Mantenimiento automático**: viene marcado *cada semana*. La PC se limpia sola aunque nadie
   abra NightkeeperPC (si estaba apagada, al prenderla). Se puede cambiar a diario o mensual, o apagar.
 - Instalación sin preguntas (para varias PCs):
-  `"Instalar NightkeeperPC 1.5.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
+  `"Instalar NightkeeperPC 1.6.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
 - **Misma configuración en varias PCs**: exporta `nightkeeper.json` en una PC ya configurada y
   ponlo junto al instalador (por ejemplo en una USB): al instalar se aplica solo.
 - **USB de mantenimiento completa**: `Instalar NightkeeperPC.exe` + `nightkeeper.json` + la
@@ -226,7 +237,7 @@ maximiza con doble clic ahí y se cambia de tamaño desde los bordes.
 
 En `Documentos\NightkeeperPC` (tu carpeta Documentos real, aunque esté en otra unidad u OneDrive):
 `perfiles.json` (tu configuración y lo que hay que deshacer al volver a Normal), `historial.jsonl`
-(limpiezas), `conservar.json` (lo que decidiste conservar), `limpieza.json` (lo que dejas
+(limpiezas), `corridas_programadas.jsonl` (informes del mantenimiento automático), `conservar.json` (lo que decidiste conservar), `limpieza.json` (lo que dejas
 marcado), `Winapp2.ini` y `limpiadores.json` (si los usas), `privacidad.json` (cómo estaba cada ajuste antes de cambiarlo), `Respaldos del
 registro`, `Bitacoras de instalacion` y, si eliges esa carpeta, los respaldos de drivers.
 

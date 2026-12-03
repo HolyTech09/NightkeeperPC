@@ -68,6 +68,9 @@ class PaginaHerramientas(Pagina):
         self.b_salud = boton("Revisar")
         self.b_chkdsk = boton("Buscar errores")
         self.b_ext = boton("Ver")
+        self.b_firmas = boton("Revisar")
+        self.b_duplicados = boton("Buscar")
+        self.b_dup_otra = boton("Otra carpeta…")
 
         rejilla = QGridLayout()
         rejilla.setSpacing(10)
@@ -83,6 +86,15 @@ class PaginaHerramientas(Pagina):
             _herramienta("Extensiones de navegadores",
                          "Todas las extensiones de Chrome, Edge, Brave, Vivaldi y Firefox, y cuáles no "
                          "vienen de la tienda oficial (las más sospechosas).", self.b_ext),
+            _herramienta("Firmas de lo que corre solo",
+                         "Servicios, drivers y tareas programadas sin firma digital, con la firma rota "
+                         "o que usan PowerShell o cmd para correr algo desde AppData o Temp (como lo "
+                         "hace el malware). Solo revisa: no cambia nada.", self.b_firmas),
+            _herramienta("Archivos duplicados",
+                         "Archivos de 1 MB o más con el mismo contenido en Documentos, Descargas, "
+                         "Escritorio, Imágenes y Videos. Se conserva uno de cada grupo y el resto va a "
+                         "la papelera. No entra en carpetas de programas ni juegos.",
+                         self.b_duplicados, self.b_dup_otra),
             _herramienta("Proyectos y modelos de programación",
                          "node_modules, entornos de Python, compilados, worktrees de git y modelos "
                          "de Hugging Face. Se marca solo lo que se regenera, de proyectos sin tocar en "
@@ -173,6 +185,9 @@ class PaginaHerramientas(Pagina):
         self.b_salud.clicked.connect(self.salud)
         self.b_chkdsk.clicked.connect(self.chkdsk)
         self.b_ext.clicked.connect(self.ver_extensiones)
+        self.b_firmas.clicked.connect(self.ver_firmas)
+        self.b_duplicados.clicked.connect(lambda: self.buscar_duplicados(None))
+        self.b_dup_otra.clicked.connect(self.duplicados_otra)
         self.b_accion.clicked.connect(self.accion)
         self.t.itemChanged.connect(lambda *_: self._contar())
         self._bloquear(False)
@@ -185,7 +200,7 @@ class PaginaHerramientas(Pagina):
             if not self.admin:
                 b.setToolTip("Necesita abrir NightkeeperPC como administrador.")
         for b in (self.b_accesos, self.b_proyectos, self.b_otra, self.b_onedrive, self.b_conservar,
-                  self.b_accion, self.b_ext):
+                  self.b_accion, self.b_ext, self.b_firmas, self.b_duplicados, self.b_dup_otra):
             b.setEnabled(not si)
 
     def _ver_log(self, texto: str):
@@ -231,7 +246,8 @@ class PaginaHerramientas(Pagina):
     def accion(self):
         {"accesos": self.borrar_accesos, "proyectos": self.borrar_proyectos,
          "vhdx": self.compactar, "juegos": self.instalar_juegos,
-         "extensiones": self.quitar_extensiones}.get(self.modo, lambda: None)()
+         "extensiones": self.quitar_extensiones, "firmas": self.ubicar_firmas,
+         "duplicados": self.borrar_duplicados}.get(self.modo, lambda: None)()
 
     # ------------------------------------------------------------ Windows
     def reparar(self):
@@ -637,6 +653,101 @@ class PaginaHerramientas(Pagina):
         n = sum(1 for e in lista if not e.de_tienda)
         self.libre(f"{n} no vienen de la tienda oficial: revísalas primero." if n else
                    "Marca las que no reconozcas: se abre el navegador justo en ellas para quitarlas.")
+
+    # ------------------------------------------------------------ firmas
+    def ver_firmas(self):
+        from ..core import firmas
+        self._bloquear(True)
+        self.ocupado("Leyendo servicios, drivers y tareas…")
+        en_fondo(lambda avisar: firmas.revisar(avisar), self._firmas, self._fallo,
+                 lambda t: self.estado.setText(t))
+
+    def _firmas(self, lista):
+        from ..core import firmas
+        self._bloquear(False)
+        raros = [e for e in lista if e.gravedad]
+        otros = [e for e in lista if not e.gravedad and not e.firma.microsoft
+                 and not e.de_windows_sin_archivo]
+        ms = len(lista) - len(raros) - len(otros)
+        filas = []
+        for e in raros + otros:
+            marca = "⚠ " if e.gravedad == 2 else "• " if e.gravedad else ""
+            filas.append((e, f"{marca}{e.tipo} · {e.nombre}", 0,
+                          f"{firmas.describir(e)} · {e.ruta or e.comando}", False))
+        self._mostrar_tabla("firmas", filas, "Abrir la ubicación de los marcados")
+        if raros:
+            self.libre(f"{len(raros)} para revisar (arriba) de {len(lista)}. {ms} son de Microsoft y no "
+                       "se muestran. Sin firma no significa virus: muchos drivers viejos y programas "
+                       "pequeños no la tienen. Desconfía de lo que no reconozcas.")
+        else:
+            self.libre(f"Todo firmado: {ms} de Microsoft (no se muestran) y {len(otros)} de otros "
+                       "fabricantes.")
+
+    def ubicar_firmas(self):
+        elegidos = [e for e in self._marcados() if e.ruta]
+        for e in elegidos[:10]:
+            sistema.abrir_en_explorador(e.ruta if Path(e.ruta).exists() else Path(e.ruta).parent)
+
+    # ------------------------------------------------------------ duplicados
+    def duplicados_otra(self):
+        c = QFileDialog.getExistingDirectory(self, "Carpeta donde buscar duplicados")
+        if c:
+            self.buscar_duplicados([Path(c)])
+
+    def buscar_duplicados(self, carpetas):
+        from ..core import duplicados
+        self._bloquear(True)
+        self.ocupado("Buscando duplicados…")
+        self.dup_carpetas = carpetas
+        en_fondo(lambda avisar: duplicados.buscar(carpetas, avisar=avisar), self._duplicados,
+                 self._fallo, lambda t: self.estado.setText(t))
+
+    def _duplicados(self, grupos):
+        from ..core import duplicados
+        self._bloquear(False)
+        self.grupos = grupos
+        saltadas = len(getattr(duplicados.buscar, "programas", []))
+        nota = (f" No se revisaron {saltadas} carpetas de programas o juegos." if saltadas else "")
+        if not grupos:
+            self._ver_log("No hay archivos duplicados de 1 MB o más." + nota)
+            self.libre("")
+            return
+        import time
+        filas = []
+        for n, g in enumerate(grupos, 1):
+            for a in g.archivos:
+                fecha = time.strftime("%Y-%m-%d", time.localtime(a.modificado))
+                papel = "copia" if a.marcado else "se conserva"
+                filas.append((a, a.ruta, a.tamano, f"Grupo {n} · {len(g.archivos)} copias · {fecha} · {papel}",
+                              a.marcado))
+        self._mostrar_tabla("duplicados", filas, "Mandar a la papelera")
+        total = sum(g.desperdicio for g in grupos)
+        self.libre(f"{len(grupos)} grupos, {sistema.tamano_legible(total)} repetidos. Se propone "
+                   "conservar el más viejo de cada grupo (y nunca el de Descargas). Nunca se borran "
+                   "todas las copias." + nota)
+
+    def borrar_duplicados(self):
+        from ..core import duplicados
+        elegidos = self._marcados()
+        if not elegidos or not preguntar(
+                self, "Duplicados", f"Se mandarán {len(elegidos)} archivos "
+                f"({sistema.tamano_legible(sum(a.tamano for a in elegidos))}) a la papelera. Se pueden "
+                "recuperar desde ahí; el espacio se libera al vaciarla.\n\n¿Continuar?",
+                si="Mandar a la papelera"):
+            return
+        self._bloquear(True)
+        self.ocupado("Mandando a la papelera…")
+
+        def fin(r):
+            n, b, errores = r
+            self._bloquear(False)
+            texto = f"Se mandaron {n} archivos ({sistema.tamano_legible(b)}) a la papelera."
+            if errores:
+                texto += "\n\n" + "\n".join(errores[:15])
+            informar(self, "Duplicados", texto, error=bool(errores) and not n)
+            self.buscar_duplicados(getattr(self, "dup_carpetas", None))
+
+        en_fondo(lambda _: duplicados.a_la_papelera(self.grupos, elegidos), fin, self._fallo)
 
     def quitar_extensiones(self):
         errores = []

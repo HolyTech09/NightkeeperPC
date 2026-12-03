@@ -138,57 +138,64 @@ def comprobar_antes(condiciones: dict) -> str:
 
 
 def correr() -> int:
-    """Lo que hace la tarea: limpia lo marcado (sin la papelera) y lo anota en el historial."""
-    marcas = historial.marcas()
-    admin = sistema.es_admin()
-    cats = [c for c in limpieza.todas()
-            if marcas.get(c.clave, c.marcada) and c.clave not in NUNCA_SOLAS and not c.clave.startswith("cookies_")
-            and (admin or not c.requiere_admin) and not getattr(c, "advertencia", "")]
-    import json
+    """Lo que hace la tarea: limpia lo marcado (sin la papelera), actualiza si se pidio, revisa
+    los discos y deja un informe de todo (Panel → Ver historial → Mantenimiento automático)."""
     import time
+    from . import informe
+    from .. import __version__
     t0 = time.time()
     try:
         condiciones = _condiciones()
     except Exception:     # noqa: BLE001
         condiciones = {}
+    corrida = {"inicio": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t0)),
+               "version": __version__, **condiciones}
     motivo = comprobar_antes(condiciones)
     if motivo:
-        try:
-            with open(sistema.carpeta_datos() / "corridas_programadas.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps({"inicio": time.strftime("%Y-%m-%dT%H:%M:%S"), "pospuesta": motivo,
-                                    **condiciones}, ensure_ascii=False) + "\n")
-        except OSError:
-            pass
+        informe.registrar(corrida | {"pospuesta": motivo})
         return 1          # la tarea queda como fallida y Windows la reintenta en la siguiente
+    errores: list[str] = []
+    marcas = historial.marcas()
+    admin = sistema.es_admin()
+    try:
+        todas = limpieza.todas()
+    except Exception as e:     # noqa: BLE001
+        todas, errores = [], [f"No se pudieron leer las categorías de limpieza: {e}"]
+    elegidas = [c for c in todas
+                if marcas.get(c.clave, c.marcada) and c.clave not in NUNCA_SOLAS
+                and not c.clave.startswith("cookies_") and not getattr(c, "advertencia", "")]
     antes = historial.libre()
-    total, hechas = 0, []
-    for c in cats:
+    total, limpiadas, saltadas, fallidas = 0, [], [], []
+    for c in elegidas:
+        if c.requiere_admin and not admin:
+            saltadas.append([c.nombre, "necesita administrador"])
+            continue
         try:
-            if c.abiertos():
+            abiertos = c.abiertos()
+            if abiertos:
+                saltadas.append([c.nombre, "estaba abierto: " + ", ".join(abiertos)])
                 continue
             r = c.limpiar(c.analizar())
             total += r.liberado
             if r.liberado:
-                hechas.append(c.nombre)
-        except Exception:     # noqa: BLE001 - una categoria que falla no detiene las demas
-            continue
-    historial.registrar("Programada", total, antes, hechas)
+                limpiadas.append([c.nombre, r.liberado])
+        except Exception as e:     # noqa: BLE001 - una categoria que falla no detiene las demas
+            fallidas.append([c.nombre, str(e) or type(e).__name__])
+    historial.registrar("Programada", total, antes, [n for n, _ in limpiadas])
+    corrida |= {"liberado": total, "limpiadas": limpiadas, "saltadas": saltadas, "fallidas": fallidas}
     try:          # actualizar programas, si el usuario lo activo (politicas en actualizador.json)
         from . import actualizador
-        actualizador.correr_automatico()
-    except Exception:     # noqa: BLE001
-        pass
+        corrida["actualizacion"] = actualizador.correr_automatico()
+    except Exception as e:     # noqa: BLE001
+        errores.append(f"Actualizar programas falló: {e}")
     try:          # foto de la salud de los discos (historial SMART; el panel avisa si algo empeora)
         from . import salud
-        salud.revisar()
-    except Exception:     # noqa: BLE001
-        pass
-    try:      # bitacora para evaluar la politica de horario (ver investigacion/e2_ventana)
-        from . import sistema as _s
-        with open(_s.carpeta_datos() / "corridas_programadas.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"inicio": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t0)),
-                                "duracion_s": round(time.time() - t0, 1), "liberado": total,
-                                **condiciones}) + "\n")
-    except Exception:     # noqa: BLE001
-        pass
+        corrida["discos"] = [f"{d.nombre}: {d.detalle or d.salud}" + (
+            f" ({'; '.join(d.cambios)})" if d.cambios else "") for d in salud.revisar() if d.alerta]
+    except Exception as e:     # noqa: BLE001
+        errores.append(f"No se pudo revisar la salud de los discos: {e}")
+    corrida["duracion_s"] = round(time.time() - t0, 1)
+    if errores:
+        corrida["errores"] = errores
+    informe.registrar(corrida)
     return 0

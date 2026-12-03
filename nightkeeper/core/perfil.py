@@ -21,7 +21,7 @@ USUARIO_REAL: str = ""
 _clave_hkcu = None                    # se guarda para que el handle no se cierre
 
 _CARPETAS = {"Desktop": "Desktop", "Personal": "Documents", "{374DE290-123F-4565-9164-39C4925E467B}":
-             "Downloads"}
+             "Downloads", "My Pictures": "Pictures", "My Music": "Music", "My Video": "Videos"}
 
 
 def _usuario_sesion() -> tuple[str, str]:

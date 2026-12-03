@@ -43,11 +43,15 @@ antes de implementarlos.
 | Limpiadores declarativos e importación de winapp2.ini | BleachBit | **implementada** con vetos propios (§13.1) |
 | Pasada del actualizador con la cuenta del usuario | Winget-AutoUpdate | **implementada** (§13.2) |
 | Respaldo de la lista de paquetes para reinstalar | UniGetUI | **implementada** (§14.1) |
+| Informe de cada ejecución desatendida | Tron | **implementada** (§15.1), sin correo |
+| Firma digital de servicios, drivers y tareas | System Informer, Sigcheck | **implementada** (§15.2), solo lectura |
+| Duplicados con prehash | czkawka | **implementada** (§15.3), sin caché |
 
 ## 9.3 Ideas pendientes
 
-Ninguna de la revisión original: las dos últimas (winapp2.ini y la pasada de usuario) se
-implementaron en el capítulo 13.
+Ninguna de la revisión original: winapp2.ini y la pasada de usuario se implementaron en el
+capítulo 13; el informe de Tron, las firmas de System Informer y los duplicados de czkawka, en el
+capítulo 15.
 
 ## 9.4 Lo que la comunidad reporta que rompe Windows (y NightkeeperPC no hace)
 

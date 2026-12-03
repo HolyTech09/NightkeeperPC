@@ -44,11 +44,57 @@ class DialogoHistorial(QDialog):
             t.setItem(f, 4, celda(que, tooltip="\n".join(r.detalle)))
         capa.addWidget(t, 1)
         fila = QHBoxLayout()
+        informes = boton("Mantenimiento automático…")
+        informes.clicked.connect(lambda: DialogoInformes(self).exec())
+        fila.addWidget(informes)
         fila.addStretch(1)
         cerrar = boton("Cerrar", principal=True)
         cerrar.clicked.connect(self.accept)
         fila.addWidget(cerrar)
         capa.addLayout(fila)
+
+
+class DialogoInformes(QDialog):
+    """Informe de cada mantenimiento automatico: que se hizo, que se salto y que fallo."""
+
+    def __init__(self, padre):
+        from PySide6.QtWidgets import QPlainTextEdit, QSplitter
+        from ..core import informe
+        super().__init__(padre)
+        self.resize(1000, 640)
+        self.corridas = informe.corridas()
+        capa = _base(self, "Mantenimiento automático",
+                     "Lo que hizo NightkeeperPC cada vez que corrió solo. Elige una fila para ver el "
+                     "informe completo." if self.corridas else
+                     "Todavía no ha corrido el mantenimiento automático (se activa en Limpieza).")
+        self.t = tabla(["Fecha", "Resultado"], estirar=1)
+        for c in self.corridas:
+            f = self.t.rowCount()
+            self.t.insertRow(f)
+            self.t.setItem(f, 0, celda(c.get("inicio", "").replace("T", " ")[:16]))
+            self.t.setItem(f, 1, celda(informe.resumen(c)))
+        self.texto = QPlainTextEdit()
+        self.texto.setReadOnly(True)
+        division = QSplitter(Qt.Vertical)
+        division.addWidget(self.t)
+        division.addWidget(self.texto)
+        division.setSizes([260, 340])
+        capa.addWidget(division, 1)
+        self.t.currentCellChanged.connect(lambda f, *_: self._ver(f))
+        fila = QHBoxLayout()
+        fila.addStretch(1)
+        cerrar = boton("Cerrar", principal=True)
+        cerrar.clicked.connect(self.accept)
+        fila.addWidget(cerrar)
+        capa.addLayout(fila)
+        if self.corridas:
+            self.t.selectRow(0)
+            self._ver(0)
+
+    def _ver(self, f: int):
+        from ..core import informe
+        if 0 <= f < len(self.corridas):
+            self.texto.setPlainText(informe.texto(self.corridas[f]))
 
 
 class DialogoConservar(QDialog):

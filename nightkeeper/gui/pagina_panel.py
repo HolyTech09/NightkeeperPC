@@ -104,6 +104,11 @@ class PaginaPanel(QWidget):
         fila_h.addWidget(self.b_historial)
         fila_h.addStretch(1)
         texto.addLayout(fila_h)
+        self.ultima_auto = QLabel("")
+        self.ultima_auto.setObjectName("tenue")
+        self.ultima_auto.setWordWrap(True)
+        self.ultima_auto.hide()
+        texto.addWidget(self.ultima_auto)
         texto.addStretch(1)
         arriba.addLayout(texto, 1)
         arriba.addWidget(self.medidor, 0, Qt.AlignVCenter)
@@ -145,6 +150,16 @@ class PaginaPanel(QWidget):
         if malos:
             self.resumen.setText(self.resumen.text() + f"  ·  ⚠ Disco con aviso: {', '.join(malos)} "
                                  "(Herramientas → Salud de los discos)")
+        try:
+            from ..core import informe
+            c = informe.ultima()
+        except Exception:     # noqa: BLE001
+            c = None
+        if c:
+            self.ultima_auto.setText(f"Mantenimiento automático del {c['inicio'].replace('T', ' ')[:16]}: "
+                                     f"{informe.resumen(c)}")
+            self.ultima_auto.setStyleSheet(f"color: {tema.AMBAR};" if informe.problemas(c) else "")
+        self.ultima_auto.setVisible(bool(c))
 
     def ver_historial(self):
         from .dialogos import DialogoHistorial

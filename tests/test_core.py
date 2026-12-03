@@ -322,3 +322,70 @@ def test_version_nueva_compara_numeros_y_elige_el_instalador():
     rel = {"assets": [{"name": "NightkeeperPC.exe", "browser_download_url": "x", "size": 1},
                       {"name": "Instalar.NightkeeperPC.1.5.0.exe", "browser_download_url": "y", "size": 2}]}
     assert vn.elegir_instalador(rel) == ("Instalar.NightkeeperPC.1.5.0.exe", "y", 2)
+
+
+def test_informe_de_la_corrida_cuenta_problemas_y_lee_corridas_viejas(tmp_path, monkeypatch):
+    from nightkeeper.core import informe
+    monkeypatch.setattr(sistema, "carpeta_datos", lambda: tmp_path)
+    informe.registrar({"inicio": "2026-12-01T03:00:00", "duracion_s": 4, "liberado": 10})   # formato viejo
+    informe.registrar({"inicio": "2026-12-02T03:00:00", "pospuesta": "batería baja", "con_corriente": False,
+                       "bateria_pct": 20})
+    informe.registrar({"inicio": "2026-12-03T03:00:00", "version": "1.6.0", "liberado": 3 * 1024**2,
+                       "limpiadas": [["Temporales", 3 * 1024**2]], "saltadas": [["Caché de Chrome", "estaba abierto: chrome"]],
+                       "fallidas": [["Miniaturas", "acceso denegado"]],
+                       "actualizacion": {"actualizados": ["7zip.7zip"], "fallidos": {"Git.Git": "código 1"}},
+                       "discos": ["SSD: 61 °C"]})
+    cs = informe.corridas()
+    assert [c["inicio"][8:10] for c in cs] == ["03", "02", "01"] and informe.ultima() == cs[0]
+    assert len(informe.problemas(cs[0])) == 3 and informe.problemas(cs[2]) == []
+    assert informe.resumen(cs[0]) == "Hecho: 3.0 MB liberados · 1 programa actualizado · ⚠ 3 problemas"
+    assert informe.resumen(cs[1]) == "Pospuesto: batería baja"
+    t = informe.texto(cs[0])
+    assert "✓ Temporales: 3.0 MB" in t and "estaba abierto: chrome" in t and "✗ Git.Git: código 1" in t
+    assert "sin detalle" in informe.texto(cs[2]) and "con batería (20 %)" in informe.texto(cs[1])
+
+
+def test_firmas_windows_firmado_y_patrones_de_malware():
+    from nightkeeper.core import firmas as fi
+    windir = os.environ.get("WINDIR", r"C:\Windows")
+    f = fi.firma(os.path.join(windir, "System32", "notepad.exe"))     # firmado por catalogo
+    assert f.estado == "valida" and f.microsoft
+    assert fi.firma(os.path.join(windir, "win.ini")).estado == "sin firma"
+    assert fi.firma(r"C:\no\existe.exe").estado == "no existe"
+    ps = os.path.join(windir, "System32", "WindowsPowerShell", "v1.0", "powershell.exe").lower()
+    mala = fi.Elemento("Tarea", r"\Actualizador", r"\Actualizador", ps,
+                       r'powershell.exe -w hidden -File "C:\Users\ana\AppData\Roaming\x\run.ps1"')
+    assert fi.aviso(mala) and fi.objetivo_real(mala) == r"C:\Users\ana\AppData\Roaming\x\run.ps1"
+    buena = fi.Elemento("Tarea", r"\Microsoft\X", r"\Microsoft\X", ps, "powershell.exe -NoProfile Get-Date")
+    assert not fi.aviso(buena) and not fi.objetivo_real(buena)
+    mala.firma, mala.aviso = fi.Firma("no existe"), fi.aviso(mala)
+    assert mala.gravedad == 2
+    vieja = fi.Elemento("Tarea", r"\Microsoft\Windows\Y", r"\Microsoft\Windows\Y",
+                        os.path.join(windir, "System32", "quitado.exe").lower(), firma=fi.Firma("no existe"))
+    assert vieja.gravedad == 0 and "sin efecto" in fi.describir(vieja)
+
+
+def test_duplicados_agrupa_por_contenido_y_nunca_borra_todas_las_copias(tmp_path, monkeypatch):
+    from nightkeeper.core import duplicados as du
+    datos = os.urandom(300_000)
+    (tmp_path / "Fotos").mkdir()
+    (tmp_path / "Downloads").mkdir()
+    (tmp_path / "Juego").mkdir()
+    original = tmp_path / "Fotos" / "a.jpg"
+    original.write_bytes(datos)
+    os.utime(original, (time.time() - 9999, time.time() - 9999))
+    (tmp_path / "Downloads" / "a (1).jpg").write_bytes(datos)
+    (tmp_path / "Fotos" / "casi.jpg").write_bytes(datos[:-1] + b"x")          # mismo tamano, otro final
+    os.link(original, tmp_path / "Fotos" / "enlace.jpg")                       # enlace duro: no cuenta
+    (tmp_path / "Juego" / "motor.dll").write_bytes(b"x")                       # carpeta de programa
+    (tmp_path / "Juego" / "a.jpg").write_bytes(datos)
+    grupos = du.buscar([tmp_path], minimo=1024)
+    assert len(grupos) == 1 and len(grupos[0].archivos) == 2
+    g = grupos[0]
+    queda = [a for a in g.archivos if not a.marcado]
+    assert len(queda) == 1 and queda[0].ruta.endswith("a.jpg") and "Fotos" in queda[0].ruta
+    # aunque se marquen todas, una copia se queda
+    mandadas = []
+    monkeypatch.setattr(sistema, "a_la_papelera", lambda rutas: mandadas.extend(rutas) or True)
+    n, _, errores = du.a_la_papelera(grupos, g.archivos)
+    assert mandadas == [str(tmp_path / "Downloads" / "a (1).jpg")] and errores
