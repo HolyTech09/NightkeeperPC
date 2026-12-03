@@ -113,49 +113,10 @@ def instalar_componentes(ids: list[str], avisar=lambda _: None) -> str:
 
 
 # ---------------------------------------------------------------- salud de discos
-@dataclass
-class Disco:
-    nombre: str
-    tipo: str
-    tamano: int
-    salud: str               # Sano, Advertencia, Mal estado
-    detalle: str
-    alerta: bool
-
-
-def salud_discos() -> list[Disco]:
-    datos = sistema.powershell_json(
-        "Get-PhysicalDisk | ForEach-Object { $r = $_ | Get-StorageReliabilityCounter -ErrorAction "
-        "SilentlyContinue; [pscustomobject]@{N=$_.FriendlyName; M=[string]$_.MediaType; B=[string]$_.BusType; "
-        "S=[int64]$_.Size; H=[string]$_.HealthStatus; O=($_.OperationalStatus -join ', '); "
-        "T=$r.Temperature; TM=$r.TemperatureMax; W=$r.Wear; P=$r.PowerOnHours; "
-        "RE=$r.ReadErrorsUncorrected; WE=$r.WriteErrorsUncorrected} } | ConvertTo-Json -Compress", 120)
-    salida = []
-    for d in datos:
-        salud = {"Healthy": "Sano", "Warning": "Advertencia", "Unhealthy": "Mal estado"}.get(d.get("H"), d.get("H") or "?")
-        tipo = {"SSD": "SSD", "HDD": "Disco duro", "SCM": "Memoria"}.get(d.get("M"), "Disco")
-        if d.get("B") == "NVMe":
-            tipo = "SSD NVMe"
-        elif d.get("B") == "USB":
-            tipo += " USB"
-        partes, alerta = [], salud != "Sano"
-        if d.get("T"):
-            partes.append(f"{d['T']} °C")
-            alerta |= (d["T"] or 0) >= 60
-        if d.get("W") is not None and tipo.startswith("SSD"):
-            partes.append(f"desgaste {d['W']} %")
-            alerta |= (d["W"] or 0) >= 80
-        if d.get("P"):
-            partes.append(f"{d['P']:,} horas encendido".replace(",", " "))
-        errores = (d.get("RE") or 0) + (d.get("WE") or 0)
-        if errores:
-            partes.append(f"{errores} errores sin corregir")
-            alerta = True
-        if d.get("O") and d["O"] != "OK":
-            partes.append(d["O"])
-        salida.append(Disco(d.get("N") or "Disco", tipo, d.get("S") or 0, salud, ", ".join(partes) or
-                            "Windows no da más datos de este disco", alerta))
-    return salida
+def salud_discos():
+    """SMART crudo + historial (ver salud.py)."""
+    from . import salud
+    return salud.revisar()
 
 
 def revisar_volumenes(avisar=lambda _: None) -> str:

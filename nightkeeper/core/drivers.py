@@ -2,6 +2,7 @@
 oficial; nada de bases de datos de terceros) y respalda o restaura todos los drivers."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -126,6 +127,98 @@ $salida | ConvertTo-Json -Compress
     ok = [d["T"] for d in datos if int(d.get("R", 0)) in (2, 3)]
     mal = [d["T"] for d in datos if int(d.get("R", 0)) not in (2, 3)]
     return ResultadoInstalacion(ok, mal, any(d.get("X") for d in datos))
+
+
+# ---------------------------------------------------------------- versiones viejas (DriverStore)
+# Cada actualizacion de un driver deja la version anterior guardada en
+# C:\Windows\System32\DriverStore\FileRepository. Los de video (NVIDIA, AMD, Intel) pesan de
+# 0.5 a 1.5 GB cada uno. Idea de Driver Store Explorer (lostindark), con dos candados mas:
+# se respalda antes de quitar y nunca se toca la version mas nueva ni una que este en uso.
+NUNCA_CLASES = {"printer", "printqueue"}      # las impresoras no aparecen como dispositivo en uso
+
+
+@dataclass
+class PaqueteViejo:
+    inf: str                  # oem33.inf (nombre publicado)
+    original: str             # mtkbtfilter.inf
+    proveedor: str
+    clase: str
+    version: str
+    fecha: str
+    tamano: int
+    queda: str                # version que se conserva
+
+
+def _version(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v or ""))
+
+
+def elegir_viejos(paquetes: list[dict], usados: set[str]) -> list[dict]:
+    """De la lista de paquetes de terceros (I=oemN.inf, O=nombre original, P=proveedor, C=clase,
+    V=version, F=fecha) devuelve los que sobran: versiones anteriores de un mismo driver que no
+    esten en uso. Siempre se queda la mas nueva de cada grupo y todas las que esten en uso."""
+    grupos: dict[tuple, list[dict]] = {}
+    for p in paquetes:
+        if (p.get("C") or "").lower() in NUNCA_CLASES:
+            continue
+        clave = ((p.get("O") or "").lower(), (p.get("P") or "").lower(), (p.get("C") or "").lower())
+        grupos.setdefault(clave, []).append(p)
+    sobran = []
+    for lista in grupos.values():
+        if len(lista) < 2:
+            continue
+        lista.sort(key=lambda p: (_version(p.get("V")), p.get("F") or ""), reverse=True)
+        nueva = lista[0]
+        for p in lista[1:]:
+            if (p.get("I") or "").lower() not in usados:
+                sobran.append({**p, "queda": nueva.get("V") or ""})
+    return sobran
+
+
+def versiones_viejas() -> list[PaqueteViejo]:
+    script = r"""
+$usados = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object InfName | ForEach-Object { $_.InfName.ToLower() })
+$p = @(Get-WindowsDriver -Online | ForEach-Object {
+  $dir = Split-Path $_.OriginalFileName
+  $b = (Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+  $f = ''; if ($_.Date) { $f = $_.Date.ToString('yyyy-MM-dd') }
+  [pscustomobject]@{ I=$_.Driver; O=[IO.Path]::GetFileName($_.OriginalFileName); P=$_.ProviderName;
+    C=$_.ClassName; V=$_.Version; F=$f; B=[int64]$b }
+})
+[pscustomobject]@{ U=$usados; P=$p } | ConvertTo-Json -Compress -Depth 4
+"""
+    datos = sistema.powershell_json(script, tiempo=600)[0]
+    usados = {u.lower() for u in (datos.get("U") or [])}
+    paquetes = datos.get("P") or []
+    return [PaqueteViejo(p["I"], p.get("O") or "", p.get("P") or "", p.get("C") or "",
+                         p.get("V") or "", p.get("F") or "", int(p.get("B") or 0), p["queda"])
+            for p in sorted(elegir_viejos(paquetes, usados), key=lambda p: -(p.get("B") or 0))]
+
+
+def quitar_viejos(paquetes: list[PaqueteViejo], avisar=lambda _: None) -> tuple[str, int, Path]:
+    """Respalda cada paquete (pnputil /export-driver) y, solo si el respaldo salio bien, lo quita
+    del DriverStore. Sin /force: si Windows lo esta usando, se niega y se deja."""
+    import time
+    respaldo = sistema.carpeta_datos() / "Drivers quitados" / time.strftime("%Y-%m-%d %H%M")
+    respaldo.mkdir(parents=True, exist_ok=True)
+    informe, liberado = [], 0
+    for p in paquetes:
+        nombre = f"{p.original} {p.version} ({p.proveedor})"
+        avisar(f"Respaldando {nombre}…")
+        destino = respaldo / Path(p.inf).stem
+        destino.mkdir(exist_ok=True)           # pnputil exige que la carpeta ya exista
+        codigo, salida = sistema.ejecutar(["pnputil", "/export-driver", p.inf, str(destino)], 600)
+        if not any(destino.rglob("*.inf")):
+            informe.append(f"{nombre}: no se pudo respaldar, se deja. {salida.strip()[-200:]}")
+            continue
+        avisar(f"Quitando {nombre}…")
+        codigo, salida = sistema.ejecutar(["pnputil", "/delete-driver", p.inf], 600)
+        if codigo == 0:
+            liberado += p.tamano
+            informe.append(f"{nombre}: quitado ({sistema.tamano_legible(p.tamano)}).")
+        else:
+            informe.append(f"{nombre}: Windows no lo dejó quitar (puede estar en uso), se deja.")
+    return "\n".join(informe), liberado, respaldo
 
 
 def respaldar(destino: Path) -> tuple[bool, str]:

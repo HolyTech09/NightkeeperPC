@@ -23,14 +23,18 @@ class PaginaDrivers(Pagina):
 
         barra = QHBoxLayout()
         self.c_act, self.c_inst = chip("Actualizaciones"), chip("Drivers instalados")
+        self.c_viejos = chip("Versiones viejas")
+        self.c_viejos.setToolTip("Las versiones anteriores que Windows guarda cada vez que se "
+                                 "actualiza un driver. Las de video pesan cerca de 1 GB cada una.")
         self.c_act.setChecked(True)
         g = QButtonGroup(self)
-        g.addButton(self.c_act)
-        g.addButton(self.c_inst)
+        for c in (self.c_act, self.c_inst, self.c_viejos):
+            g.addButton(c)
         self.b_respaldar = boton("Respaldar drivers")
         self.b_restaurar = boton("Restaurar respaldo")
         barra.addWidget(self.c_act)
         barra.addWidget(self.c_inst)
+        barra.addWidget(self.c_viejos)
         barra.addStretch(1)
         barra.addWidget(self.b_respaldar)
         barra.addWidget(self.b_restaurar)
@@ -44,8 +48,15 @@ class PaginaDrivers(Pagina):
         self.t_inst = tabla(["Dispositivo", "Tipo", "Proveedor", "Versión", "Fecha", "Estado"],
                             estirar=0)
         self.t_inst.setSortingEnabled(True)
+        # --- versiones viejas
+        self.t_viejos = tabla(["Driver", "Tipo", "Versión vieja", "Fecha", "Se queda", "Tamaño"],
+                              estirar=0)
+        self.t_viejos.itemChanged.connect(lambda *_: self._contar_viejos())
+        self.viejos: list[drivers.PaqueteViejo] = []
+        self.viejos_cargados = False
         self.pilas.addWidget(self.t_act)
         self.pilas.addWidget(self.t_inst)
+        self.pilas.addWidget(self.t_viejos)
         self.capa.addWidget(self.pilas, 1)
 
         self.acciones = QHBoxLayout()
@@ -60,12 +71,18 @@ class PaginaDrivers(Pagina):
         self.b_instalar.setEnabled(False)
         self.acciones.addWidget(self.resumen, 1)
         self.acciones.addWidget(self.ocultar_ms)
+        self.b_quitar = boton("Quitar las marcadas", peligro=True)
+        self.b_quitar.hide()
         self.acciones.addWidget(self.b_buscar)
         self.acciones.addWidget(self.b_instalar)
+        self.acciones.addWidget(self.b_quitar)
         self.capa.addLayout(self.acciones)
         self.terminar_capa()
 
-        self.c_act.toggled.connect(self._cambiar_vista)
+        self.c_act.toggled.connect(lambda si: si and self._cambiar_vista(0))
+        self.c_inst.toggled.connect(lambda si: si and self._cambiar_vista(1))
+        self.c_viejos.toggled.connect(lambda si: si and self._cambiar_vista(2))
+        self.b_quitar.clicked.connect(self.quitar_viejos)
         self.ocultar_ms.toggled.connect(lambda _: self._llenar_instalados())
         self.b_buscar.clicked.connect(self.buscar)
         self.b_instalar.clicked.connect(self.instalar)
@@ -73,27 +90,98 @@ class PaginaDrivers(Pagina):
         self.b_restaurar.clicked.connect(self.restaurar)
 
         if not sistema.es_admin():
-            for b in (self.b_instalar, self.b_respaldar, self.b_restaurar):
+            for b in (self.b_instalar, self.b_respaldar, self.b_restaurar, self.b_quitar):
                 b.setToolTip("Necesita abrir NightkeeperPC como administrador.")
 
-    def _cambiar_vista(self, actualizaciones: bool):
-        self.pilas.setCurrentIndex(0 if actualizaciones else 1)
+    def _cambiar_vista(self, vista: int):
+        self.pilas.setCurrentIndex(vista)
         for w in (self.b_buscar, self.b_instalar):
-            w.setVisible(actualizaciones)
-        self.ocultar_ms.setVisible(not actualizaciones)
-        if actualizaciones:
+            w.setVisible(vista == 0)
+        self.ocultar_ms.setVisible(vista == 1)
+        self.b_quitar.setVisible(vista == 2)
+        if vista == 0:
             self._contar()
-        else:
+        elif vista == 1:
             if not self.cargado:
                 self.cargado = True
                 self.cargar_instalados()
             else:
                 self._llenar_instalados()
+        elif not self.viejos_cargados:
+            self.viejos_cargados = True
+            self.cargar_viejos()
+        else:
+            self._contar_viejos()
 
     def _bloquear(self, si: bool):
-        for w in (self.b_buscar, self.b_respaldar, self.b_restaurar, self.c_act, self.c_inst):
+        for w in (self.b_buscar, self.b_respaldar, self.b_restaurar, self.c_act, self.c_inst,
+                  self.c_viejos):
             w.setEnabled(not si)
         self.b_instalar.setEnabled(not si and bool(self._marcadas()))
+        self.b_quitar.setEnabled(not si and bool(self._viejos_marcados()) and sistema.es_admin())
+
+    # ------------------------------------------------------------ versiones viejas
+    def cargar_viejos(self):
+        self._bloquear(True)
+        self.ocupado("Buscando versiones viejas de drivers…")
+        en_fondo(lambda _: drivers.versiones_viejas(), self._llenar_viejos, self._fallo)
+
+    def _llenar_viejos(self, lista):
+        self.viejos = lista
+        t = self.t_viejos
+        t.blockSignals(True)
+        t.clearContents()
+        t.setRowCount(len(lista))
+        for i, p in enumerate(lista):
+            t.setItem(i, 0, celda(f"{p.original} · {p.proveedor}", check=True,
+                                  tooltip=f"{p.inf} en el almacén de drivers de Windows"))
+            t.setItem(i, 1, celda(p.clase))
+            t.setItem(i, 2, celda(p.version))
+            t.setItem(i, 3, celda(p.fecha or "—"))
+            t.setItem(i, 4, celda(p.queda, color=tema.VERDE))
+            t.setItem(i, 5, celda(sistema.tamano_legible(p.tamano), orden=p.tamano, derecha=True))
+        t.blockSignals(False)
+        self._bloquear(False)
+        self.libre("")
+        self._contar_viejos()
+
+    def _viejos_marcados(self) -> list[drivers.PaqueteViejo]:
+        return [p for i, p in enumerate(self.viejos)
+                if self.t_viejos.item(i, 0) and self.t_viejos.item(i, 0).checkState() == Qt.Checked]
+
+    def _contar_viejos(self):
+        if not self.c_viejos.isChecked():
+            return
+        m = self._viejos_marcados()
+        if not self.viejos:
+            self.resumen.setText("No hay versiones viejas de drivers guardadas: nada que quitar.")
+        else:
+            self.resumen.setText(
+                f"{len(self.viejos)} versiones viejas que ya no usa ningún dispositivo · {len(m)} "
+                f"marcadas · {sistema.tamano_legible(sum(p.tamano for p in m))}. La versión que "
+                "usas se queda siempre.")
+        self.b_quitar.setEnabled(bool(m) and sistema.es_admin() and self.c_act.isEnabled())
+
+    def quitar_viejos(self):
+        m = self._viejos_marcados()
+        if not m or not preguntar(
+                self, "Quitar versiones viejas",
+                f"Se quitarán {len(m)} versiones viejas de drivers "
+                f"({sistema.tamano_legible(sum(p.tamano for p in m))}). Antes se copia cada una a "
+                "Documentos\\NightkeeperPC\\Drivers quitados: con «Restaurar respaldo» se "
+                "devuelven.", si="Quitar"):
+            return
+        self._bloquear(True)
+        self.ocupado("Preparando…")
+        en_fondo(lambda avisar: drivers.quitar_viejos(m, avisar), self._quitados, self._fallo,
+                 lambda t: self.estado.setText(t))
+
+    def _quitados(self, r):
+        informe, liberado, respaldo = r
+        self._bloquear(False)
+        self.libre(f"Se liberaron {sistema.tamano_legible(liberado)}.")
+        informar(self, "Versiones viejas", f"{informe}\n\nRespaldo en:\n{respaldo}")
+        self.cargar_viejos()
 
     def _fallo(self, texto):
         self._bloquear(False)

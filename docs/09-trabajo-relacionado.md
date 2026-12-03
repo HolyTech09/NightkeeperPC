@@ -34,17 +34,16 @@ antes de implementarlos.
 | No limpiar una app abierta | BleachBit | ya existía (`Categoria.procesos`) |
 | Deshacer garantizado por ajuste | winutil, privacy.sexy | ya existía (privacidad guarda el valor original) |
 | Ejecución solo con PC inactiva | (Task Scheduler) | **implementada** a partir de nuestro experimento §6 |
+| Quitar versiones viejas del DriverStore | Driver Store Explorer | **implementada** con respaldo obligatorio (§10.1) |
+| SMART crudo con historial y alerta por cambio | CrystalDiskInfo | **implementada** (§10.2) |
 
 ## 9.3 Ideas pendientes (priorizadas)
 
-1. Limpieza de versiones viejas del DriverStore (varios GB en PCs viejas; reversible con el
-   respaldo de drivers que ya existe).
-2. SMART crudo con historial y alerta por cambio (un sector reasignado nuevo ya es aviso).
-3. Políticas del actualizador: permitir/bloquear con comodines, no actualizar con conexión medida.
-4. Confianza por resto en el desinstalador; en modo automático borrar solo «muy alta».
-5. CompactOS en discos de 32/64 GB.
-6. Export/import de configuración para clonar a varias PCs.
-7. Limpiadores declarativos (JSON) e importación de winapp2.ini (CC BY-SA 4.0).
+1. Políticas del actualizador: permitir/bloquear con comodines, no actualizar con conexión medida.
+2. Confianza por resto en el desinstalador; en modo automático borrar solo «muy alta».
+3. CompactOS en discos de 32/64 GB.
+4. Export/import de configuración para clonar a varias PCs.
+5. Limpiadores declarativos (JSON) e importación de winapp2.ini (CC BY-SA 4.0).
 
 ## 9.4 Lo que la comunidad reporta que rompe Windows (y NightkeeperPC no hace)
 

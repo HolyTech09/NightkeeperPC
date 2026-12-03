@@ -100,6 +100,10 @@ los desmarcados* los saca de la lista para siempre.
 (la fuente oficial de los fabricantes); marca e instala. Antes se crea un punto de restauración.
 *Drivers instalados* muestra todos, con los que tienen problemas hasta arriba. *Respaldar drivers*
 copia todos a una carpeta y *Restaurar respaldo* los reinstala (útil después de formatear).
+*Versiones viejas* lista las versiones anteriores que Windows guarda cada vez que se actualiza un
+driver (las de video pesan cerca de 1 GB cada una) y las quita. Nunca toca la versión más nueva ni
+una que esté en uso, y antes copia cada una a `Documentos\NightkeeperPC\Drivers quitados`: si no
+se pudo copiar, no se quita.
 
 **Inicio de Windows.** Lo que arranca al prender la PC. Desmarca para que no arranque. Usa el
 mismo sistema que el Administrador de tareas, así que no se borra nada y se puede revertir.
@@ -122,7 +126,10 @@ organización* y no se toca.
   juegos** revisa Visual C++ 2005–2022 (32 y 64 bits) y DirectX 9 e instala con winget los que
   falten.
 - *Salud de los discos*: estado, temperatura, desgaste de los SSD, horas encendido y errores de
-  cada disco, con aviso si conviene respaldar. *Buscar errores* revisa el sistema de archivos sin
+  cada disco, más los datos SMART de los discos SATA (sectores reasignados, pendientes,
+  irrecuperables, errores de cable). Guarda una revisión por día (también la limpieza automática)
+  y **avisa cuando algo empeora**, aunque Windows siga diciendo «Sano»; el Panel muestra el aviso.
+  *Buscar errores* revisa el sistema de archivos sin
   reiniciar (chkdsk en línea).
 - *Extensiones de navegadores*: lista las de Chrome, Edge, Brave, Vivaldi y Firefox y avisa cuáles
   no vienen de la tienda oficial. Las marcadas se abren en el navegador, justo en la extensión,
@@ -142,7 +149,7 @@ organización* y no se toca.
 
 ## Instalar en otras computadoras
 
-`Instalar NightkeeperPC 1.0.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
+`Instalar NightkeeperPC 1.1.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
 nuevo) u 11 de 64 bits**; no necesita Python. Instala en Archivos de programa, crea los accesos
 del menú Inicio (y del escritorio, si se elige) y aparece en *Configuración → Aplicaciones* para
 desinstalarlo.
@@ -150,7 +157,7 @@ desinstalarlo.
 - **Mantenimiento automático**: viene marcado *cada semana*. La PC se limpia sola aunque nadie
   abra NightkeeperPC (si estaba apagada, al prenderla). Se puede cambiar a diario o mensual, o apagar.
 - Instalación sin preguntas (para varias PCs):
-  `"Instalar NightkeeperPC 1.0.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
+  `"Instalar NightkeeperPC 1.1.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
 - Al desinstalarlo quita la limpieza automática y devuelve al inicio normal los programas que
   estaban retrasados. Los datos en `Documentos\NightkeeperPC` se quedan.
 - Para generar un instalador nuevo: sube `__version__` en `nightkeeper\__init__.py` y ejecuta

@@ -155,3 +155,47 @@ def test_escalonado_voraz_separa_los_pesados_solo_si_hace_falta():
     assert set(sobrada.values()) == {0}                 # PC sobrada: nada se retrasa
     vieja = escalonado.voraz(perf, {"cpu": 2, "disco": 80})
     assert vieja["C"] == 0 and abs(vieja["A"] - vieja["B"]) >= 25   # los pesados, separados
+
+
+def test_driverstore_solo_quita_versiones_viejas_sin_uso():
+    from nightkeeper.core import drivers
+    p = [{"I": "oem1.inf", "O": "nv.inf", "P": "NVIDIA", "C": "Display", "V": "31.0.15.5222", "F": "2024-03-01"},
+         {"I": "oem7.inf", "O": "nv.inf", "P": "NVIDIA", "C": "Display", "V": "32.0.15.6094", "F": "2024-09-01"},
+         {"I": "oem9.inf", "O": "nv.inf", "P": "NVIDIA", "C": "Display", "V": "9.18.13.4000", "F": "2015-01-01"},
+         {"I": "oem3.inf", "O": "bt.inf", "P": "MTK", "C": "Bluetooth", "V": "1.9", "F": "2022-01-01"},
+         {"I": "oem4.inf", "O": "hp.inf", "P": "HP", "C": "Printer", "V": "1.0", "F": "2020-01-01"},
+         {"I": "oem5.inf", "O": "hp.inf", "P": "HP", "C": "Printer", "V": "2.0", "F": "2021-01-01"}]
+    # oem9 esta en uso aunque sea vieja; la mas nueva (oem7, 32 > 9 numericamente) se queda
+    viejos = drivers.elegir_viejos(p, usados={"oem9.inf"})
+    assert [v["I"] for v in viejos] == ["oem1.inf"]
+    assert viejos[0]["queda"] == "32.0.15.6094"
+
+
+def test_smart_crudo_y_umbrales():
+    from nightkeeper.core import salud
+    datos, umb = bytearray(512), bytearray(512)
+    def atributo(k, ident, actual, crudo, umbral):
+        o = 2 + 12 * k
+        datos[o], datos[o + 3], datos[o + 4] = ident, actual, actual
+        datos[o + 5:o + 11] = crudo.to_bytes(6, "little")
+        umb[o], umb[o + 1] = ident, umbral
+    atributo(0, 5, 100, 8, 36)
+    atributo(1, 194, 35, 35 | (60 << 16), 0)     # temperatura con min/max en bytes altos
+    atributo(2, 197, 5, 1, 10)                   # actual 5 <= umbral 10: bajo el umbral
+    t = salud.parsear_smart(bytes(datos), bytes(umb))
+    assert t[5]["crudo"] == 8 and t[194]["crudo"] == 35
+    assert t[197]["actual"] <= t[197]["umbral"]
+
+
+def test_salud_alerta_cuando_sube_un_atributo_grave():
+    from nightkeeper.core import salud
+    previa = {"fecha": "2026-11-01T10:00:00", "discos": {"SN1": {"salud": "Sano", "errores": 0,
+                                                                 "smart": {"5": 0, "199": 2}}}}
+    d = salud.Disco("SN1", "Seagate", "Disco duro", 0, "Sano", smart={5: 0, 199: 2})
+    salud.evaluar(d, [previa])
+    assert not d.alerta and not d.cambios
+    d = salud.Disco("SN1", "Seagate", "Disco duro", 0, "Sano", smart={5: 8, 199: 3})
+    salud.evaluar(d, [previa])
+    assert d.alerta
+    assert any("sectores reasignados: 0 → 8" in c for c in d.cambios)
+    assert any("CRC" in c for c in d.cambios)

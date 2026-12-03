@@ -173,6 +173,11 @@ def correr() -> int:
         except Exception:     # noqa: BLE001 - una categoria que falla no detiene las demas
             continue
     historial.registrar("Programada", total, antes, hechas)
+    try:          # foto de la salud de los discos (historial SMART; el panel avisa si algo empeora)
+        from . import salud
+        salud.revisar()
+    except Exception:     # noqa: BLE001
+        pass
     try:      # bitacora para evaluar la politica de horario (ver investigacion/e2_ventana)
         from . import sistema as _s
         with open(_s.carpeta_datos() / "corridas_programadas.jsonl", "a", encoding="utf-8") as f:

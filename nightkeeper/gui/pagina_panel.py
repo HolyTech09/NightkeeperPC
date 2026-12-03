@@ -137,6 +137,14 @@ class PaginaPanel(QWidget):
                                  f"limpieza{'s' if n != 1 else ''} · última: {ultima}")
         else:
             self.resumen.setText("Aún no hay limpiezas registradas.")
+        try:
+            from ..core import salud
+            malos = salud.ultima_alerta()
+        except Exception:     # noqa: BLE001
+            malos = []
+        if malos:
+            self.resumen.setText(self.resumen.text() + f"  ·  ⚠ Disco con aviso: {', '.join(malos)} "
+                                 "(Herramientas → Salud de los discos)")
 
     def ver_historial(self):
         from .dialogos import DialogoHistorial

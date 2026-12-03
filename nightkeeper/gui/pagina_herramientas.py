@@ -451,13 +451,22 @@ class PaginaHerramientas(Pagina):
 
     def _salud(self, lista):
         self._bloquear(False)
+        from ..core import salud
         lineas = []
         for d in lista:
             marca = "⚠ " if d.alerta else "✓ "
             lineas.append(f"{marca}{d.nombre} — {d.tipo}, {sistema.tamano_legible(d.tamano)}\n"
                           f"   {d.salud}. {d.detalle}")
+            for c in d.cambios:
+                lineas.append(f"   ↗ {c}")
         if any(d.alerta for d in lista):
             lineas.append("\nHay un disco con avisos: respalda lo importante de ese disco cuanto antes.")
+        h = salud.historial()
+        if h:
+            lineas.append(f"\nHistorial: {len(h)} revisiones desde {h[0]['fecha'][:10]} (una por día; la "
+                          "limpieza automática también revisa). Lo que importa es si algo sube: un "
+                          "disco que pasa de 0 a 8 sectores reasignados en una semana se está "
+                          "muriendo aunque Windows diga «Sano».")
         self._ver_log("\n".join(lineas) or "Windows no reportó discos.")
         self.libre("")
 
