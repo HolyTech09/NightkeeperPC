@@ -32,10 +32,19 @@ class PaginaDrivers(Pagina):
             g.addButton(c)
         self.b_respaldar = boton("Respaldar drivers")
         self.b_restaurar = boton("Restaurar respaldo")
+        self.b_kit = boton("Kit sin internet ▾")
+        self.b_kit.setToolTip("Drivers de red (Wi-Fi y Ethernet) en una USB para PCs que se quedan "
+                              "sin red después de formatear.")
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self.b_kit)
+        menu.addAction("Preparar kit en una USB…", self.preparar_kit)
+        menu.addAction("Instalar kit en esta PC…", self.instalar_kit)
+        self.b_kit.clicked.connect(lambda: menu.exec(self.b_kit.mapToGlobal(self.b_kit.rect().bottomLeft())))
         barra.addWidget(self.c_act)
         barra.addWidget(self.c_inst)
         barra.addWidget(self.c_viejos)
         barra.addStretch(1)
+        barra.addWidget(self.b_kit)
         barra.addWidget(self.b_respaldar)
         barra.addWidget(self.b_restaurar)
         self.capa.addLayout(barra)
@@ -115,7 +124,7 @@ class PaginaDrivers(Pagina):
 
     def _bloquear(self, si: bool):
         for w in (self.b_buscar, self.b_respaldar, self.b_restaurar, self.c_act, self.c_inst,
-                  self.c_viejos):
+                  self.c_viejos, self.b_kit):
             w.setEnabled(not si)
         self.b_instalar.setEnabled(not si and bool(self._marcadas()))
         self.b_quitar.setEnabled(not si and bool(self._viejos_marcados()) and sistema.es_admin())
@@ -292,6 +301,56 @@ class PaginaDrivers(Pagina):
             texto += "\n\nReinicia la computadora para terminar."
         informar(self, "Drivers", texto, error=not r.instaladas and bool(r.fallidas))
         self.buscar()
+
+    # ------------------------------------------------------------ kit sin internet
+    def preparar_kit(self):
+        from ..core import kit_red
+        base = QFileDialog.getExistingDirectory(
+            self, "¿Dónde preparar el kit? (la raíz de tu USB, junto al instalador)",
+            str(sistema.carpeta_datos()))
+        if not base or not preguntar(
+                self, "Kit sin internet",
+                f"Se bajarán del Catálogo de Microsoft Update los drivers de red de unos "
+                f"{len(kit_red.CHIPS)} chips comunes de Wi-Fi y Ethernet (Intel, Realtek, MediaTek, "
+                "Qualcomm, Broadcom y adaptadores USB) más los de esta PC: de 300 MB a 1 GB, tarda "
+                f"varios minutos.\n\nQuedan en:\n{Path(base) / kit_red.CARPETA}", si="Preparar"):
+            return
+        self._bloquear(True)
+        self.ocupado("Preparando…")
+        en_fondo(lambda avisar: (kit_red.armar(Path(base), avisar), Path(base) / kit_red.CARPETA),
+                 self._kit_listo, self._fallo,
+                 lambda t: self.estado.setText(t))
+
+    def _kit_listo(self, r):
+        from ..core import kit_red
+        m, carpeta = r
+        self._bloquear(False)
+        self.libre("Kit listo.")
+        chips = sum(len(p["chips"]) for p in m["paquetes"])
+        informar(self, "Kit sin internet",
+                 f"{len(m['paquetes'])} paquetes para {chips} chips de red "
+                 f"({sistema.tamano_legible(kit_red.tamano(carpeta))}).\n\nEn la PC sin red: copia junto "
+                 "a la carpeta «Drivers de red» el instalador de NightkeeperPC y se instalan solos al "
+                 "instalarlo; o abre NightkeeperPC → Drivers → Kit sin internet → Instalar kit."
+                 + (f"\n\nSin driver en el catálogo: {len(m['sin_driver'])} chips (ver kit.json)."
+                    if m["sin_driver"] else ""))
+        sistema.abrir_en_explorador(carpeta)
+
+    def instalar_kit(self):
+        from ..core import kit_red
+        carpeta = QFileDialog.getExistingDirectory(self, "Elige la carpeta «Drivers de red» del kit",
+                                                   str(sistema.carpeta_datos()))
+        if not carpeta:
+            return
+        c = Path(carpeta)
+        if not any(c.glob("*.cab")) and not any((c / kit_red.CARPETA).glob("*.cab")):
+            informar(self, "Kit sin internet", "Esa carpeta no tiene un kit de drivers.", error=True)
+            return
+        self._bloquear(True)
+        self.ocupado("Instalando…")
+        en_fondo(lambda avisar: kit_red.instalar(c, avisar),
+                 lambda t: (self._bloquear(False), self.libre(""), informar(self, "Kit sin internet", t)),
+                 self._fallo, lambda t: self.estado.setText(t))
 
     # ------------------------------------------------------------ respaldo
     def respaldar(self):

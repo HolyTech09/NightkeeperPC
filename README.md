@@ -112,6 +112,15 @@ driver (las de video pesan cerca de 1 GB cada una) y las quita. Nunca toca la ve
 una que esté en uso, y antes copia cada una a `Documentos\NightkeeperPC\Drivers quitados`: si no
 se pudo copiar, no se quita.
 
+*Kit sin internet*: para PCs que se quedan sin red después de formatear (Windows ya trae video,
+discos y USB; lo que suele faltar es el Wi-Fi o la Ethernet, y sin red no hay Windows Update).
+- *Preparar kit en una USB…* (en una PC con internet) baja del Catálogo de Microsoft Update los
+  drivers de red de 63 chips comunes (Intel, Realtek, MediaTek, Qualcomm/Killer, Broadcom y
+  adaptadores USB) más los de esa PC, y revisa que cada uno de verdad sea para ese chip.
+- En la PC sin red: si la carpeta «Drivers de red» está junto a `Instalar NightkeeperPC.exe`, se
+  instala sola al instalar. También con *Instalar kit en esta PC…*. Solo se usan para
+  dispositivos **sin driver**: lo que ya funciona no se toca.
+
 **Inicio de Windows.** Lo que arranca al prender la PC. Desmarca para que no arranque. Usa el
 mismo sistema que el Administrador de tareas, así que no se borra nada y se puede revertir.
 *Retrasar…* saca un programa del inicio normal y lo abre 30 segundos a 5 minutos después de
@@ -161,7 +170,7 @@ organización* y no se toca.
 
 ## Instalar en otras computadoras
 
-`Instalar NightkeeperPC 1.2.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
+`Instalar NightkeeperPC 1.3.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
 nuevo) u 11 de 64 bits**; no necesita Python. Instala en Archivos de programa, crea los accesos
 del menú Inicio (y del escritorio, si se elige) y aparece en *Configuración → Aplicaciones* para
 desinstalarlo.
@@ -169,9 +178,12 @@ desinstalarlo.
 - **Mantenimiento automático**: viene marcado *cada semana*. La PC se limpia sola aunque nadie
   abra NightkeeperPC (si estaba apagada, al prenderla). Se puede cambiar a diario o mensual, o apagar.
 - Instalación sin preguntas (para varias PCs):
-  `"Instalar NightkeeperPC 1.2.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
+  `"Instalar NightkeeperPC 1.3.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
 - **Misma configuración en varias PCs**: exporta `nightkeeper.json` en una PC ya configurada y
   ponlo junto al instalador (por ejemplo en una USB): al instalar se aplica solo.
+- **USB de mantenimiento completa**: `Instalar NightkeeperPC.exe` + `nightkeeper.json` + la
+  carpeta `Drivers de red` (Drivers → Kit sin internet). Al instalar, primero se instala la red,
+  después la configuración.
 - Al desinstalarlo quita la limpieza automática y devuelve al inicio normal los programas que
   estaban retrasados. Los datos en `Documentos\NightkeeperPC` se quedan.
 - Para generar un instalador nuevo: sube `__version__` en `nightkeeper\__init__.py` y ejecuta

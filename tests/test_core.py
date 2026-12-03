@@ -223,3 +223,20 @@ def test_confianza_de_los_restos():
     assert Resto("servicio", "XService", motivo="Servicio con su nombre").confianza == 1
     assert Resto("carpeta", r"C:\Program Files\Algo",
                  motivo="Ningún programa instalado usa esta carpeta (revísala antes)").confianza == 0
+
+
+def test_kit_red_elige_el_mas_nuevo_de_red_para_windows_10():
+    from nightkeeper.core import kit_red as k
+    fila = ('<tr id="{g}_R{n}" style=""><td id="{g}_C1_R{n}"><a>{t}</a></td><td id="{g}_C2_R{n}">{p}</td>'
+            '<td id="{g}_C3_R{n}">{c}</td><td id="{g}_C4_R{n}">{f}</td><td id="{g}_C5_R{n}">{v}</td>'
+            '<td id="{g}_C6_R{n}">1.1 MB 1172824</td></tr>')
+    datos = [("Realtek Driver Update (10.9)", "Windows 11 Client, version 24H2", "Drivers (Networking)", "10/2/2025", "10.9"),
+             ("Realtek Driver Update (10.8)", "Windows 10, version 1809 and later", "Drivers (Networking)", "1/2/2025", "10.8"),
+             ("Realtek Driver Update (10.75)", "Windows 10, version 1809 and later", "Drivers (Networking)", "5/2/2025", "10.75"),
+             ("Realtek Bluetooth (99.0)", "Windows 10, version 1809 and later", "Drivers (Other Hardware)", "6/2/2026", "99.0")]
+    html = "".join(fila.format(g=f"0000000{i}-0000-0000-0000-000000000000", n=i, t=t, p=p, c=c, f=f, v=v)
+                   for i, (t, p, c, f, v) in enumerate(datos))
+    paquetes = k.parsear_busqueda(html)
+    assert len(paquetes) == 4 and paquetes[0].tamano == 1172824 and paquetes[1].fecha == "2025-01-02"
+    # de red, con Windows 10, version numerica (10.75 > 10.8): no el Bluetooth ni el solo de Windows 11
+    assert k.elegir(paquetes).version == "10.75"

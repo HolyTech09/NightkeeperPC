@@ -134,6 +134,17 @@ def main() -> int:
         except Exception:     # noqa: BLE001
             return 1
     _migrar_de_cleanpc()
+    if "--instalar-kit" in sys.argv:       # lo usa el instalador: --instalar-kit <carpeta del kit>
+        from pathlib import Path
+        from nightkeeper.core import kit_red
+        i = sys.argv.index("--instalar-kit")
+        try:
+            texto = kit_red.instalar(Path(sys.argv[i + 1]))
+            from nightkeeper.core import sistema as _s
+            (_s.carpeta_datos() / "kit_red_instalado.txt").write_text(texto, encoding="utf-8")
+            return 0
+        except Exception:     # noqa: BLE001
+            return 1
     if "--importar" in sys.argv:           # lo usa el instalador: --importar <nightkeeper.json>
         from pathlib import Path
         from nightkeeper.core import configuracion
