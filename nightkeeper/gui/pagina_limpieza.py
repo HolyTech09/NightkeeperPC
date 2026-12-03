@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel
 
-from ..core import historial, limpieza, programada, sistema
+from ..core import historial, limpiadores, limpieza, programada, sistema
 from . import tema
 from .comunes import Pagina, boton, celda, en_fondo, preguntar, tabla
 
@@ -43,14 +43,45 @@ class PaginaLimpieza(Pagina):
         self.c_auto.currentIndexChanged.connect(self._programar)
         barra.addWidget(auto)
         barra.addWidget(self.c_auto)
+        self.b_winapp2 = boton("Más programas…")
+        self.b_winapp2.setToolTip(
+            "Baja winapp2.ini (proyecto comunitario, CC BY-SA 4.0, github.com/MoscaDotTo/Winapp2): "
+            "describe dónde dejan caché y registros miles de programas. Solo se usan los que están "
+            "en esta PC, solo archivos (nunca el registro) y aparecen desmarcados.\n"
+            "También lee tus propios limpiadores de limpiadores.json en la carpeta de datos.")
+        self.b_winapp2.clicked.connect(self._winapp2)
+        barra.addWidget(self.b_winapp2)
         self.capa.addLayout(barra)
 
         self.t = tabla(["Qué se limpia", "Tamaño", "Archivos", "Resultado"], estirar=0)
         self.t.verticalHeader().setDefaultSectionSize(40)
         self.fila_de: dict[int, int] = {}
+        self._llenar()
+        self.t.itemChanged.connect(lambda *_: self._sumar())
+        self.t.itemChanged.connect(lambda *_: historial.guardar_marcas(
+            {c.clave: i in set(self._marcadas()) for i, c in enumerate(self.categorias)}))
+        self.capa.addWidget(self.t, 1)
+        nota = QLabel("Pasa el ratón sobre cada fila para ver qué incluye. "
+                      "Los archivos que estén abiertos por algún programa se saltan sin problema.")
+        nota.setObjectName("tenue")
+        nota.setWordWrap(True)
+        self.capa.addWidget(nota)
+        self.terminar_capa()
+
+        self.b_analizar.clicked.connect(self.analizar)
+        self.b_limpiar.clicked.connect(self.limpiar)
+
+    # ------------------------------------------------------------
+    def _llenar(self):
+        self.t.blockSignals(True)
+        self.t.clearSpans()
+        self.t.setRowCount(0)
+        self.fila_de.clear()
         titulos = {"Windows": "WINDOWS", "Navegadores": "NAVEGADORES: HISTORIAL Y COOKIES",
                    "Apps": "CACHÉ DE APPS",
-                   "Programación": "PROGRAMACIÓN (CACHÉS DE PAQUETES Y HERRAMIENTAS)"}
+                   "Programación": "PROGRAMACIÓN (CACHÉS DE PAQUETES Y HERRAMIENTAS)",
+                   limpiadores.GRUPO: "OTROS PROGRAMAS (WINAPP2.INI, COMUNIDAD, CC BY-SA 4.0)",
+                   limpiadores.GRUPO_PROPIOS: "MIS LIMPIADORES (LIMPIADORES.JSON)"}
         grupo = None
         marcas = historial.marcas()
         for i, c in enumerate(self.categorias):
@@ -79,21 +110,44 @@ class PaginaLimpieza(Pagina):
             self.t.setItem(f, COL_NOMBRE, it)
             for col in (COL_TAM, COL_ELEM, COL_RES):
                 self.t.setItem(f, col, celda("—" if col != COL_RES else "", derecha=col != COL_RES))
-        self.t.itemChanged.connect(lambda *_: self._sumar())
-        self.t.itemChanged.connect(lambda *_: historial.guardar_marcas(
-            {c.clave: i in set(self._marcadas()) for i, c in enumerate(self.categorias)}))
-        self.capa.addWidget(self.t, 1)
-        nota = QLabel("Pasa el ratón sobre cada fila para ver qué incluye. "
-                      "Los archivos que estén abiertos por algún programa se saltan sin problema.")
-        nota.setObjectName("tenue")
-        nota.setWordWrap(True)
-        self.capa.addWidget(nota)
-        self.terminar_capa()
+        self.t.blockSignals(False)
 
-        self.b_analizar.clicked.connect(self.analizar)
-        self.b_limpiar.clicked.connect(self.limpiar)
+    def _winapp2(self):
+        version = limpiadores.info_winapp2()
+        texto = ("Se va a bajar winapp2.ini (≈2 MB) de GitHub: una lista comunitaria (licencia "
+                 "CC BY-SA 4.0, github.com/MoscaDotTo/Winapp2) de dónde dejan caché y registros "
+                 "miles de programas.\n\nSolo se muestran los programas que están en esta PC, "
+                 "solo se borran archivos (nunca el registro), las rutas peligrosas se descartan y "
+                 "todo aparece desmarcado. Revisa cada uno antes de marcarlo.")
+        if version:
+            texto = f"Ya tienes winapp2.ini (versión {version}). ¿Bajar la más nueva?"
+        if not preguntar(self, "Más programas", texto, si="Bajar"):
+            return
+        self._bloquear(True)
+        self.b_winapp2.setEnabled(False)
+        self.ocupado("Bajando winapp2.ini…")
 
-    # ------------------------------------------------------------
+        def trabajo(_avisar):
+            n, v = limpiadores.bajar_winapp2()
+            return n, v, limpieza.todas()
+
+        def fin(res):
+            n, v, cats = res
+            self.categorias = cats
+            self.analisis.clear()
+            self._llenar()
+            self._bloquear(False)
+            self.b_winapp2.setEnabled(True)
+            aplican = sum(c.grupo == limpiadores.GRUPO for c in cats)
+            self.libre(f"winapp2.ini {v}: {n:,} programas descritos, {aplican} están en esta PC. "
+                       "Pulsa «Analizar».".replace(",", " "))
+
+        def fallo(t):
+            self.b_winapp2.setEnabled(True)
+            self._fallo(t)
+
+        en_fondo(trabajo, fin, fallo)
+
     def _programar(self):
         try:
             self.libre(programada.programar(self.c_auto.currentData()))

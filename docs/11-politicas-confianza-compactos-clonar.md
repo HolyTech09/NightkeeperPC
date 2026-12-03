@@ -28,8 +28,8 @@ Bitwarden, FxSound y Python por estar abiertos) y, con la regla de versión mayo
 Logitech Options+ 2.9 → 3.0. Conexión: no medida. Cada corrida automática queda en
 `actualizaciones.jsonl`.
 
-**Fuera**: la segunda pasada en contexto de usuario de WAU (programas instalados solo para el
-usuario cuando la app corre con otra cuenta de administrador).
+La segunda pasada en contexto de usuario de WAU (programas instalados solo para el usuario cuando
+la app corre con otra cuenta de administrador) se agregó después: §13.2.
 
 ## 11.2 Confianza por resto (de Bulk Crap Uninstaller)
 

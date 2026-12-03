@@ -44,6 +44,12 @@ contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo q
 - **Programación**: cachés de npm, pnpm, Yarn, pip, uv, NuGet, Cargo, Gradle, Go, y navegadores de
   Playwright y Puppeteer. pnpm y uv se *podan* con su propio comando (solo quitan lo que ningún
   proyecto usa). Vienen desmarcadas: se vuelven a descargar cuando un proyecto las pide.
+- **Más programas…**: baja [winapp2.ini](https://github.com/MoscaDotTo/Winapp2) (lista
+  comunitaria, CC BY-SA 4.0) y agrega los programas de esa lista que están en tu PC. Solo borra
+  archivos (nunca el registro), vienen desmarcados y cada fila dice qué carpetas toca. Nunca toca
+  contraseñas, certificados, favoritos ni la papelera aunque la lista lo pida; lo que cierra
+  sesiones lleva ⚠ y la limpieza automática no lo hace. También puedes escribir tus propios
+  limpiadores en `limpiadores.json` (formato en [docs/13](docs/13-winapp2-y-pasada-de-usuario.md)).
 - NightkeeperPC recuerda lo que dejas marcado.
 - **Limpieza automática** (arriba a la derecha): cada día, semana o mes, una tarea de Windows
   limpia sola lo marcado, menos la papelera y las cookies. Corre aunque NightkeeperPC esté cerrado; si
@@ -102,6 +108,10 @@ actualizar* los saca de la lista para siempre. En *Reglas…*:
 - **actualizar solos en el mantenimiento automático**: solo versiones menores (3.1 → 3.2, nunca
   3 → 4), sin aviso y con el programa cerrado; opcionalmente, solo los de una lista;
 - no actualizar con conexión medida (datos del celular o plan con límite).
+
+Si abres NightkeeperPC con otra cuenta de administrador, también busca (y actualiza) lo que el
+usuario de la sesión instaló solo para él, corriendo winget con su cuenta; esos aparecen como
+«(de *usuario*)».
 
 **Drivers.** *Buscar actualizaciones* pregunta a Windows Update por drivers nuevos para tu equipo
 (la fuente oficial de los fabricantes); marca e instala. Antes se crea un punto de restauración.
@@ -211,7 +221,7 @@ maximiza con doble clic ahí y se cambia de tamaño desde los bordes.
 En `Documentos\NightkeeperPC` (tu carpeta Documentos real, aunque esté en otra unidad u OneDrive):
 `perfiles.json` (tu configuración y lo que hay que deshacer al volver a Normal), `historial.jsonl`
 (limpiezas), `conservar.json` (lo que decidiste conservar), `limpieza.json` (lo que dejas
-marcado), `privacidad.json` (cómo estaba cada ajuste antes de cambiarlo), `Respaldos del
+marcado), `Winapp2.ini` y `limpiadores.json` (si los usas), `privacidad.json` (cómo estaba cada ajuste antes de cambiarlo), `Respaldos del
 registro`, `Bitacoras de instalacion` y, si eliges esa carpeta, los respaldos de drivers.
 
 ## Pruebas

@@ -143,7 +143,7 @@ def correr() -> int:
     admin = sistema.es_admin()
     cats = [c for c in limpieza.todas()
             if marcas.get(c.clave, c.marcada) and c.clave not in NUNCA_SOLAS and not c.clave.startswith("cookies_")
-            and (admin or not c.requiere_admin)]
+            and (admin or not c.requiere_admin) and not getattr(c, "advertencia", "")]
     import json
     import time
     t0 = time.time()

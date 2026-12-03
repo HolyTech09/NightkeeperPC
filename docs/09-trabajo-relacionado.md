@@ -40,11 +40,13 @@ antes de implementarlos.
 | Confianza por resto | Bulk Crap Uninstaller | **implementada** (§11.2) |
 | CompactOS | WinDirStat | **implementada** (§11.3) |
 | Exportar/importar configuración | winutil, UniGetUI | **implementada** (§11.4) |
+| Limpiadores declarativos e importación de winapp2.ini | BleachBit | **implementada** con vetos propios (§13.1) |
+| Pasada del actualizador con la cuenta del usuario | Winget-AutoUpdate | **implementada** (§13.2) |
 
 ## 9.3 Ideas pendientes
 
-1. Limpiadores declarativos (JSON) e importación de winapp2.ini (CC BY-SA 4.0).
-2. Segunda pasada del actualizador en contexto de usuario (Winget-AutoUpdate).
+Ninguna de la revisión original: las dos últimas (winapp2.ini y la pasada de usuario) se
+implementaron en el capítulo 13.
 
 ## 9.4 Lo que la comunidad reporta que rompe Windows (y NightkeeperPC no hace)
 

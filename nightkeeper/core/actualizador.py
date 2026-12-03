@@ -1,9 +1,14 @@
 """Actualizador de programas con winget (el gestor de paquetes que ya trae Windows)."""
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import subprocess
+import time
+import uuid
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import historial, sistema
 
@@ -23,6 +28,7 @@ class Actualizacion:
     disponible: str
     marcado: bool = True
     aviso: str = ""
+    usuario: bool = False    # instalado solo para el usuario de la sesion (no para quien abrio la app)
 
     @property
     def clave(self) -> str:
@@ -159,14 +165,7 @@ def correr_automatico() -> dict:
     return r
 
 
-def buscar() -> list[Actualizacion]:
-    if not disponible():
-        raise RuntimeError("Este Windows no tiene winget. Instala «Instalador de aplicación» desde la "
-                           "Microsoft Store.")
-    _, salida = sistema.ejecutar(["winget", "upgrade", "--accept-source-agreements",
-                                  "--disable-interactivity"], 300)
-    guardados = historial.conservados()
-    pol = politicas()
+def _lista(salida: str, guardados: set, pol: dict) -> list[Actualizacion]:
     lista = []
     for f in _tabla(salida):
         if len(f) < 4 or not f[1] or "." not in f[1]:
@@ -178,6 +177,85 @@ def buscar() -> list[Actualizacion]:
             if a.id.lower().startswith(prefijo) and _mayor(a.version) != _mayor(a.disponible):
                 a.marcado, a.aviso = False, "Versión mayor. " + aviso
         lista.append(a)
+    return lista
+
+
+TAREA_USUARIO = ("\\NightkeeperPC\\", "Winget del usuario")
+
+
+def _como_usuario(args: list[str], tiempo: float = 1800, cuenta: str = "") -> tuple[int, str]:
+    """Corre winget como el usuario de la sesion (no como el administrador que abrio la app).
+
+    Asi winget ve y actualiza lo que ese usuario instalo solo para si (en su AppData). Se hace
+    con una tarea de una sola vez «al iniciar sesion interactiva», sin ventana (conhost
+    --headless) y sin elevar; la salida vuelve por un archivo en su carpeta temporal."""
+    from . import programada
+    cuenta = cuenta or programada._cuenta()
+    carpeta = Path(os.environ.get("TEMP", os.environ.get("TMP", "."))) / f"nightkeeper-{uuid.uuid4().hex[:8]}"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    salida, codigo = carpeta / "salida.txt", carpeta / "codigo.txt"
+    bat = carpeta / "winget.cmd"
+    lineas = ["@chcp 65001 >nul",
+              f'@winget {subprocess.list2cmdline(args)} > "{salida}" 2>&1',
+              f'@>"{codigo}" echo %errorlevel%']
+    bat.write_text("\r\n".join(lineas) + "\r\n", encoding="utf-8", newline="")
+    q = lambda t: "'" + str(t).replace("'", "''") + "'"  # noqa: E731
+    ruta, nombre = TAREA_USUARIO
+    conhost = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "conhost.exe")
+    argumento = f'--headless cmd.exe /d /c "{bat}"'
+    try:
+        sistema.powershell(
+            f"$a = New-ScheduledTaskAction -Execute {q(conhost)} -Argument {q(argumento)};"
+            f"$p = New-ScheduledTaskPrincipal -UserId {q(cuenta)} -LogonType Interactive -RunLevel Limited;"
+            "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
+            "-ExecutionTimeLimit (New-TimeSpan -Hours 2);"
+            f"Register-ScheduledTask -TaskPath {q(ruta)} -TaskName {q(nombre)} -Action $a -Principal $p "
+            "-Settings $s -Force | Out-Null;"
+            f"Start-ScheduledTask -TaskPath {q(ruta)} -TaskName {q(nombre)}", tiempo=60)
+        limite = time.time() + tiempo
+        while time.time() < limite and not codigo.exists():
+            time.sleep(1)
+        time.sleep(0.5)                       # que termine de escribir
+        if not codigo.exists():
+            return 1, "winget no terminó a tiempo en la cuenta del usuario."
+        try:
+            n = int(codigo.read_text(encoding="utf-8", errors="replace").strip() or 1)
+        except ValueError:
+            n = 1
+        return n, salida.read_text(encoding="utf-8", errors="replace") if salida.exists() else ""
+    finally:
+        try:
+            sistema.powershell(f"Unregister-ScheduledTask -TaskPath {q(ruta)} -TaskName {q(nombre)} "
+                               "-Confirm:$false", tiempo=60)
+        except Exception:     # noqa: BLE001
+            pass
+        shutil.rmtree(carpeta, ignore_errors=True)
+
+
+def buscar() -> list[Actualizacion]:
+    if not disponible():
+        raise RuntimeError("Este Windows no tiene winget. Instala «Instalador de aplicación» desde la "
+                           "Microsoft Store.")
+    _, salida = sistema.ejecutar(["winget", "upgrade", "--accept-source-agreements",
+                                  "--disable-interactivity"], 300)
+    guardados = historial.conservados()
+    pol = politicas()
+    lista = _lista(salida, guardados, pol)
+    from . import perfil
+    if perfil.USUARIO_REAL:
+        # la app corre con otra cuenta de administrador: lo instalado solo para el usuario de la
+        # sesion no aparece arriba. Segunda pasada con su cuenta.
+        try:
+            _, salida_u = _como_usuario(["upgrade", "--accept-source-agreements",
+                                         "--disable-interactivity"], 300)
+            ya = {a.id.lower() for a in lista}
+            for a in _lista(salida_u, guardados, pol):
+                if a.id.lower() not in ya:
+                    a.usuario = True
+                    a.nombre = f"{a.nombre} (de {perfil.USUARIO_REAL})"
+                    lista.append(a)
+        except Exception:     # noqa: BLE001 - sin la segunda pasada, al menos la primera
+            pass
     return sorted(lista, key=lambda a: a.nombre.lower())
 
 
@@ -185,9 +263,12 @@ def actualizar(lista: list[Actualizacion], avisar=lambda _: None) -> list[tuple[
     resultados = []
     for n, a in enumerate(lista, 1):
         avisar(f"Actualizando {a.nombre} ({n} de {len(lista)})…")
-        codigo, salida = sistema.ejecutar(
-            ["winget", "upgrade", "--id", a.id, "--exact", "--silent", "--accept-package-agreements",
-             "--accept-source-agreements", "--disable-interactivity"], 1800)
+        args = ["upgrade", "--id", a.id, "--exact", "--silent", "--accept-package-agreements",
+                "--accept-source-agreements", "--disable-interactivity"]
+        if a.usuario:
+            codigo, salida = _como_usuario(args, 1800)
+        else:
+            codigo, salida = sistema.ejecutar(["winget", *args], 1800)
         ultima = [l.strip() for l in salida.replace("\r", "\n").split("\n") if l.strip()
                   and not re.search(r"[█▒]|^[-\\|/]$", l)]
         resultados.append((a, codigo == 0, ultima[-1] if ultima else f"código {codigo}"))

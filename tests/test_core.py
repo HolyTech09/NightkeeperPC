@@ -240,3 +240,60 @@ def test_kit_red_elige_el_mas_nuevo_de_red_para_windows_10():
     assert len(paquetes) == 4 and paquetes[0].tamano == 1172824 and paquetes[1].fecha == "2025-01-02"
     # de red, con Windows 10, version numerica (10.75 > 10.8): no el Bluetooth ni el solo de Windows 11
     assert k.elegir(paquetes).version == "10.75"
+
+
+def test_winapp2_detecta_recorta_y_respeta_rutas_peligrosas(tmp_path, monkeypatch):
+    from nightkeeper.core import limpiadores as L
+    app = tmp_path / "AppData" / "Roaming" / "MiApp"
+    (app / "cache" / "sub").mkdir(parents=True)
+    (app / "cache" / "a.bin").write_bytes(b"x" * 10)
+    (app / "cache" / "sub" / "b.bin").write_bytes(b"x" * 20)
+    (app / "cache" / "guardar.bin").write_bytes(b"x" * 5)
+    (app / "log.txt").write_bytes(b"x" * 3)
+    (app / "config.json").write_bytes(b"{}")
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
+    ini = r"""
+; Version: 1
+[MiApp *]
+DetectFile=%AppData%\MiApp
+FileKey1=%AppData%\MiApp|*.txt
+FileKey2=%AppData%\MiApp\cache|*|REMOVESELF
+ExcludeKey1=FILE|%AppData%\MiApp\cache|guardar.bin
+RegKey1=HKCU\Software\MiApp
+[No instalada *]
+DetectFile=%AppData%\NoExiste
+FileKey1=%AppData%\NoExiste|*
+[Peligrosa *]
+FileKey1=%UserProfile%|*.*|RECURSE
+FileKey2=%WinDir%\System32\LogFiles|*
+[Zen Saved Usernames & Passwords *]
+FileKey1=%AppData%\MiApp|key4.db;logins.json
+[Perfil *]
+DetectFile=%AppData%\MiApp
+FileKey1=%AppData%\MiApp|logins.json;*.tmp
+[Solo registro *]
+RegKey1=HKCU\Software\Algo
+[Con aviso *]
+Warning=Borra tus partidas guardadas.
+DetectFile=%AppData%\MiApp
+FileKey1=%AppData%\MiApp\cache|*.bin
+"""
+    cats = L.desde_winapp2(ini, existe_reg=lambda k: False, version=(10, 0))
+    nombres = [c.nombre for c in cats]
+    assert nombres == ["Con aviso ⚠", "MiApp", "Perfil"]
+    assert cats[2].claves_archivo[0][1] == ["*.tmp"]          # logins.json nunca
+    mi = cats[1]
+    assert not mi.marcada and not mi.requiere_admin
+    a = mi.analizar()
+    assert sorted(f.name for f in a.archivos) == ["a.bin", "b.bin", "log.txt"] and a.bytes == 33
+    mi.limpiar(a)
+    assert not (app / "cache" / "sub").exists() and (app / "cache" / "guardar.bin").exists()
+    assert (app / "config.json").exists()
+    assert cats[0].advertencia
+    # lo que ya limpia una categoria integrada no se cuenta dos veces
+    (app / "cache" / "c.bin").write_bytes(b"x")
+    for c in cats:
+        c.cubiertas = (str(app / "cache").lower() + "\\",)
+    assert cats[0].analizar().elementos == 0
+    assert L._os_coincide("6.2|", (10, 0)) and not L._os_coincide("|6.1", (10, 0))

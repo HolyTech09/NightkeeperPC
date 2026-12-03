@@ -348,10 +348,20 @@ def categorias_privacidad() -> list[Categoria]:
     return salida
 
 
-def todas() -> list[Categoria]:
-    """Las de Windows, navegadores, apps y programacion que existen en esta PC."""
-    return [c for c in categorias() + categorias_privacidad() + categorias_apps() + categorias_dev()
-            if c.existe()]
+def todas(declarativas: bool = True) -> list[Categoria]:
+    """Las de Windows, navegadores, apps y programacion que existen en esta PC, y despues las
+    declarativas (limpiadores.json y winapp2.ini, si el usuario lo bajo)."""
+    propias = [c for c in categorias() + categorias_privacidad() + categorias_apps()
+               + categorias_dev() if c.existe()]
+    if not declarativas:
+        return propias
+    from . import limpiadores
+    cubiertas = [m for c in propias for p, modo in c.objetivos if modo == "contenido"
+                 for m in glob.glob(os.path.expandvars(p))]
+    try:
+        return propias + limpiadores.todas(cubiertas)
+    except Exception:      # noqa: BLE001 - un .ini roto no debe tumbar la limpieza
+        return propias
 
 
 def categorias() -> list[Categoria]:

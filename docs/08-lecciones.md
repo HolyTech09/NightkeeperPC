@@ -23,6 +23,7 @@ quien intente algo parecido.
 | F13 | DLL imborrables | extensiones de shell cargadas en `explorer.exe` | `MoveFileEx(DELAY_UNTIL_REBOOT)` en vez de reiniciar el Explorador | no interrumpas al usuario para algo que el reinicio resuelve |
 | F14 | El instalador salió como «Instalar NightkeeperPC .exe» | `for /f` + sustituciones con comillas en `cmd` | pedir la versión a Python | evita la aritmética de cadenas en `cmd` |
 | F15 | Un programa medido creó una carpeta `sentry_db_*` en el directorio de trabajo | hereda el `cwd` del lanzador | lanzar con `cwd` neutro | los procesos hijos heredan tu `cwd` |
+| F16 | El código de salida de winget en la cuenta del usuario llegaba vacío | `echo %errorlevel%> f` con código 0 es `echo 0> f`: cmd redirige el descriptor 0 | `>"f" echo %errorlevel%` (§13.2) | en cmd, un dígito pegado a `>` es un descriptor |
 
 ## 8.2 Fallos de diseño (los caros)
 
@@ -50,6 +51,9 @@ quien intente algo parecido.
 8. Tocar políticas puestas por la organización (se detectan y se muestran como tales).
 9. Que desinstalar la herramienta rompa algo (dependencia oculta de §7.3).
 10. Optimizar una métrica sin validarla fuera de muestra (§6).
+11. Ejecutar listas de limpieza de la comunidad tal cual: winapp2.ini trae entradas que borran
+    contraseñas (`logins.json`, `key4.db`), certificados o la papelera directamente (§13.1). Una
+    lista de terceros se filtra con vetos propios y entra desmarcada.
 
 ## 8.4 Green flags (lo que funcionó)
 
