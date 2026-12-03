@@ -17,23 +17,33 @@ class PaginaActualizar(Pagina):
         self.lista: list[actualizador.Actualizacion] = []
         barra = QHBoxLayout()
         self.b_buscar = boton("Buscar actualizaciones")
-        self.b_conservar = boton("No actualizar los desmarcados")
+        self.b_conservar = boton("Nunca actualizar")
         self.b_conservar.setToolTip("No se volverán a proponer. Se devuelven desde Herramientas → "
                                     "Lo que decidí conservar.")
-        self.b_actualizar = boton("Actualizar los marcados", principal=True)
+        self.b_saltar = boton("Saltar versión")
+        self.b_saltar.setToolTip("Los desmarcados no se proponen hasta que salga una versión más "
+                                 "nueva que la de ahora.")
+        self.b_reglas = boton("Reglas…")
+        self.b_reglas.setToolTip("Programas que nunca se actualizan, actualización automática en el "
+                                 "mantenimiento y conexión medida.")
+        self.b_actualizar = boton("Actualizar", principal=True)
+        self.b_actualizar.setToolTip("Actualiza los marcados.")
         self.cuenta = QLabel("")
         self.cuenta.setObjectName("total")
         barra.addWidget(self.b_buscar)
+        barra.addWidget(self.b_reglas)
         barra.addSpacing(12)
         barra.addWidget(self.cuenta)
         barra.addStretch(1)
+        barra.addWidget(self.b_saltar)
         barra.addWidget(self.b_conservar)
         barra.addWidget(self.b_actualizar)
         self.capa.addLayout(barra)
         self.t = tabla(["Programa", "Tienes", "Nueva", "Resultado / aviso"], estirar=0)
         self.capa.addWidget(self.t, 1)
         nota = QLabel("Algunos programas se cierran solos mientras se actualizan. Lo marcado con aviso "
-                      "viene desmarcado: léelo antes de actualizarlo."
+                      "viene desmarcado: léelo antes de actualizarlo. «Saltar versión» y «Nunca "
+                      "actualizar» se aplican a los desmarcados."
                       + ("\nNightkeeperPC se abrió con otra cuenta de administrador: winget solo ve los "
                          "programas instalados para todos los usuarios." if perfil.USUARIO_REAL else ""))
         nota.setObjectName("tenue")
@@ -43,6 +53,8 @@ class PaginaActualizar(Pagina):
         self.b_buscar.clicked.connect(self.buscar)
         self.b_actualizar.clicked.connect(self.actualizar)
         self.b_conservar.clicked.connect(self.conservar)
+        self.b_saltar.clicked.connect(self.saltar)
+        self.b_reglas.clicked.connect(self.reglas)
         self.t.itemChanged.connect(lambda *_: self._contar())
         self._bloquear(False)
         if not actualizador.disponible():
@@ -62,6 +74,8 @@ class PaginaActualizar(Pagina):
         hay = bool(self.lista) and not si
         self.b_actualizar.setEnabled(hay)
         self.b_conservar.setEnabled(hay)
+        self.b_saltar.setEnabled(hay)
+        self.b_reglas.setEnabled(not si)
 
     def _marcados(self):
         return [a for i, a in enumerate(self.lista) if self.t.item(i, 0).checkState() == Qt.Checked]
@@ -98,6 +112,27 @@ class PaginaActualizar(Pagina):
             return
         historial.conservar([(a.clave, f"No actualizar: {a.nombre}", "Actualizar programas") for a in resto])
         self._llenar([a for a in self.lista if id(a) in marcados])
+
+    def saltar(self):
+        marcados = {id(a) for a in self._marcados()}
+        resto = [a for a in self.lista if id(a) not in marcados]
+        if not resto:
+            informar(self, "Saltar esta versión", "Desmarca los programas cuya versión nueva quieras "
+                     "saltar.")
+            return
+        actualizador.saltar_version(resto)
+        self._llenar([a for a in self.lista if id(a) in marcados])
+
+    def reglas(self):
+        from .dialogos import DialogoReglasActualizar
+        if DialogoReglasActualizar(self).exec():
+            pol = actualizador.politicas()
+            self._llenar(actualizador.filtrar(self.lista, pol))
+            if pol.get("automatico"):
+                from ..core import programada
+                if not programada.frecuencia():
+                    informar(self, "Reglas", "Guardado. Para que se actualicen solos, enciende también "
+                             "la limpieza automática (Limpieza → arriba a la derecha).")
 
     def actualizar(self):
         elegidos = self._marcados()

@@ -199,3 +199,27 @@ def test_salud_alerta_cuando_sube_un_atributo_grave():
     assert d.alerta
     assert any("sectores reasignados: 0 → 8" in c for c in d.cambios)
     assert any("CRC" in c for c in d.cambios)
+
+
+def test_politicas_del_actualizador():
+    from nightkeeper.core import actualizador as ac
+    A = ac.Actualizacion
+    lista = [A("Zed", "ZedIndustries.Zed", "1.28", "1.31"), A("Podman", "RedHat.Podman", "5.8", "5.9"),
+             A("Options+", "Logitech.OptionsPlus", "2.9", "3.0"), A("7-Zip", "7zip.7zip", "26.03", "26.06")]
+    pol = {**ac.POLITICAS, "bloquear": ["redhat.*"], "saltar": {"7zip.7zip": "26.06"}}
+    assert [a.id for a in ac.filtrar(lista, pol)] == ["ZedIndustries.Zed", "Logitech.OptionsPlus"]
+    # en automatico: nunca versiones mayores (2.x -> 3.x); con «solo», solo esos
+    auto = ac.automaticas([A("QqqXyzApp", "Nadie.QqqXyz", "1.0", "1.1"),
+                           A("QqqMayor", "Nadie.QqqMayor", "2.9", "3.0")], ac.POLITICAS)
+    assert [a.id for a in auto] == ["Nadie.QqqXyz"]
+    assert ac.automaticas(auto, {**ac.POLITICAS, "solo": ["*otra*"]}) == []
+
+
+def test_confianza_de_los_restos():
+    from nightkeeper.core.desinstalador import Resto
+    assert Resto("carpeta", r"C:\Program Files\7-Zip", motivo="Carpeta donde estaba instalado").confianza == 3
+    assert Resto("registro", r"HKCU\Software\7-Zip", motivo="El nombre coincide con el programa").confianza == 2
+    assert Resto("carpeta", r"C:\Program Files\Go", motivo="El nombre coincide con el programa").confianza == 1
+    assert Resto("servicio", "XService", motivo="Servicio con su nombre").confianza == 1
+    assert Resto("carpeta", r"C:\Program Files\Algo",
+                 motivo="Ningún programa instalado usa esta carpeta (revísala antes)").confianza == 0

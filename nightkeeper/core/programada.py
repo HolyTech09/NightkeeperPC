@@ -173,6 +173,11 @@ def correr() -> int:
         except Exception:     # noqa: BLE001 - una categoria que falla no detiene las demas
             continue
     historial.registrar("Programada", total, antes, hechas)
+    try:          # actualizar programas, si el usuario lo activo (politicas en actualizador.json)
+        from . import actualizador
+        actualizador.correr_automatico()
+    except Exception:     # noqa: BLE001
+        pass
     try:          # foto de la salud de los discos (historial SMART; el panel avisa si algo empeora)
         from . import salud
         salud.revisar()

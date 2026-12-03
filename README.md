@@ -86,6 +86,8 @@ contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo q
   exactamente lo que dejó.
 - En *Rendimiento* está la opción *Avisarme cuando se instale un programa nuevo*: NightkeeperPC se
   queda junto al reloj y muestra un aviso cuando aparece un programa instalado nuevo.
+- Cada resto dice qué tan seguro es que sea del programa (*Muy alta*, *Alta*, *Media*, *Baja*);
+  solo vienen marcados los de *Alta* para arriba.
 - *Solo buscar restos*: si el programa sigue instalado, nada viene marcado.
 - Tú eliges qué borrar. Las carpetas van a la papelera. Las claves y valores del registro y los
   servicios se respaldan antes en un `.reg` (doble clic sobre él para devolverlos) y las tareas
@@ -93,8 +95,13 @@ contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo q
 
 **Actualizar programas.** Usa winget (el gestor de paquetes de Windows) para ver qué programas
 tienen versión nueva y actualizarlos sin asistentes. Los que pueden dar problemas al subir de
-versión mayor (Podman, Docker Desktop, Python) vienen desmarcados con un aviso. *No actualizar
-los desmarcados* los saca de la lista para siempre.
+versión mayor (Podman, Docker Desktop, Python) vienen desmarcados con un aviso. Con los
+desmarcados: *Saltar versión* no la vuelve a proponer hasta que salga otra más nueva y *Nunca
+actualizar* los saca de la lista para siempre. En *Reglas…*:
+- programas que nunca se actualizan, con comodines (`Microsoft.*`, `*Podman*`);
+- **actualizar solos en el mantenimiento automático**: solo versiones menores (3.1 → 3.2, nunca
+  3 → 4), sin aviso y con el programa cerrado; opcionalmente, solo los de una lista;
+- no actualizar con conexión medida (datos del celular o plan con límite).
 
 **Drivers.** *Buscar actualizaciones* pregunta a Windows Update por drivers nuevos para tu equipo
 (la fuente oficial de los fabricantes); marca e instala. Antes se crea un punto de restauración.
@@ -144,12 +151,17 @@ organización* y no se toca.
 - *Limpieza profunda de Windows*: quita componentes viejos que dejan las actualizaciones (DISM).
 - *OneDrive: liberar espacio*: deja una carpeta solo en la nube, sin borrarla.
 - *Reparar Windows* (DISM + SFC), *Optimizar discos* y *Accesos directos rotos*.
+- *Comprimir Windows (CompactOS)*: libera de 2 a 4 GB comprimiendo los archivos de Windows; lo
+  recomienda en discos de 64 GB o menos. Se deshace con el mismo botón.
+- *Copiar la configuración a otras PCs*: *Exportar…* guarda en `nightkeeper.json` qué limpiar,
+  perfiles, privacidad, reglas para actualizar y la frecuencia del mantenimiento. *Importar…* la
+  aplica en otra PC.
 - *Lo que decidí conservar*: lo que marcaste para que no se vuelva a proponer (restos, proyectos,
   actualizaciones). Desde ahí se devuelve a la lista.
 
 ## Instalar en otras computadoras
 
-`Instalar NightkeeperPC 1.1.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
+`Instalar NightkeeperPC 1.2.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
 nuevo) u 11 de 64 bits**; no necesita Python. Instala en Archivos de programa, crea los accesos
 del menú Inicio (y del escritorio, si se elige) y aparece en *Configuración → Aplicaciones* para
 desinstalarlo.
@@ -157,7 +169,9 @@ desinstalarlo.
 - **Mantenimiento automático**: viene marcado *cada semana*. La PC se limpia sola aunque nadie
   abra NightkeeperPC (si estaba apagada, al prenderla). Se puede cambiar a diario o mensual, o apagar.
 - Instalación sin preguntas (para varias PCs):
-  `"Instalar NightkeeperPC 1.1.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
+  `"Instalar NightkeeperPC 1.2.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
+- **Misma configuración en varias PCs**: exporta `nightkeeper.json` en una PC ya configurada y
+  ponlo junto al instalador (por ejemplo en una USB): al instalar se aplica solo.
 - Al desinstalarlo quita la limpieza automática y devuelve al inicio normal los programas que
   estaban retrasados. Los datos en `Documentos\NightkeeperPC` se quedan.
 - Para generar un instalador nuevo: sube `__version__` en `nightkeeper\__init__.py` y ejecuta

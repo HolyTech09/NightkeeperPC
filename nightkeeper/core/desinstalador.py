@@ -62,6 +62,30 @@ class Resto:
     programa: str = ""
 
     @property
+    def confianza(self) -> int:
+        """Que tan seguro es que esto sea del programa (idea de Bulk Crap Uninstaller):
+        3 muy alta, 2 alta, 1 media, 0 baja. Por defecto solo viene marcado de 2 para arriba."""
+        m = self.motivo.removeprefix("Sigue instalado · ")
+        if any(s in m for s in ("Lo creó el instalador", "Entrada de la lista de programas",
+                                "que apunta a su carpeta", "Carpeta donde estaba instalado",
+                                "Datos de la app", "Carpeta vacía", "sigue en la lista de programas")):
+            return 3
+        if "Ningún programa instalado usa" in m:
+            return 0
+        if " con su nombre" in m:
+            return 1                       # servicio o tarea que solo se llama parecido
+        if "apunta a un archivo que ya no existe" in m:
+            return 1 if self.tipo in ("servicio", "tarea") else 2
+        if self.tipo in ("carpeta", "registro", "acceso") and len(
+                normalizar(re.split(r"[\\/]", self.ruta.rstrip("\\/"))[-1])) < 4:
+            return 1                       # nombres cortos («Go», «VLC») coinciden por casualidad
+        return 2
+
+    @property
+    def texto_confianza(self) -> str:
+        return ("Baja", "Media", "Alta", "Muy alta")[self.confianza]
+
+    @property
     def texto(self) -> str:
         if self.tipo == "valor":
             return f"{self.ruta}  →  {self.extra}"
@@ -437,6 +461,7 @@ def buscar_restos(p: Programa, indice: list[rastreo.Referencia] | None = None) -
         if clave not in vistos:
             vistos.add(clave)
             r.programa = p.nombre
+            r.marcado = r.marcado and r.confianza >= 2
             unicos.append(r)
     return unicos
 
@@ -651,6 +676,8 @@ def buscar_restos_antiguos(avisar=lambda _: None) -> list[Resto]:
                                 marcado=vacia, programa=d.name))
     from .historial import conservados
     guardados = conservados()
+    for r in restos:
+        r.marcado = r.marcado and r.confianza >= 2
     return [r for r in _quitar_anidados(restos) if clave_resto(r) not in guardados]
 
 

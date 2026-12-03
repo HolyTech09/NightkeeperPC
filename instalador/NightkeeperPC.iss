@@ -58,6 +58,8 @@ Name: "{autodesktop}\{#Nombre}"; Filename: "{app}\{#Exe}"; Tasks: escritorio
 Filename: "{app}\{#Exe}"; Parameters: "--programar diaria"; Flags: runhidden waituntilterminated; Tasks: automatica\diaria; StatusMsg: "Programando el mantenimiento automático…"
 Filename: "{app}\{#Exe}"; Parameters: "--programar semanal"; Flags: runhidden waituntilterminated; Tasks: automatica\semanal; StatusMsg: "Programando el mantenimiento automático…"
 Filename: "{app}\{#Exe}"; Parameters: "--programar mensual"; Flags: runhidden waituntilterminated; Tasks: automatica\mensual; StatusMsg: "Programando el mantenimiento automático…"
+; si junto al instalador hay un nightkeeper.json (exportado desde otra PC), se copia esa configuracion
+Filename: "{app}\{#Exe}"; Parameters: "--importar ""{src}\nightkeeper.json"""; Flags: runhidden waituntilterminated; Check: FileExists(ExpandConstant('{src}\nightkeeper.json')); StatusMsg: "Copiando la configuración…"
 Filename: "{app}\{#Exe}"; Description: "Abrir {#Nombre}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

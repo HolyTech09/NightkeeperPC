@@ -16,6 +16,7 @@ discusión, amenazas a la validez). Todo lo medido es reproducible con los scrip
 | 8 | [Fallos, aprendizajes, red flags, green flags y variantes](08-lecciones.md) | bitácora |
 | 9 | [Trabajo relacionado: lo mejor de los proyectos libres parecidos](09-trabajo-relacionado.md) | revisión |
 | 10 | [Versiones viejas de drivers y SMART con historial](10-driverstore-y-smart.md) | diseño + prueba |
+| 11 | [Actualizar sin supervisión, confianza de los restos, CompactOS y clonar la configuración](11-politicas-confianza-compactos-clonar.md) | diseño + prueba |
 
 **Cómo leerla.** Si vienes a usar el programa, basta el [README](../README.md). Si vienes a
 construir algo parecido, empieza por el 8. Si vienes por la parte de optimización, el 5 y el 6.

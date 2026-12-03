@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFileDi
 
 from ..core import desinstalador as des
 from ..core import monitor, perfil, rastreo, sistema
+from . import tema
 from .comunes import Pagina, boton, celda, chip, en_fondo, informar, preguntar, tabla
 
 TIPOS_RESTO = {"carpeta": "Carpeta", "archivo": "Archivo", "registro": "Clave del registro", "acceso": "Acceso directo",
@@ -49,7 +50,7 @@ class DialogoRestos(QDialog):
             capa.addLayout(fila)
 
         varios = len({r.programa for r in self.restos}) > 1
-        columnas = (["Programa"] if varios else []) + ["Tipo", "Qué es", "Tamaño", "Por qué"]
+        columnas = (["Programa"] if varios else []) + ["Tipo", "Qué es", "Tamaño", "Confianza", "Por qué"]
         self.t = tabla(columnas, estirar=columnas.index("Qué es"))
         self.t.setRowCount(len(self.restos))
         self.col_check = 0
@@ -64,7 +65,10 @@ class DialogoRestos(QDialog):
             self.t.setItem(i, c + 1, celda(r.texto, tooltip=r.texto))
             self.t.setItem(i, c + 2, celda(sistema.tamano_legible(r.tamano) if r.tamano else "—",
                                            orden=r.tamano, derecha=True))
-            self.t.setItem(i, c + 3, celda(r.motivo, tooltip=r.motivo))
+            self.t.setItem(i, c + 3, celda(r.texto_confianza, orden=-r.confianza, color=(
+                tema.ROJO, tema.AMBAR, tema.VERDE, tema.VERDE)[r.confianza],
+                tooltip="Qué tan seguro es que sea de este programa. Solo viene marcado desde «Alta»."))
+            self.t.setItem(i, c + 4, celda(r.motivo, tooltip=r.motivo))
         from PySide6.QtWidgets import QHeaderView
         cab = self.t.horizontalHeader()
         ultima = len(columnas) - 1

@@ -84,3 +84,55 @@ $r -join "`n"
 """
     avisar("Optimizando discos… (en discos duros normales puede tardar bastante)")
     return sistema.powershell(script, tiempo=None).strip() or "No hay discos que optimizar."
+
+
+# ---------------------------------------------------------------- CompactOS
+# Comprime los archivos de Windows con WOF (XPRESS4K). Libera de 2 a 4 GB y se revierte con
+# /compactos:never. En discos de 32/64 GB es la diferencia entre poder actualizar o no. El costo
+# (descomprimir al leer) se compensa en discos lentos: se lee menos del disco.
+MUESTRA_COMPACT = ("ntoskrnl.exe", "shell32.dll", "mshtml.dll", "Windows.UI.Xaml.dll")
+
+
+def compactos_activo() -> bool | None:
+    """Sin depender del idioma de «compact /compactos:query»: si los archivos grandes del sistema
+    ocupan en disco bastante menos que su tamano, estan comprimidos."""
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.GetCompressedFileSizeW.restype = ctypes.c_ulong
+    real = disco = 0
+    for f in MUESTRA_COMPACT:
+        p = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", f)
+        if not os.path.exists(p):
+            continue
+        alto = ctypes.c_ulong(0)
+        bajo = k.GetCompressedFileSizeW(p, ctypes.byref(alto))
+        real += os.path.getsize(p)
+        disco += (alto.value << 32) + bajo
+    return None if not real else disco < 0.8 * real
+
+
+def compactos_conviene() -> tuple[bool, str]:
+    """Recomendacion: disco del sistema de 64 GB o menos, o con menos de 10 GB libres."""
+    import shutil
+    u = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\")
+    gb = lambda b: b / 1024**3
+    if gb(u.total) <= 70 or gb(u.free) < 10:
+        return True, (f"El disco del sistema es de {gb(u.total):.0f} GB con {gb(u.free):.1f} GB libres: "
+                      "comprimir Windows ayuda.")
+    return False, (f"El disco del sistema es de {gb(u.total):.0f} GB con {gb(u.free):.0f} GB libres: no "
+                   "hace falta, pero se puede.")
+
+
+def compactos(activar: bool, avisar=lambda _: None) -> str:
+    avisar("Comprimiendo Windows (de 10 a 30 minutos)…" if activar else "Descomprimiendo Windows…")
+    import shutil
+    antes = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\").free
+    codigo, salida = sistema.ejecutar(["compact", "/compactos:" + ("always" if activar else "never")], 7200)
+    despues = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\").free
+    cambio = despues - antes
+    estado = compactos_activo()
+    if estado is activar:
+        return (("Windows quedó comprimido. " if activar else "Windows quedó sin comprimir. ")
+                + (f"Se liberaron {sistema.tamano_legible(cambio)}." if cambio > 0 else
+                   f"Se usaron {sistema.tamano_legible(-cambio)}."))
+    return f"compact terminó con código {codigo}.\n\n{_texto(salida)[-800:]}"

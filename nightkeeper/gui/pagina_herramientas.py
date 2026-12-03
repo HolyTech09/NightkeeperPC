@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QL
 
 from ..core import arreglos, discos, historial, proyectos
 from ..core import herramientas as her
-from ..core import sistema
+from ..core import perfil, sistema
 from .comunes import Pagina, boton, celda, en_fondo, informar, preguntar, tabla
 
 
@@ -53,6 +53,9 @@ class PaginaHerramientas(Pagina):
         self.b_reparar = boton("Reparar")
         self.b_componentes = boton("Limpiar")
         self.b_discos = boton("Optimizar")
+        self.b_compact = boton("Revisar")
+        self.b_exportar = boton("Exportar…")
+        self.b_importar = boton("Importar…")
         self.b_accesos = boton("Buscar")
         self.b_proyectos = boton("Buscar")
         self.b_otra = boton("Otra carpeta…")
@@ -100,16 +103,36 @@ class PaginaHerramientas(Pagina):
             _herramienta("Optimizar discos",
                          "TRIM en SSD y desfragmentar en discos duros, lo mismo que hace Windows cada "
                          "semana.", self.b_discos),
+            _herramienta("Comprimir Windows (CompactOS)",
+                         "Libera de 2 a 4 GB comprimiendo los archivos de Windows. Para discos de "
+                         "32 o 64 GB. Se puede deshacer.", self.b_compact),
             _herramienta("Accesos directos rotos",
                          "Accesos del escritorio y el menú Inicio que apuntan a programas que ya no "
                          "existen.", self.b_accesos),
+            _herramienta("Copiar la configuración a otras PCs",
+                         "Qué limpiar, perfiles, privacidad, reglas para actualizar y mantenimiento "
+                         "automático. Deja «nightkeeper.json» junto al instalador y se aplica solo.",
+                         self.b_exportar, self.b_importar),
             _herramienta("Lo que decidí conservar",
                          "Lo que marcaste para que NightkeeperPC no te lo vuelva a proponer. Desde aquí lo "
                          "puedes devolver.", self.b_conservar),
         ]
         for i, t in enumerate(tarjetas):
+            t.setMinimumHeight(max(t.minimumSizeHint().height(), 92))
             rejilla.addWidget(t, i // 2, i % 2)
-        self.capa.addLayout(rejilla)
+        # con muchas tarjetas no caben en ventanas bajas: se desplazan en vez de aplastarse
+        from PySide6.QtWidgets import QScrollArea, QWidget
+        contenido = QWidget()
+        contenido.setStyleSheet("background: transparent;")
+        rejilla.setContentsMargins(0, 0, 6, 0)
+        contenido.setLayout(rejilla)
+        self.desplazar = QScrollArea()
+        self.desplazar.setWidgetResizable(True)
+        self.desplazar.setFrameShape(QFrame.NoFrame)
+        self.desplazar.setStyleSheet("QScrollArea { background: transparent; }")
+        self.desplazar.viewport().setStyleSheet("background: transparent;")
+        self.desplazar.setWidget(contenido)
+        self.capa.addWidget(self.desplazar, 2)
 
         self.t = tabla(["Qué", "Tamaño", "Detalle"], estirar=0)
         self.t.hide()
@@ -134,6 +157,9 @@ class PaginaHerramientas(Pagina):
         self.b_reparar.clicked.connect(self.reparar)
         self.b_componentes.clicked.connect(self.componentes)
         self.b_discos.clicked.connect(self.optimizar)
+        self.b_compact.clicked.connect(self.compact)
+        self.b_exportar.clicked.connect(self.exportar)
+        self.b_importar.clicked.connect(self.importar)
         self.b_accesos.clicked.connect(self.buscar_accesos)
         self.b_proyectos.clicked.connect(lambda: self.buscar_proyectos(None))
         self.b_otra.clicked.connect(self.otra_carpeta)
@@ -153,7 +179,7 @@ class PaginaHerramientas(Pagina):
     # ------------------------------------------------------------ comunes
     def _bloquear(self, si: bool):
         for b in (self.b_reparar, self.b_discos, self.b_componentes, self.b_vhdx, self.b_sonido,
-                  self.b_internet, self.b_juegos, self.b_salud, self.b_chkdsk):
+                  self.b_internet, self.b_juegos, self.b_salud, self.b_chkdsk, self.b_compact):
             b.setEnabled(not si and self.admin)
             if not self.admin:
                 b.setToolTip("Necesita abrir NightkeeperPC como administrador.")
@@ -240,6 +266,56 @@ class PaginaHerramientas(Pagina):
             return f"{texto}\n\nEspacio recuperado: {sistema.tamano_legible(liberado)}"
 
         en_fondo(trabajo, lambda t: (self._bloquear(False), self.libre("Listo."), self._ver_log(t)),
+                 self._fallo, lambda t: self.estado.setText(t))
+
+    def exportar(self):
+        from PySide6.QtWidgets import QFileDialog
+        from ..core import configuracion
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar configuración",
+                                              str(perfil.carpeta("Desktop") / "nightkeeper.json"),
+                                              "Configuración (*.json)")
+        if not ruta:
+            return
+        try:
+            configuracion.exportar(Path(ruta))
+        except Exception as e:     # noqa: BLE001
+            informar(self, "Exportar", str(e), error=True)
+            return
+        informar(self, "Exportar", f"Guardado en:\n{ruta}\n\nPara otra PC: cópialo junto a «Instalar "
+                 "NightkeeperPC.exe» con el nombre nightkeeper.json (se aplica al instalar), o usa "
+                 "«Importar…» allá.")
+
+    def importar(self):
+        from PySide6.QtWidgets import QFileDialog
+        from ..core import configuracion
+        ruta, _ = QFileDialog.getOpenFileName(self, "Elegir configuración", str(perfil.carpeta("Desktop")),
+                                              "Configuración (*.json)")
+        if not ruta or not preguntar(self, "Importar", "Se cambiará la configuración de esta PC por la "
+                                     "del archivo (lo que limpiar, perfiles, privacidad, reglas para "
+                                     "actualizar y mantenimiento). ¿Continuar?", si="Importar"):
+            return
+        self.ocupado("Importando…")
+        en_fondo(lambda _: configuracion.importar(Path(ruta)),
+                 lambda hecho: (self.libre("Configuración importada."),
+                                informar(self, "Importar", "\n".join(hecho) or "El archivo no traía nada.")),
+                 self._fallo)
+
+    def compact(self):
+        activo = her.compactos_activo()
+        conviene, razon = her.compactos_conviene()
+        if activo:
+            texto, si = ("Windows ya está comprimido. ¿Descomprimirlo? Vuelve a ocupar de 2 a 4 GB."
+                         "\n\n" + razon), "Descomprimir"
+        else:
+            texto, si = (razon + "\n\nTarda de 10 a 30 minutos y se puede seguir usando la PC. Se "
+                         "deshace desde aquí mismo. ¿Comprimir?"), "Comprimir"
+        if not preguntar(self, "Comprimir Windows", texto, si=si):
+            return
+        self._bloquear(True)
+        self.ocupado("Trabajando…")
+        self._ver_log("Trabajando… al terminar aquí aparece el resultado.")
+        en_fondo(lambda avisar: her.compactos(not activo, avisar),
+                 lambda t: (self._bloquear(False), self.libre(""), self._ver_log(t)),
                  self._fallo, lambda t: self.estado.setText(t))
 
     def optimizar(self):

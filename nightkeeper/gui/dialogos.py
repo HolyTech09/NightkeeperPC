@@ -91,3 +91,59 @@ class DialogoConservar(QDialog):
         if elegidas:
             historial.olvidar(elegidas)
             self._llenar()
+
+
+class DialogoReglasActualizar(QDialog):
+    """Politicas del actualizador: bloquear, permitir en automatico, conexion medida."""
+
+    def __init__(self, padre):
+        from PySide6.QtWidgets import QCheckBox, QPlainTextEdit
+        from ..core import actualizador
+        super().__init__(padre)
+        self.resize(720, 600)
+        self.pol = actualizador.politicas()
+        capa = _base(self, "Reglas para actualizar",
+                     "Un programa por línea, por nombre o id de winget. Se aceptan comodines: "
+                     "«Microsoft.*», «*Podman*».")
+        capa.addWidget(QLabel("Nunca actualizar (no se proponen):"))
+        self.bloquear = QPlainTextEdit("\n".join(self.pol.get("bloquear") or []))
+        capa.addWidget(self.bloquear, 1)
+        self.auto = QCheckBox("Actualizar solos en el mantenimiento automático")
+        self.auto.setChecked(bool(self.pol.get("automatico")))
+        self.auto.setToolTip("Solo versiones menores, sin avisos y con el programa cerrado.")
+        capa.addWidget(self.auto)
+        nota = QLabel("En automático solo se actualizan versiones menores (3.1 → 3.2, nunca 3 → 4), "
+                      "lo que no tiene aviso y lo que esté cerrado en ese momento. Si escribes "
+                      "programas abajo, solo esos:")
+        nota.setObjectName("tenue")
+        nota.setWordWrap(True)
+        capa.addWidget(nota)
+        self.solo = QPlainTextEdit("\n".join(self.pol.get("solo") or []))
+        self.solo.setPlaceholderText("(vacío = todos los que cumplan lo de arriba)")
+        capa.addWidget(self.solo, 1)
+        self.medida = QCheckBox("No actualizar con conexión medida (datos del celular o plan con límite)")
+        self.medida.setChecked(self.pol.get("medida", True))
+        capa.addWidget(self.medida)
+        saltadas = self.pol.get("saltar") or {}
+        self.limpiar_saltadas = QCheckBox(f"Volver a proponer las {len(saltadas)} versiones saltadas")
+        self.limpiar_saltadas.setVisible(bool(saltadas))
+        capa.addWidget(self.limpiar_saltadas)
+        fila = QHBoxLayout()
+        fila.addStretch(1)
+        cancelar = boton("Cancelar")
+        guardar = boton("Guardar", principal=True)
+        cancelar.clicked.connect(self.reject)
+        guardar.clicked.connect(self._guardar)
+        fila.addWidget(cancelar)
+        fila.addWidget(guardar)
+        capa.addLayout(fila)
+
+    def _guardar(self):
+        from ..core import actualizador
+        lineas = lambda w: [l.strip() for l in w.toPlainText().splitlines() if l.strip()]
+        self.pol.update(bloquear=lineas(self.bloquear), solo=lineas(self.solo),
+                        automatico=self.auto.isChecked(), medida=self.medida.isChecked())
+        if self.limpiar_saltadas.isChecked():
+            self.pol["saltar"] = {}
+        actualizador.guardar_politicas(self.pol)
+        self.accept()

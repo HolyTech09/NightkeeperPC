@@ -36,14 +36,15 @@ antes de implementarlos.
 | Ejecución solo con PC inactiva | (Task Scheduler) | **implementada** a partir de nuestro experimento §6 |
 | Quitar versiones viejas del DriverStore | Driver Store Explorer | **implementada** con respaldo obligatorio (§10.1) |
 | SMART crudo con historial y alerta por cambio | CrystalDiskInfo | **implementada** (§10.2) |
+| Políticas del actualizador (comodines, saltar versión, conexión medida) | Winget-AutoUpdate, UniGetUI | **implementada** (§11.1) |
+| Confianza por resto | Bulk Crap Uninstaller | **implementada** (§11.2) |
+| CompactOS | WinDirStat | **implementada** (§11.3) |
+| Exportar/importar configuración | winutil, UniGetUI | **implementada** (§11.4) |
 
-## 9.3 Ideas pendientes (priorizadas)
+## 9.3 Ideas pendientes
 
-1. Políticas del actualizador: permitir/bloquear con comodines, no actualizar con conexión medida.
-2. Confianza por resto en el desinstalador; en modo automático borrar solo «muy alta».
-3. CompactOS en discos de 32/64 GB.
-4. Export/import de configuración para clonar a varias PCs.
-5. Limpiadores declarativos (JSON) e importación de winapp2.ini (CC BY-SA 4.0).
+1. Limpiadores declarativos (JSON) e importación de winapp2.ini (CC BY-SA 4.0).
+2. Segunda pasada del actualizador en contexto de usuario (Winget-AutoUpdate).
 
 ## 9.4 Lo que la comunidad reporta que rompe Windows (y NightkeeperPC no hace)
 

@@ -134,6 +134,15 @@ def main() -> int:
         except Exception:     # noqa: BLE001
             return 1
     _migrar_de_cleanpc()
+    if "--importar" in sys.argv:           # lo usa el instalador: --importar <nightkeeper.json>
+        from pathlib import Path
+        from nightkeeper.core import configuracion
+        i = sys.argv.index("--importar")
+        try:
+            configuracion.importar(Path(sys.argv[i + 1]))
+            return 0
+        except Exception:     # noqa: BLE001
+            return 1
     if "--al-desinstalar" in sys.argv:     # lo usa el desinstalador: deja Windows como estaba
         return _al_desinstalar()
     try:
