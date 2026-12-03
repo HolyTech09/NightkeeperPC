@@ -1,0 +1,498 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit,
+                               QVBoxLayout)
+
+from ..core import arreglos, discos, historial, proyectos
+from ..core import herramientas as her
+from ..core import sistema
+from .comunes import Pagina, boton, celda, en_fondo, informar, preguntar, tabla
+
+
+def _herramienta(titulo: str, texto: str, *botones) -> QFrame:
+    f = QFrame()
+    f.setObjectName("tarjeta")
+    c = QHBoxLayout(f)
+    c.setContentsMargins(16, 12, 16, 12)
+    izq = QVBoxLayout()
+    izq.setSpacing(3)
+    t = QLabel(titulo)
+    t.setObjectName("total")
+    d = QLabel(texto)
+    d.setObjectName("tenue")
+    d.setWordWrap(True)
+    izq.addWidget(t)
+    izq.addWidget(d)
+    c.addLayout(izq, 1)
+    if len(botones) > 2:              # muchos botones: en fila, debajo del texto
+        fila = QHBoxLayout()
+        fila.setSpacing(6)
+        for b in botones:
+            fila.addWidget(b)
+        fila.addStretch(1)
+        izq.addSpacing(4)
+        izq.addLayout(fila)
+        return f
+    der = QVBoxLayout()
+    der.setSpacing(6)
+    for b in botones:
+        der.addWidget(b)
+    der.addStretch(1)
+    c.addLayout(der)
+    return f
+
+
+class PaginaHerramientas(Pagina):
+    def __init__(self):
+        super().__init__("Herramientas", "Arreglos que Windows ya trae escondidos en comandos, y "
+                         "espacio que se queda atrapado en proyectos, discos virtuales y OneDrive.")
+        self.admin = sistema.es_admin()
+        self.b_reparar = boton("Reparar")
+        self.b_componentes = boton("Limpiar")
+        self.b_discos = boton("Optimizar")
+        self.b_accesos = boton("Buscar")
+        self.b_proyectos = boton("Buscar")
+        self.b_otra = boton("Otra carpeta…")
+        self.b_vhdx = boton("Revisar")
+        self.b_onedrive = boton("Elegir carpeta…")
+        self.b_conservar = boton("Ver lista")
+        self.b_sonido = boton("Sin sonido")
+        self.b_internet = boton("Sin internet")
+        self.b_juegos = boton("DLL de juegos")
+        self.b_salud = boton("Revisar")
+        self.b_chkdsk = boton("Buscar errores")
+        self.b_ext = boton("Ver")
+
+        rejilla = QGridLayout()
+        rejilla.setSpacing(10)
+        tarjetas = [
+            _herramienta("Reparaciones rápidas",
+                         "Arreglos de un clic para el sonido, la red y los juegos que piden "
+                         "Visual C++ o DirectX.",
+                         self.b_sonido, self.b_internet, self.b_juegos),
+            _herramienta("Salud de los discos",
+                         "Estado, temperatura, desgaste y errores de cada disco, para cambiarlo antes "
+                         "de que falle. «Buscar errores» revisa el sistema de archivos sin reiniciar.",
+                         self.b_salud, self.b_chkdsk),
+            _herramienta("Extensiones de navegadores",
+                         "Todas las extensiones de Chrome, Edge, Brave, Vivaldi y Firefox, y cuáles no "
+                         "vienen de la tienda oficial (las más sospechosas).", self.b_ext),
+            _herramienta("Proyectos y modelos de programación",
+                         "node_modules, entornos de Python, compilados, worktrees de git y modelos "
+                         "de Hugging Face. Se marca solo lo que se regenera, de proyectos sin tocar en "
+                         f"{proyectos.DIAS_VIEJO} días.",
+                         self.b_proyectos, self.b_otra),
+            _herramienta("Discos virtuales (WSL, Docker, Podman)",
+                         "Sus discos crecen y nunca se encogen solos. Los compacta para devolver el "
+                         "espacio. Apaga WSL mientras tanto.", self.b_vhdx),
+            _herramienta("Limpieza profunda de Windows",
+                         "Quita versiones viejas de componentes que dejan las actualizaciones (DISM). "
+                         "Tarda de 5 a 20 minutos.", self.b_componentes),
+            _herramienta("OneDrive: liberar espacio",
+                         "Deja una carpeta solo en la nube, sin borrarla. Ideal para semestres o "
+                         "proyectos viejos. Se descarga sola al abrirla.", self.b_onedrive),
+            _herramienta("Reparar Windows",
+                         "Revisa y repara archivos del sistema dañados (DISM + SFC). Tarda de 15 a 45 "
+                         "minutos y necesita internet.", self.b_reparar),
+            _herramienta("Optimizar discos",
+                         "TRIM en SSD y desfragmentar en discos duros, lo mismo que hace Windows cada "
+                         "semana.", self.b_discos),
+            _herramienta("Accesos directos rotos",
+                         "Accesos del escritorio y el menú Inicio que apuntan a programas que ya no "
+                         "existen.", self.b_accesos),
+            _herramienta("Lo que decidí conservar",
+                         "Lo que marcaste para que NightkeeperPC no te lo vuelva a proponer. Desde aquí lo "
+                         "puedes devolver.", self.b_conservar),
+        ]
+        for i, t in enumerate(tarjetas):
+            rejilla.addWidget(t, i // 2, i % 2)
+        self.capa.addLayout(rejilla)
+
+        self.t = tabla(["Qué", "Tamaño", "Detalle"], estirar=0)
+        self.t.hide()
+        self.b_accion = boton("", peligro=True)
+        self.b_accion.hide()
+        self.resumen = QLabel("")
+        self.resumen.setObjectName("tenue")
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.hide()
+        self.capa.addWidget(self.t, 1)
+        fila = QHBoxLayout()
+        fila.addWidget(self.resumen, 1)
+        fila.addWidget(self.b_accion)
+        self.capa.addLayout(fila)
+        self.capa.addWidget(self.log, 1)
+        self.capa.addStretch(0)
+        self.terminar_capa()
+
+        self.modo = ""
+        self.elementos: list = []
+        self.b_reparar.clicked.connect(self.reparar)
+        self.b_componentes.clicked.connect(self.componentes)
+        self.b_discos.clicked.connect(self.optimizar)
+        self.b_accesos.clicked.connect(self.buscar_accesos)
+        self.b_proyectos.clicked.connect(lambda: self.buscar_proyectos(None))
+        self.b_otra.clicked.connect(self.otra_carpeta)
+        self.b_vhdx.clicked.connect(self.buscar_vhdx)
+        self.b_onedrive.clicked.connect(self.onedrive)
+        self.b_conservar.clicked.connect(self.ver_conservar)
+        self.b_sonido.clicked.connect(self.sonido)
+        self.b_internet.clicked.connect(self.internet)
+        self.b_juegos.clicked.connect(self.juegos)
+        self.b_salud.clicked.connect(self.salud)
+        self.b_chkdsk.clicked.connect(self.chkdsk)
+        self.b_ext.clicked.connect(self.ver_extensiones)
+        self.b_accion.clicked.connect(self.accion)
+        self.t.itemChanged.connect(lambda *_: self._contar())
+        self._bloquear(False)
+
+    # ------------------------------------------------------------ comunes
+    def _bloquear(self, si: bool):
+        for b in (self.b_reparar, self.b_discos, self.b_componentes, self.b_vhdx, self.b_sonido,
+                  self.b_internet, self.b_juegos, self.b_salud, self.b_chkdsk):
+            b.setEnabled(not si and self.admin)
+            if not self.admin:
+                b.setToolTip("Necesita abrir NightkeeperPC como administrador.")
+        for b in (self.b_accesos, self.b_proyectos, self.b_otra, self.b_onedrive, self.b_conservar,
+                  self.b_accion, self.b_ext):
+            b.setEnabled(not si)
+
+    def _ver_log(self, texto: str):
+        self.t.hide()
+        self.b_accion.hide()
+        self.resumen.setText("")
+        self.log.show()
+        self.log.setPlainText(texto)
+
+    def _fallo(self, t):
+        self._bloquear(False)
+        self.mostrar_fallo(t)
+
+    def _mostrar_tabla(self, modo: str, filas: list[tuple], accion: str):
+        """filas: (elemento, texto, tamano, detalle, marcado)."""
+        self.modo = modo
+        self.elementos = [f[0] for f in filas]
+        self.log.hide()
+        self.t.blockSignals(True)
+        self.t.setRowCount(len(filas))
+        for i, (_, texto, tam, detalle, marcado) in enumerate(filas):
+            self.t.setItem(i, 0, celda(texto, check=marcado, tooltip=texto))
+            self.t.setItem(i, 1, celda(sistema.tamano_legible(tam) if tam else "—", orden=tam, derecha=True))
+            self.t.setItem(i, 2, celda(detalle, tooltip=detalle))
+        self.t.blockSignals(False)
+        self.t.show()
+        self.b_accion.setText(accion)
+        self.b_accion.show()
+        self._contar()
+
+    def _marcados(self) -> list:
+        return [e for i, e in enumerate(self.elementos)
+                if self.t.item(i, 0).checkState() == Qt.Checked]
+
+    def _contar(self):
+        if not self.elementos:
+            return
+        m = self._marcados()
+        tam = sum(getattr(e, "tamano", 0) for e in m)
+        self.resumen.setText(f"{len(m)} de {len(self.elementos)} marcados"
+                             + (f" · {sistema.tamano_legible(tam)}" if tam else ""))
+
+    def accion(self):
+        {"accesos": self.borrar_accesos, "proyectos": self.borrar_proyectos,
+         "vhdx": self.compactar, "juegos": self.instalar_juegos,
+         "extensiones": self.quitar_extensiones}.get(self.modo, lambda: None)()
+
+    # ------------------------------------------------------------ Windows
+    def reparar(self):
+        if not preguntar(self, "Reparar Windows",
+                         "Esto tarda de 15 a 45 minutos. Puedes seguir usando la computadora "
+                         "mientras tanto. ¿Empezar?", si="Empezar"):
+            return
+        self._bloquear(True)
+        self.ocupado("Preparando…")
+        self._ver_log("Trabajando… al terminar aquí aparece el resultado.")
+        en_fondo(lambda avisar: her.reparar_windows(avisar), self._reparado, self._fallo,
+                 lambda t: self.estado.setText(t))
+
+    def _reparado(self, texto):
+        self._bloquear(False)
+        self.libre("Reparación terminada.")
+        self._ver_log(texto + "\n\nSi SFC reparó archivos, reinicia la computadora.")
+
+    def componentes(self):
+        if not preguntar(self, "Limpieza profunda de Windows",
+                         "Tarda de 5 a 20 minutos. Después ya no se pueden desinstalar las "
+                         "actualizaciones de Windows que ya están instaladas. ¿Empezar?", si="Empezar"):
+            return
+        self._bloquear(True)
+        self.ocupado("Limpiando componentes…")
+        self._ver_log("Trabajando… al terminar aquí aparece el resultado.")
+
+        def trabajo(avisar):
+            antes = historial.libre()
+            texto = discos.limpiar_componentes(avisar)
+            liberado = max(0, historial.libre() - antes)
+            historial.registrar("Herramientas", liberado, antes, ["Componentes viejos de Windows"])
+            return f"{texto}\n\nEspacio recuperado: {sistema.tamano_legible(liberado)}"
+
+        en_fondo(trabajo, lambda t: (self._bloquear(False), self.libre("Listo."), self._ver_log(t)),
+                 self._fallo, lambda t: self.estado.setText(t))
+
+    def optimizar(self):
+        self._bloquear(True)
+        self.ocupado("Optimizando…")
+        en_fondo(lambda avisar: her.optimizar_discos(avisar),
+                 lambda t: (self._bloquear(False), self.libre("Discos optimizados."), self._ver_log(t)),
+                 self._fallo, lambda t: self.estado.setText(t))
+
+    # ------------------------------------------------------------ accesos rotos
+    def buscar_accesos(self):
+        self._bloquear(True)
+        self.ocupado("Revisando accesos directos…")
+        en_fondo(lambda _: her.buscar_accesos_rotos(), self._accesos, self._fallo)
+
+    def _accesos(self, rotos):
+        self._bloquear(False)
+        if not rotos:
+            self._ver_log("No hay accesos directos rotos.")
+            self.libre("")
+            return
+        self._mostrar_tabla("accesos", [(r, r.ruta, 0, f"Apuntaba a {r.destino}", True) for r in rotos],
+                            "Mandar a la papelera")
+        self.libre(f"{len(rotos)} accesos directos rotos.")
+
+    def borrar_accesos(self):
+        elegidos = [r.ruta for r in self._marcados()]
+        if not elegidos:
+            return
+        ok = sistema.a_la_papelera(elegidos)
+        informar(self, "Accesos directos",
+                 f"Se mandaron {len(elegidos)} accesos a la papelera." if ok
+                 else "Algunos no se pudieron borrar.", error=not ok)
+        self.buscar_accesos()
+
+    # ------------------------------------------------------------ proyectos
+    def otra_carpeta(self):
+        c = QFileDialog.getExistingDirectory(self, "Carpeta donde tienes proyectos")
+        if c:
+            self.buscar_proyectos([Path(c)])
+
+    def buscar_proyectos(self, carpetas):
+        self._bloquear(True)
+        self.ocupado("Buscando proyectos…")
+        self.ultimas = carpetas
+        en_fondo(lambda avisar: proyectos.buscar(carpetas, avisar), self._proyectos, self._fallo,
+                 lambda t: self.estado.setText(t[:140]))
+
+    def _proyectos(self, cands):
+        self._bloquear(False)
+        if not cands:
+            self._ver_log("No se encontraron dependencias, compilados, worktrees ni modelos grandes.")
+            self.libre("")
+            return
+        tipos = {"dependencias": "", "worktree": "Worktree · ", "modelo": "Modelo · "}
+        filas = []
+        for c in cands:
+            texto = f"{tipos[c.tipo]}{c.proyecto} — {c.ruta}" if c.tipo != "modelo" else f"Modelo · {c.proyecto}"
+            edad = f"sin tocar hace {c.dias} días · " if c.dias < 9999 else ""
+            filas.append((c, texto, c.tamano, edad + c.detalle, c.marcado))
+        self._mostrar_tabla("proyectos", filas, "Borrar los marcados")
+        self.libre("Pasa el ratón para ver la ruta completa. Lo desmarcado se puede mandar a «conservar».")
+
+    def borrar_proyectos(self):
+        elegidos = self._marcados()
+        if not elegidos:
+            return
+        if not preguntar(self, "Borrar", f"Se van a borrar {len(elegidos)} carpetas "
+                         f"({sistema.tamano_legible(sum(c.tamano for c in elegidos))}) de forma "
+                         "definitiva: no pasan por la papelera, porque se regeneran.\n\n"
+                         "¿Guardar además los desmarcados en «conservar» para no volver a verlos?",
+                         si="Borrar y conservar el resto", no="Solo borrar"):
+            conservar = False
+        else:
+            conservar = True
+        if conservar:
+            marcados = {id(c) for c in elegidos}
+            historial.conservar([(c.clave, f"{c.proyecto}: {c.ruta}", "Proyectos y modelos")
+                                 for c in self.elementos if id(c) not in marcados])
+        self._bloquear(True)
+        self.ocupado("Borrando…")
+
+        def trabajo(avisar):
+            antes = historial.libre()
+            liberado, errores = proyectos.borrar(elegidos, avisar)
+            historial.registrar("Herramientas", liberado, antes, [c.ruta for c in elegidos])
+            return liberado, errores
+
+        def fin(r):
+            liberado, errores = r
+            self._bloquear(False)
+            texto = f"Se liberaron {sistema.tamano_legible(liberado)}."
+            if errores:
+                texto += "\n\nNo se pudo con:\n" + "\n".join(errores[:15])
+            informar(self, "Listo", texto, error=bool(errores) and not liberado)
+            self.buscar_proyectos(getattr(self, "ultimas", None))
+
+        en_fondo(trabajo, fin, self._fallo, lambda t: self.estado.setText(t[:140]))
+
+    # ------------------------------------------------------------ discos virtuales
+    def buscar_vhdx(self):
+        self._bloquear(True)
+        self.ocupado("Buscando discos virtuales…")
+        en_fondo(lambda _: discos.discos_virtuales(), self._vhdx, self._fallo)
+
+    def _vhdx(self, lista):
+        self._bloquear(False)
+        if not lista:
+            self._ver_log("No hay discos de WSL, Docker ni Podman en tu usuario.")
+            self.libre("")
+            return
+        self._mostrar_tabla("vhdx", [(d, d.nombre, d.tamano, d.ruta, True) for d in lista],
+                            "Compactar los marcados")
+        self.libre("Si tienes bases de datos en contenedores, respáldalas antes de compactar.")
+
+    def compactar(self):
+        elegidos = self._marcados()
+        if not elegidos or not preguntar(
+                self, "Compactar", "Se apagará WSL (y con él Docker, Podman y tus distros de Linux). "
+                "Guarda tu trabajo en ellos y respalda las bases de datos de contenedores antes.\n\n"
+                "¿Continuar?", si="Compactar"):
+            return
+        self._bloquear(True)
+        self.ocupado("Compactando…")
+        self._ver_log("Trabajando… puede tardar varios minutos por disco.")
+
+        def trabajo(avisar):
+            antes = historial.libre()
+            recuperado, informe = discos.compactar(elegidos, avisar)
+            historial.registrar("Herramientas", recuperado, antes, [d.nombre for d in elegidos])
+            return f"Recuperado: {sistema.tamano_legible(recuperado)}\n\n{informe}"
+
+        en_fondo(trabajo, lambda t: (self._bloquear(False), self.libre("Listo."), self._ver_log(t)),
+                 self._fallo, lambda t: self.estado.setText(t))
+
+    # ------------------------------------------------------------ OneDrive
+    def onedrive(self):
+        raices = discos.raices_onedrive()
+        if not raices:
+            informar(self, "OneDrive", "No encontré OneDrive en este usuario.")
+            return
+        c = QFileDialog.getExistingDirectory(self, "Carpeta de OneDrive para dejar solo en la nube",
+                                             str(raices[0]))
+        if not c:
+            return
+        carpeta = Path(c)
+        if not discos.en_onedrive(carpeta):
+            informar(self, "OneDrive", "Esa carpeta no está dentro de OneDrive.", error=True)
+            return
+        if not preguntar(self, "OneDrive", f"«{carpeta.name}» se quedará solo en la nube. No se borra "
+                         "nada: se descarga sola cuando abras un archivo.\n\n¿Continuar?",
+                         si="Liberar espacio"):
+            return
+        self._bloquear(True)
+        self.ocupado("Marcando archivos…")
+        en_fondo(lambda _: discos.liberar_onedrive(carpeta),
+                 lambda t: (self._bloquear(False), self.libre(""), self._ver_log(t)), self._fallo)
+
+    # ------------------------------------------------------------ conservar
+    def ver_conservar(self):
+        from .dialogos import DialogoConservar
+        DialogoConservar(self).exec()
+
+    # ------------------------------------------------------------ reparaciones rapidas
+    def _tarea_log(self, ocupado: str, funcion, listo: str = "Listo."):
+        self._bloquear(True)
+        self.ocupado(ocupado)
+        self._ver_log("Trabajando…")
+        en_fondo(funcion, lambda t: (self._bloquear(False), self.libre(listo), self._ver_log(t)),
+                 self._fallo, lambda t: self.estado.setText(t))
+
+    def sonido(self):
+        self._tarea_log("Reiniciando el audio…", lambda _: arreglos.arreglar_sonido())
+
+    def internet(self):
+        if not preguntar(self, "Sin internet", "Se limpiará la caché DNS y se restablecerá la "
+                         "configuración de red de Windows (no se borran redes Wi-Fi ni contraseñas). "
+                         "Al final hay que reiniciar.\n\n¿Continuar?", si="Reparar"):
+            return
+        self._tarea_log("Restableciendo la red…", arreglos.arreglar_internet, "Reinicia para terminar.")
+
+    def juegos(self):
+        self._bloquear(True)
+        self.ocupado("Revisando Visual C++ y DirectX…")
+        en_fondo(lambda _: arreglos.componentes_juegos(), self._juegos, self._fallo)
+
+    def _juegos(self, comps):
+        self._bloquear(False)
+        faltan = [c for c in comps if not c.instalado]
+        if not faltan:
+            self._ver_log("Están todos: Visual C++ 2005 a 2022 (32 y 64 bits) y DirectX 9.")
+            self.libre("")
+            return
+        filas = [(c, c.nombre, 0, "Falta" if not c.instalado else "Instalado", not c.instalado)
+                 for c in comps if not c.instalado]
+        self._mostrar_tabla("juegos", filas, "Instalar los marcados")
+        self.libre(f"Faltan {len(faltan)}. Se instalan con winget desde Microsoft.")
+
+    def instalar_juegos(self):
+        ids = [c.id_winget for c in self._marcados()]
+        if ids:
+            self._tarea_log("Instalando…", lambda avisar: arreglos.instalar_componentes(ids, avisar))
+
+    # ------------------------------------------------------------ salud de discos
+    def salud(self):
+        self._bloquear(True)
+        self.ocupado("Leyendo el estado de los discos…")
+        en_fondo(lambda _: arreglos.salud_discos(), self._salud, self._fallo)
+
+    def _salud(self, lista):
+        self._bloquear(False)
+        lineas = []
+        for d in lista:
+            marca = "⚠ " if d.alerta else "✓ "
+            lineas.append(f"{marca}{d.nombre} — {d.tipo}, {sistema.tamano_legible(d.tamano)}\n"
+                          f"   {d.salud}. {d.detalle}")
+        if any(d.alerta for d in lista):
+            lineas.append("\nHay un disco con avisos: respalda lo importante de ese disco cuanto antes.")
+        self._ver_log("\n".join(lineas) or "Windows no reportó discos.")
+        self.libre("")
+
+    def chkdsk(self):
+        self._tarea_log("Buscando errores en los discos…", arreglos.revisar_volumenes)
+
+    # ------------------------------------------------------------ extensiones
+    def ver_extensiones(self):
+        self._bloquear(True)
+        self.ocupado("Leyendo extensiones…")
+        en_fondo(lambda _: arreglos.extensiones(), self._extensiones, self._fallo)
+
+    def _extensiones(self, lista):
+        self._bloquear(False)
+        if not lista:
+            self._ver_log("No hay extensiones instaladas en tus navegadores.")
+            self.libre("")
+            return
+        filas = []
+        for e in lista:
+            detalle = f"{e.navegador} · {e.perfil} · v{e.version} · " + ("activa" if e.activa else "apagada")
+            if not e.de_tienda:
+                detalle += " · NO viene de la tienda oficial"
+            filas.append((e, e.nombre, 0, detalle, False))
+        self._mostrar_tabla("extensiones", filas, "Abrir para quitar las marcadas")
+        n = sum(1 for e in lista if not e.de_tienda)
+        self.libre(f"{n} no vienen de la tienda oficial: revísalas primero." if n else
+                   "Marca las que no reconozcas: se abre el navegador justo en ellas para quitarlas.")
+
+    def quitar_extensiones(self):
+        errores = []
+        for e in self._marcados():
+            try:
+                arreglos.abrir_para_quitar(e)
+            except OSError as err:
+                errores.append(str(err))
+        if errores:
+            informar(self, "Extensiones", "\n".join(errores), error=True)

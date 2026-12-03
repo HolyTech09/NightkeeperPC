@@ -1,0 +1,157 @@
+"""Pruebas de la logica (no borran nada fuera de carpetas temporales)."""
+import os
+import time
+
+from nightkeeper.core import desinstalador as des
+from nightkeeper.core import limpieza, rendimiento, sistema
+
+
+def test_tamano_legible():
+    assert sistema.tamano_legible(0) == "0 B"
+    assert sistema.tamano_legible(1536) == "1.5 KB"
+    assert sistema.tamano_legible(5 * 1024**3) == "5.0 GB"
+
+
+def test_nombre_base_quita_version_y_arquitectura():
+    assert des.nombre_base("7-Zip 26.03 (x64)") == "7-Zip"
+    assert des.nombre_base("Mozilla Firefox (x64 es-MX)") == "Mozilla Firefox"
+    assert des.nombre_base("CPUID CPU-Z 3.02") == "CPUID CPU-Z"
+
+
+def test_msiexec_cambia_a_desinstalar():
+    p = des.Programa("X", desinstalar="MsiExec.exe /I{1234-ABCD}")
+    assert des.comando_desinstalar(p) == "MsiExec.exe /X{1234-ABCD}"
+
+
+def test_claves_no_marcan_editores_genericos():
+    raiz, sub, editores = des._claves_busqueda(des.Programa("Google Chrome", editor="Google LLC"))
+    assert "googlechrome" in raiz and "chrome" in sub
+    assert "google" not in raiz            # nunca se borra la carpeta «Google» entera
+    assert "google" in editores            # pero si se busca dentro de ella
+    _, _, ed = des._claves_busqueda(des.Programa("Microsoft Teams", editor="Microsoft Corporation"))
+    assert "microsoft" not in ed
+
+
+def test_limpieza_borra_viejos_y_respeta_recientes(tmp_path):
+    viejo = tmp_path / "sub" / "viejo.tmp"
+    viejo.parent.mkdir()
+    viejo.write_bytes(b"x" * 100)
+    hace_un_dia = time.time() - 86400
+    os.utime(viejo, (hace_un_dia, hace_un_dia))
+    nuevo = tmp_path / "nuevo.tmp"
+    nuevo.write_bytes(b"y" * 50)
+    c = limpieza.Categoria("prueba", "Prueba", "", [(str(tmp_path), "contenido")], edad_minima_horas=2)
+    a = c.analizar()
+    assert a.bytes == 100 and a.elementos == 1
+    r = c.limpiar(a)
+    assert r.liberado == 100 and r.borrados == 1
+    assert not viejo.exists() and not viejo.parent.exists()     # la subcarpeta vacia se va
+    assert nuevo.exists() and tmp_path.exists()                  # la base nunca se borra
+
+
+def test_memoria_tiene_sentido():
+    m = rendimiento.memoria()
+    assert m.total > 0 and 0 <= m.porcentaje <= 100
+
+
+def test_perfiles_por_defecto():
+    claves = [p.clave for p in rendimiento.perfiles_por_defecto()]
+    assert claves == ["normal", "trabajo", "gamer"]
+
+
+def test_ruta_de_comando():
+    from nightkeeper.core import rastreo
+    assert rastreo.ruta_de_comando(r'"C:\Program Files\X\a.exe" --b') == r"c:\program files\x\a.exe"
+    assert rastreo.ruta_de_comando(r"C:\Program Files\X\b.exe /s") == r"c:\program files\x\b.exe"
+    assert rastreo.ruta_de_comando("rundll32.exe algo") == ""          # sin ruta completa
+    assert rastreo.dentro_de(r"c:\program files\x\a.exe", [r"C:\Program Files\X"])
+    assert not rastreo.dentro_de(r"c:\program files\xy\a.exe", [r"C:\Program Files\X"])
+
+
+def test_quitar_anidados():
+    r = [des.Resto("carpeta", r"C:\A"), des.Resto("carpeta", r"C:\A\B"), des.Resto("carpeta", r"C:\AB"),
+         des.Resto("registro", r"HKCU\Software\X"), des.Resto("registro", r"HKCU\Software\X\Y")]
+    assert [x.ruta for x in des._quitar_anidados(r)] == [r"C:\A", r"C:\AB", r"HKCU\Software\X"]
+
+
+def test_tabla_de_winget():
+    from nightkeeper.core import actualizador
+    salida = ("\r   - \r   | \r\n"
+              "Nombre               Id                 Versión  Disponible Origen\r\n"
+              "---------------------------------------------------------------------\r\n"
+              "7-Zip 26.03 (x64)    7zip.7zip          26.03    26.06      winget\r\n"
+              "Podman               RedHat.Podman      5.8.3    6.0.1      winget\r\n"
+              "2 actualizaciones disponibles.\r\n")
+    filas = actualizador._tabla(salida)
+    assert filas[0] == ["7-Zip 26.03 (x64)", "7zip.7zip", "26.03", "26.06", "winget"]
+    assert filas[1][1] == "RedHat.Podman" and len(filas) == 2
+
+
+def test_proyectos_encuentra_node_modules(tmp_path, monkeypatch):
+    from nightkeeper.core import historial, proyectos
+    monkeypatch.setattr(historial, "conservados", lambda: {})
+    p = tmp_path / "app"
+    (p / "node_modules" / "x").mkdir(parents=True)
+    (p / "package.json").write_text("{}")
+    (p / "node_modules" / "x" / "grande.bin").write_bytes(b"0" * (21 * 1024 * 1024))
+    (tmp_path / "otro" / "node_modules").mkdir(parents=True)      # sin package.json: no se toca
+    encontrados = proyectos.buscar([tmp_path])
+    assert [c.ruta for c in encontrados] == [str(p / "node_modules")]
+    assert encontrados[0].dias == 0 and not encontrados[0].marcado   # proyecto reciente
+
+
+def test_historial_y_conservar(tmp_path, monkeypatch):
+    from nightkeeper.core import historial, sistema
+    monkeypatch.setattr(sistema, "carpeta_datos", lambda: tmp_path)
+    historial.registrar("Prueba", 1000, 5000, ["a"])
+    historial.registrar("Prueba", 500, 5000, ["b"])
+    total, n, _ = historial.resumen()
+    assert (total, n) == (1500, 2) and historial.registros()[0].detalle == ["b"]
+    historial.conservar([("Resto|X", "texto", "aqui")])
+    assert historial.es_conservado("resto|x")
+    historial.olvidar(["RESTO|X"])
+    assert not historial.conservados()
+
+
+def test_ruta_reg_sin_cambio_de_perfil():
+    from nightkeeper.core import perfil
+    assert perfil.ruta_reg(r"HKCU\Software\X") == r"HKCU\Software\X"
+    perfil.SID_REAL = "S-1-5-21-1"
+    try:
+        assert perfil.ruta_reg(r"HKCU\Software\X") == r"HKU\S-1-5-21-1\Software\X"
+        assert perfil.ruta_reg(r"HKLM\Software\X") == r"HKLM\Software\X"
+    finally:
+        perfil.SID_REAL = None
+
+
+def test_inicio_retrasado_partir_y_tiempos():
+    from nightkeeper.core import inicio
+    assert inicio.segundos_iso("PT1M30S") == 90 and inicio.segundos_iso("PT30S") == 30
+    assert inicio.partir('"C:|X|a.exe" -silent'.replace("|", "\\")) == (r"C:\X\a.exe", "-silent")
+    assert inicio._nombre_tarea('a/b:c') == "a_b_c"
+    assert inicio.texto_retraso(60) == "1 minuto"
+
+
+def test_visual_cpp_detecta_2015_a_2022():
+    from nightkeeper.core import arreglos
+    n = ["microsoft visual c++ 2022 x64 minimum runtime - 14.40", "microsoft visual c++ 2010  x86 redistributable"]
+    assert arreglos._vc(n, "2015+", "x64") and not arreglos._vc(n, "2015+", "x86")
+    assert arreglos._vc(n, "2010", "x86") and not arreglos._vc(n, "2005", "x86")
+
+
+def test_privacidad_navegadores_no_marcada():
+    from nightkeeper.core import limpieza
+    cats = limpieza.categorias_privacidad()
+    assert cats and not any(c.marcada for c in cats)
+    assert all(c.procesos for c in cats)
+
+
+def test_escalonado_voraz_separa_los_pesados_solo_si_hace_falta():
+    from nightkeeper.core import escalonado
+    pesado = {"cpu": [1.5] * 30, "disco": [60.0] * 30}
+    ligero = {"cpu": [0.01] * 30, "disco": [0.0] * 30}
+    perf = {"A": pesado, "B": dict(pesado), "C": ligero}
+    sobrada = escalonado.voraz(perf, {"cpu": 16, "disco": 1500})
+    assert set(sobrada.values()) == {0}                 # PC sobrada: nada se retrasa
+    vieja = escalonado.voraz(perf, {"cpu": 2, "disco": 80})
+    assert vieja["C"] == 0 and abs(vieja["A"] - vieja["B"]) >= 25   # los pesados, separados

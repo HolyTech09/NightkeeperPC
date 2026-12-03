@@ -1,0 +1,54 @@
+# 9. Trabajo relacionado: qué hacen bien los proyectos libres parecidos
+
+**Método.** Revisamos 18 proyectos de código abierto del mismo dominio (metadatos de la API de
+GitHub a dic-2026) y extrajimos mecanismos concretos que NightkeeperPC no tenía, ordenados por
+valor/seguridad para un usuario no técnico con PCs viejas y ejecución desatendida. Algunos
+detalles provienen de la documentación conocida de cada proyecto y deben confirmarse en su código
+antes de implementarlos.
+
+## 9.1 Proyectos
+
+| Proyecto | ★ | Lenguaje | Licencia | Qué destaca |
+|---|---|---|---|---|
+| [BleachBit](https://github.com/bleachbit/bleachbit) | 7.7k | Python | GPL-3.0 | limpiadores declarativos (CleanerML) con `warning`; no limpiar si la app corre; importa winapp2.ini |
+| [Bulk Crap Uninstaller](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller) | 23k | C# | Apache-2.0 | confianza por resto; huérfanos; desinstalación silenciosa por tipo de instalador |
+| [winutil](https://github.com/ChrisTitusTech/winutil) | 67k | PowerShell | MIT | tweaks en JSON con `OriginalValue`/`UndoScript`; presets; export/import |
+| [Optimizer](https://github.com/hellzerg/optimizer) | 18k | C# | GPL-3.0 | plantillas JSON para modo silencioso |
+| [Win11Debloat](https://github.com/Raphire/Win11Debloat) | 64k | PowerShell | MIT | aplicar al perfil *Default* y a otros usuarios; `.reg` de deshacer |
+| [Sophia Script](https://github.com/farag2/Sophia-Script-for-Windows) | 10k | PowerShell | MIT | comprobaciones previas; cada ajuste con `-Enable/-Disable` |
+| [privacy.sexy](https://github.com/undergroundwires/privacy.sexy) | 6.2k | TypeScript | AGPL-3.0 | `code` + `revertCode` obligatorios; niveles standard/strict |
+| [UniGetUI](https://github.com/Devolutions/UniGetUI) | 27k | C# | MIT | saltar versión; respaldo de la lista de paquetes |
+| [Winget-AutoUpdate](https://github.com/Romanitho/Winget-AutoUpdate) | 2k | PowerShell | MIT | listas con comodines; no correr con conexión medida; pasada de usuario |
+| [Tron](https://github.com/bmrf/tron) | 6.6k | Batch | MIT | comprobaciones previas (SMART, reinicio pendiente); ejecuciones reanudables; informe |
+| [Driver Store Explorer](https://github.com/lostindark/DriverStoreExplorer) | 12k | C# | GPL-2.0 | borrar versiones viejas de drivers no usadas |
+| [CrystalDiskInfo](https://github.com/hiyohiyo/CrystalDiskInfo) | 3.5k | C++ | MIT | SMART crudo con umbrales; historial |
+| [czkawka](https://github.com/qarmin/czkawka) | 36k | Rust | MIT/GPL | duplicados con prehash + caché |
+| [WinDirStat](https://github.com/windirstat/windirstat) | 4.7k | C++ | GPL-3.0 | compresión NTFS / CompactOS |
+| [System Informer](https://github.com/winsiderss/systeminformer) | 17k | C | MIT | firma digital de servicios, tareas y drivers |
+
+## 9.2 Ideas adoptadas
+
+| Idea | Origen | Estado en NightkeeperPC |
+|---|---|---|
+| Comprobación previa a la ejecución desatendida (reinicio pendiente, instalación en curso, batería) | Tron, Sophia, WAU | **implementada** (`programada.comprobar_antes`) |
+| No limpiar una app abierta | BleachBit | ya existía (`Categoria.procesos`) |
+| Deshacer garantizado por ajuste | winutil, privacy.sexy | ya existía (privacidad guarda el valor original) |
+| Ejecución solo con PC inactiva | (Task Scheduler) | **implementada** a partir de nuestro experimento §6 |
+
+## 9.3 Ideas pendientes (priorizadas)
+
+1. Limpieza de versiones viejas del DriverStore (varios GB en PCs viejas; reversible con el
+   respaldo de drivers que ya existe).
+2. SMART crudo con historial y alerta por cambio (un sector reasignado nuevo ya es aviso).
+3. Políticas del actualizador: permitir/bloquear con comodines, no actualizar con conexión medida.
+4. Confianza por resto en el desinstalador; en modo automático borrar solo «muy alta».
+5. CompactOS en discos de 32/64 GB.
+6. Export/import de configuración para clonar a varias PCs.
+7. Limpiadores declarativos (JSON) e importación de winapp2.ini (CC BY-SA 4.0).
+
+## 9.4 Lo que la comunidad reporta que rompe Windows (y NightkeeperPC no hace)
+
+Quitar Defender; desactivar Windows Update o pasar servicios a Manual en masa; quitar Edge/WebView2;
+bloquear telemetría por `hosts` (Defender lo detecta como *HostsFileHijack*); desactivar Reserved
+Storage antes de una actualización grande; limpiadores de registro; correr con reinicio pendiente;
+combinar varios «tweakers».

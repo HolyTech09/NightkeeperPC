@@ -1,0 +1,203 @@
+# NightkeeperPC
+
+*El que cuida la PC mientras nadie la usa.* Mantenimiento preventivo de software para
+computadoras viejas y no tan viejas, pensado para dejarse instalado y funcionar solo.
+(Antes se llamaba CleanPC; al abrirse migra las tareas y la carpeta de datos de esa versión.)
+
+Programa de mantenimiento para Windows que reemplaza a IObit Advanced SystemCare, Driver Booster
+e IObit Uninstaller, con las funciones «Pro» incluidas y sin anuncios. Usa solo herramientas
+que Windows ya trae: no instala nada extra ni descarga drivers de páginas raras.
+
+## Cómo abrirlo
+
+- Doble clic en **`NightkeeperPC.exe`** (o en `NightkeeperPC.bat`, que hace lo mismo). Windows pedirá permiso
+  de administrador: el `.exe` siempre abre como administrador, porque sin eso la mayoría de las
+  funciones se desactivan.
+- **En PCs de empresa** donde el administrador es otra cuenta: NightkeeperPC detecta quién tiene la
+  sesión abierta y trabaja sobre *tu* perfil, tus carpetas (aunque estén en OneDrive) y tu parte
+  del registro, no sobre la del administrador.
+- Si quieres un acceso en el escritorio: clic derecho sobre `NightkeeperPC.exe` → *Mostrar más opciones*
+  → *Enviar a* → *Escritorio (crear acceso directo)*.
+
+Para correrlo desde el código hace falta Python 3.11 o más nuevo y `python -m pip install -r requirements.txt`.
+Después de cambiar el código, `construir_exe.bat` vuelve a generar `NightkeeperPC.exe`
+(antes hay que instalar PyInstaller una vez: `python -m pip install pyinstaller`).
+
+## Qué hace cada sección
+
+**Panel.** La pantalla de inicio. El botón grande *Analizar* revisa todo a la vez (basura, RAM,
+programas de arranque, restos de programas borrados y drivers con problemas) y da una
+calificación de salud de 0 a 100. *Arreglar todo* borra la basura y libera la RAM; lo demás se
+revisa en su sección con el botón de cada tarjeta. *Ver historial* muestra cada limpieza con el
+espacio libre del disco antes y después, y cuánto has liberado en total.
+
+**Limpieza.** Pulsa *Analizar* para ver cuánto ocupa cada cosa: temporales tuyos y de Windows,
+descargas viejas de Windows Update, caché de optimización de distribución, informes de errores,
+miniaturas, caché de navegadores (Chrome, Edge, Brave, Vivaldi, Opera, Firefox; no toca
+contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo que quieras y pulsa
+*Limpiar lo marcado*. Los temporales de las últimas 2 horas se respetan y lo que está en uso se salta.
+- **Navegadores: historial y cookies** de Chrome, Edge, Brave y Vivaldi, y cookies de Firefox.
+  Vienen desmarcadas: borrar las cookies cierra tus sesiones en todas las páginas. No tocan
+  favoritos ni contraseñas, y la limpieza automática nunca borra cookies.
+- **Caché de apps**: Claude Desktop, Discord, Teams, Slack, VS Code, Cursor, Postman, Notion,
+  Spotify y Steam. Solo aparecen las que tienes, y no se limpian mientras la app esté abierta.
+- **Programación**: cachés de npm, pnpm, Yarn, pip, uv, NuGet, Cargo, Gradle, Go, y navegadores de
+  Playwright y Puppeteer. pnpm y uv se *podan* con su propio comando (solo quitan lo que ningún
+  proyecto usa). Vienen desmarcadas: se vuelven a descargar cuando un proyecto las pide.
+- NightkeeperPC recuerda lo que dejas marcado.
+- **Limpieza automática** (arriba a la derecha): cada día, semana o mes, una tarea de Windows
+  limpia sola lo marcado, menos la papelera y las cookies. Corre aunque NightkeeperPC esté cerrado; si
+  la PC estaba apagada, al prenderla. Solo empieza cuando la PC lleva **10 minutos sin usarse**
+  (espera hasta 8 h, y se detiene si alguien vuelve) y **se pospone** si Windows tiene un reinicio
+  pendiente, se está instalando algo o la batería está baja. Queda en el historial como
+  «Programada».
+
+**Rendimiento.**
+- *Liberar RAM*: vacía la memoria que los programas tienen apartada y no usan, igual que RAMMap
+  de Microsoft. También se puede hacer en automático al pasar de cierto porcentaje. Mientras esté
+  activo, cerrar la ventana deja NightkeeperPC junto al reloj; para salir del todo, clic derecho en el
+  icono → *Salir*.
+- *Perfiles Normal / Trabajo / Gamer*: cada perfil cambia el plan de energía, cierra los
+  programas que le digas, pausa servicios de fondo (búsqueda, SysMain, telemetría…), silencia
+  notificaciones y activa el modo de juego de Windows. *Normal* deshace todo. Cada perfil se
+  configura en la misma pantalla. Los perfiles también se cambian desde el icono junto al reloj.
+  Además, un perfil puede **apagar WSL** (Docker, Podman y Linux, que se comen mucha RAM) y, al
+  volver a *Normal*, **reabre** los programas que cerró. Antivirus, VPN, agentes de TI de la
+  empresa, la terminal y WebView2 **nunca se cierran**; en *Nunca cerrar* puedes agregar otros.
+
+**Desinstalador.** Lista los programas y las apps de la Tienda con su tamaño y fecha.
+- *Desinstalar* abre el desinstalador oficial y, al terminar, rastrea los restos. Con Ctrl+clic o
+  Mayús+clic se eligen **varios programas**: sus desinstaladores se abren uno tras otro y al final
+  se ven los restos de todos juntos.
+- El rastreo busca: carpetas (Archivos de programa, ProgramData, AppData), accesos directos,
+  claves del registro, **servicios de Windows, tareas programadas, programas de inicio, App Paths,
+  componentes COM, tipos de archivo («abrir con») y reglas del firewall**. Además de buscar por
+  nombre, revisa todo lo que en Windows apunta a un archivo dentro de la carpeta del programa.
+- *Desinstalación forzada*: para programas cuyo desinstalador está roto o ya no existe. Cierra el
+  programa, y luego detiene y borra sus servicios junto con todo lo demás.
+- *Restos de programas ya borrados*: revisa toda la PC buscando lo que dejaron programas que se
+  quitaron hace tiempo o mal: entradas de la lista de programas sin programa, registros y reglas
+  que apuntan a archivos que ya no existen, y carpetas en Archivos de programa que nadie usa. Lo
+  seguro viene marcado; lo dudoso (carpetas con archivos, servicios, tareas) no.
+- *Instalar con monitor*: elige el instalador de un programa nuevo. NightkeeperPC toma una foto de la PC
+  (archivos, registro, servicios, tareas…), abre el instalador y, al pulsar *Ya terminó la
+  instalación*, compara y guarda una **bitácora** con todo lo que se creó. Cuando después
+  desinstales ese programa (aparece con ◉ en la lista), se usa la bitácora para borrar
+  exactamente lo que dejó.
+- En *Rendimiento* está la opción *Avisarme cuando se instale un programa nuevo*: NightkeeperPC se
+  queda junto al reloj y muestra un aviso cuando aparece un programa instalado nuevo.
+- *Solo buscar restos*: si el programa sigue instalado, nada viene marcado.
+- Tú eliges qué borrar. Las carpetas van a la papelera. Las claves y valores del registro y los
+  servicios se respaldan antes en un `.reg` (doble clic sobre él para devolverlos) y las tareas
+  programadas en un `.xml`. Antes de tocar el registro se crea un punto de restauración.
+
+**Actualizar programas.** Usa winget (el gestor de paquetes de Windows) para ver qué programas
+tienen versión nueva y actualizarlos sin asistentes. Los que pueden dar problemas al subir de
+versión mayor (Podman, Docker Desktop, Python) vienen desmarcados con un aviso. *No actualizar
+los desmarcados* los saca de la lista para siempre.
+
+**Drivers.** *Buscar actualizaciones* pregunta a Windows Update por drivers nuevos para tu equipo
+(la fuente oficial de los fabricantes); marca e instala. Antes se crea un punto de restauración.
+*Drivers instalados* muestra todos, con los que tienen problemas hasta arriba. *Respaldar drivers*
+copia todos a una carpeta y *Restaurar respaldo* los reinstala (útil después de formatear).
+
+**Inicio de Windows.** Lo que arranca al prender la PC. Desmarca para que no arranque. Usa el
+mismo sistema que el Administrador de tareas, así que no se borra nada y se puede revertir.
+*Retrasar…* saca un programa del inicio normal y lo abre 30 segundos a 5 minutos después de
+entrar, para que Windows responda antes (aparece como «Retrasado»). *Quitar retraso* lo devuelve
+como estaba. *Escalonar automáticamente* abre y cierra cada programa para medir cuánto CPU y
+disco gasta al arrancar, revisa los núcleos y el tipo de disco de la PC y propone cuánto retrasar
+cada uno. En una PC sobrada propone no retrasar nada (solo harías esperar); en una vieja separa los
+pesados y deja los ligeros al entrar.
+
+**Privacidad.** Interruptores para el ID de publicidad, anuncios y sugerencias de Windows,
+recomendaciones del menú Inicio, experiencias personalizadas, encuestas, Bing en la búsqueda,
+Copilot, Recall, historial de actividad y datos de diagnóstico. Desmarcar uno lo deja como
+estaba. Lo que ya controla tu empresa (políticas o Intune) aparece como *Lo controla tu
+organización* y no se toca.
+
+**Herramientas.**
+- *Reparaciones rápidas*: **Sin sonido** reinicia los servicios de audio. **Sin internet** limpia la
+  caché DNS y restablece Winsock y TCP/IP (no borra redes Wi-Fi; hay que reiniciar). **DLL de
+  juegos** revisa Visual C++ 2005–2022 (32 y 64 bits) y DirectX 9 e instala con winget los que
+  falten.
+- *Salud de los discos*: estado, temperatura, desgaste de los SSD, horas encendido y errores de
+  cada disco, con aviso si conviene respaldar. *Buscar errores* revisa el sistema de archivos sin
+  reiniciar (chkdsk en línea).
+- *Extensiones de navegadores*: lista las de Chrome, Edge, Brave, Vivaldi y Firefox y avisa cuáles
+  no vienen de la tienda oficial. Las marcadas se abren en el navegador, justo en la extensión,
+  para quitarlas ahí (quitarlas por fuera hace que el navegador las marque como dañadas).
+- *Proyectos y modelos de programación*: busca en tu perfil, Escritorio y Documentos (o en *Otra
+  carpeta…*) `node_modules`, entornos `.venv`, compilados de Rust/.NET/Next.js, worktrees de git y
+  modelos de Hugging Face. Solo viene marcado lo que se regenera y es de proyectos sin tocar en
+  30 días. Los worktrees con cambios sin guardar o sin subir nunca se borran; los demás se
+  quitan con `git worktree remove`.
+- *Discos virtuales*: compacta los discos de WSL, Docker y Podman (crecen y nunca se encogen solos).
+  Apaga WSL mientras tanto: respalda tus bases de datos de contenedores antes.
+- *Limpieza profunda de Windows*: quita componentes viejos que dejan las actualizaciones (DISM).
+- *OneDrive: liberar espacio*: deja una carpeta solo en la nube, sin borrarla.
+- *Reparar Windows* (DISM + SFC), *Optimizar discos* y *Accesos directos rotos*.
+- *Lo que decidí conservar*: lo que marcaste para que no se vuelva a proponer (restos, proyectos,
+  actualizaciones). Desde ahí se devuelve a la lista.
+
+## Instalar en otras computadoras
+
+`Instalar NightkeeperPC 1.0.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
+nuevo) u 11 de 64 bits**; no necesita Python. Instala en Archivos de programa, crea los accesos
+del menú Inicio (y del escritorio, si se elige) y aparece en *Configuración → Aplicaciones* para
+desinstalarlo.
+
+- **Mantenimiento automático**: viene marcado *cada semana*. La PC se limpia sola aunque nadie
+  abra NightkeeperPC (si estaba apagada, al prenderla). Se puede cambiar a diario o mensual, o apagar.
+- Instalación sin preguntas (para varias PCs):
+  `"Instalar NightkeeperPC 1.0.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
+- Al desinstalarlo quita la limpieza automática y devuelve al inicio normal los programas que
+  estaban retrasados. Los datos en `Documentos\NightkeeperPC` se quedan.
+- Para generar un instalador nuevo: sube `__version__` en `nightkeeper\__init__.py` y ejecuta
+  `construir_instalador.bat` (necesita Inno Setup 6: `winget install JRSoftware.InnoSetup`).
+
+`NightkeeperPC.exe` (un solo archivo, `construir_exe.bat`) sigue sirviendo como versión portátil, por
+ejemplo en una USB.
+
+## Aspecto
+
+Ventana oscura con efecto de vidrio (el fondo de Windows se ve borroso detrás en Windows 11),
+barra de título propia y botones con brillo. Se mueve arrastrando la parte de arriba, se
+maximiza con doble clic ahí y se cambia de tamaño desde los bordes.
+
+## Lo que no incluye a propósito
+
+- *Limpiador de registro*: borrar claves «huérfanas» no acelera Windows y a veces rompe programas.
+  Solo se borran claves de programas que desinstalas, con respaldo.
+- *Optimizador de internet* o *acelerador de juegos* milagrosos: lo que sí sirve (plan de energía,
+  cerrar cosas en segundo plano, pausar servicios, modo de juego) está en el perfil Gamer.
+- Drivers de bases de datos de terceros: solo Windows Update.
+
+## Dónde guarda cosas
+
+En `Documentos\NightkeeperPC` (tu carpeta Documentos real, aunque esté en otra unidad u OneDrive):
+`perfiles.json` (tu configuración y lo que hay que deshacer al volver a Normal), `historial.jsonl`
+(limpiezas), `conservar.json` (lo que decidiste conservar), `limpieza.json` (lo que dejas
+marcado), `privacidad.json` (cómo estaba cada ajuste antes de cambiarlo), `Respaldos del
+registro`, `Bitacoras de instalacion` y, si eliges esa carpeta, los respaldos de drivers.
+
+## Pruebas
+
+`python -m pytest tests` revisa la lógica sin borrar nada fuera de carpetas temporales.
+
+## Documentación técnica e investigación
+
+[`docs/`](docs/README.md) tiene la documentación técnica con formato de artículo (resumen, método,
+resultados, amenazas a la validez): arquitectura, limpieza, desinstalación, elevación, los
+experimentos, ingeniería inversa, lecciones (fallos, red/green flags, caminos descartados) y
+trabajo relacionado.
+
+[`investigacion/`](investigacion/) tiene el código y los datos de los experimentos con Gurobi:
+
+| | Pregunta | Resultado | Lo que cambió en la app |
+|---|---|---|---|
+| [E1](docs/05-inicio-escalonado.md) | ¿Cuánto retrasar cada programa de inicio? | voraz a < 1 % del MILP; en PC moderna, no retrasar | *Escalonar automáticamente* |
+| [E2](docs/06-ventana-mantenimiento.md) | ¿A qué hora conviene el mantenimiento? | la «hora óptima» del historial generaliza peor que una fija | mantenimiento al estar inactiva + comprobación previa |
+
+Para reproducirlos: `pip install gurobipy psutil` (la licencia restringida de PyPI alcanza para
+estos modelos; para modelos más grandes activa tu licencia con `grbgetkey`).

@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QInputDialog, QLabel
+
+from ..core import inicio, sistema
+from . import tema
+from .comunes import Pagina, boton, celda, en_fondo, informar, tabla
+
+
+class PaginaInicio(Pagina):
+    def __init__(self):
+        super().__init__("Programas de inicio",
+                         "Lo que arranca solo al prender la computadora. Desmarca lo que no necesites "
+                         "desde el principio: no se borra nada y lo puedes volver a activar cuando quieras.")
+        self.elementos: list[inicio.Elemento] = []
+        self.cargado = False
+
+        self.t = tabla(["Programa", "Estado", "Desde dónde arranca", "Comando"], estirar=3)
+        self.t.setSortingEnabled(True)
+        self.t.itemChanged.connect(self._cambio)
+        self.capa.addWidget(self.t, 1)
+
+        acciones = QHBoxLayout()
+        self.resumen = QLabel("")
+        self.resumen.setObjectName("tenue")
+        self.b_retrasar = boton("Retrasar…")
+        self.b_retrasar.setToolTip("Lo abre unos segundos después de entrar, para que Windows "
+                                   "responda antes.")
+        self.b_normal = boton("Quitar retraso")
+        self.b_escalonar = boton("Escalonar automáticamente", principal=True)
+        self.b_escalonar.setToolTip("Mide cuánto pesa cada programa al abrir y calcula cuánto "
+                                    "retrasar cada uno para que la PC no se trabe al prender.")
+        self.b_abrir = boton("Abrir ubicación")
+        self.b_actualizar = boton("Actualizar lista")
+        acciones.addWidget(self.resumen, 1)
+        acciones.addWidget(self.b_escalonar)
+        acciones.addWidget(self.b_retrasar)
+        acciones.addWidget(self.b_normal)
+        acciones.addWidget(self.b_abrir)
+        acciones.addWidget(self.b_actualizar)
+        self.capa.addLayout(acciones)
+        nota = QLabel("Los que dicen «todos los usuarios» solo se pueden cambiar abriendo NightkeeperPC "
+                      "como administrador. Los cambios se notan al reiniciar.")
+        nota.setObjectName("tenue")
+        nota.setWordWrap(True)
+        self.capa.addWidget(nota)
+        self.terminar_capa()
+
+        self.b_actualizar.clicked.connect(self.cargar)
+        self.b_abrir.clicked.connect(self._abrir)
+        self.b_retrasar.clicked.connect(self._retrasar)
+        self.b_normal.clicked.connect(self._quitar_retraso)
+        self.b_escalonar.clicked.connect(self._escalonar)
+
+    # ------------------------------------------------------------ escalonado automatico
+    def _escalonar(self):
+        from ..core import escalonado
+        from .comunes import preguntar
+        cands = escalonado.candidatos()
+        if not cands:
+            informar(self, "Escalonar", "No hay programas de inicio que se puedan retrasar.")
+            return
+        abiertos = [e.nombre for e in cands if escalonado.abierto(e)]
+        faltan = [e for e in cands if e.nombre not in escalonado.perfiles_guardados()]
+        texto = ("NightkeeperPC abrirá y cerrará uno por uno tus programas de inicio para medir cuánto "
+                 f"pesan al arrancar (40 segundos cada uno, {len(faltan)} por medir). No toques la PC "
+                 "mientras tanto para que la medición sea limpia.")
+        if abiertos:
+            texto += ("\n\nEstos ya están abiertos y no se medirán (ciérralos antes si quieres "
+                      "incluirlos): " + ", ".join(abiertos))
+        if faltan and not preguntar(self, "Escalonar automáticamente", texto, si="Medir"):
+            return
+        self.b_escalonar.setEnabled(False)
+        self.ocupado("Midiendo programas de inicio…")
+
+        def trabajo(avisar):
+            perfiles = escalonado.medir_todos(cands, avisar)
+            cap = escalonado.capacidad()
+            return escalonado.planear(cands, perfiles, cap), cap
+
+        en_fondo(trabajo, self._plan, lambda t: (self.b_escalonar.setEnabled(True), self.mostrar_fallo(t)),
+                 lambda t: self.estado.setText(t))
+
+    def _plan(self, r):
+        from ..core import escalonado
+        from .comunes import preguntar
+        planes, cap = r
+        self.b_escalonar.setEnabled(True)
+        self.libre("")
+        lineas = []
+        for p in sorted(planes, key=lambda p: (-p.retraso, p.elemento.nombre.lower())):
+            if not p.medido:
+                lineas.append(f"• {p.elemento.nombre}: sin medir, se deja como está")
+                continue
+            cuando = "al entrar" if p.retraso == 0 else f"{p.retraso} s después"
+            lineas.append(f"• {p.elemento.nombre}: {cuando}  (CPU {p.cpu_s:.0f} s, disco "
+                          f"{p.disco_mb:.0f} MB)")
+        cambios = [p for p in planes if p.medido and p.retraso != p.elemento.retraso]
+        resumen = (f"Esta PC: {int(cap['cpu'])} núcleos, disco {cap['tipo_disco']}.\n\n" + "\n".join(lineas))
+        if not cambios:
+            informar(self, "Escalonar", resumen + "\n\nYa está como conviene: no hay nada que cambiar.")
+            return
+        if all(p.retraso == 0 for p in planes if p.medido):
+            resumen += ("\n\nEsta PC aguanta abrir todo al mismo tiempo: retrasar solo te haría "
+                        "esperar.")
+        if not preguntar(self, "Escalonar", resumen + "\n\n¿Aplicar?", si="Aplicar"):
+            return
+        self.ocupado("Aplicando…")
+        en_fondo(lambda avisar: escalonado.aplicar(planes, avisar),
+                 lambda hechos: self._recargar("Escalonado: " + "; ".join(hechos)), self.mostrar_fallo)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not self.cargado:
+            self.cargado = True
+            self.cargar()
+
+    def cargar(self):
+        self.ocupado("Leyendo programas de inicio…")
+        en_fondo(lambda _: inicio.listar(), self._llenar, self.mostrar_fallo)
+
+    def _llenar(self, elementos):
+        self.elementos = elementos
+        self.libre(getattr(self, "_aviso", ""))
+        self._aviso = ""
+        t = self.t
+        t.blockSignals(True)
+        t.setSortingEnabled(False)
+        t.clearContents()
+        t.setRowCount(len(elementos))
+        for i, e in enumerate(elementos):
+            nombre = celda(e.nombre, check=e.activo, tooltip="Marcado = arranca con Windows")
+            nombre.setData(Qt.UserRole, e)
+            t.setItem(i, 0, nombre)
+            t.setItem(i, 1, self._celda_estado(e.activo))
+            t.setItem(i, 2, celda(e.origen))
+            t.setItem(i, 3, celda(e.comando, tooltip=e.comando))
+        t.setSortingEnabled(True)
+        t.blockSignals(False)
+        self._resumir()
+
+    def _celda_estado(self, activo: bool):
+        return celda("Activo" if activo else "Desactivado", orden=0 if activo else 1,
+                     color=tema.VERDE if activo else tema.APAGADO)
+
+    def _resumir(self):
+        activos = sum(1 for e in self.elementos if e.activo)
+        self.resumen.setText(f"{activos} de {len(self.elementos)} arrancan con Windows")
+
+    def _cambio(self, item):
+        if item.column() != 0:
+            return
+        e: inicio.Elemento = item.data(Qt.UserRole)
+        quiere = item.checkState() == Qt.Checked
+        if e is None or quiere == e.activo:
+            return
+        try:
+            inicio.cambiar(e, quiere)
+        except OSError as err:
+            self.t.blockSignals(True)
+            item.setCheckState(Qt.Checked if e.activo else Qt.Unchecked)
+            self.t.blockSignals(False)
+            informar(self, "No se pudo",
+                     f"No se pudo cambiar «{e.nombre}». "
+                     + ("Abre NightkeeperPC como administrador." if not sistema.es_admin() else str(err)),
+                     error=True)
+            return
+        self.t.blockSignals(True)
+        self.t.setItem(item.row(), 1, self._celda_estado(e.activo))
+        self.t.blockSignals(False)
+        self.libre(f"«{e.nombre}» {'arrancará' if e.activo else 'ya no arrancará'} con Windows.")
+        self._resumir()
+
+    def _abrir(self):
+        filas = self.t.selectionModel().selectedRows()
+        if filas:
+            e = self.t.item(filas[0].row(), 0).data(Qt.UserRole)
+            sistema.abrir_en_explorador(e.ejecutable)
+
+    def _seleccionado(self):
+        filas = self.t.selectionModel().selectedRows()
+        return self.t.item(filas[0].row(), 0).data(Qt.UserRole) if filas else None
+
+    def _retrasar(self):
+        e = self._seleccionado()
+        if e is None:
+            informar(self, "Retrasar", "Primero selecciona un programa de la lista.")
+            return
+        textos = [t for _, t in inicio.RETRASOS]
+        actual = next((i for i, (s, _) in enumerate(inicio.RETRASOS) if s == e.retraso), 1)
+        texto, ok = QInputDialog.getItem(self, "Retrasar",
+                                         f"¿Cuánto después de entrar a Windows se abre «{e.nombre}»?",
+                                         textos, actual, False)
+        if not ok:
+            return
+        segundos = dict((t, s) for s, t in inicio.RETRASOS)[texto]
+        self.ocupado(f"Retrasando «{e.nombre}»…")
+        en_fondo(lambda _: inicio.retrasar(e, segundos),
+                 lambda _: self._recargar(f"«{e.nombre}» se abrirá {texto} después de entrar."),
+                 self.mostrar_fallo)
+
+    def _quitar_retraso(self):
+        e = self._seleccionado()
+        if e is None or e.subclave != "Retrasado":
+            informar(self, "Quitar retraso", "Selecciona un programa que diga «Retrasado».")
+            return
+        self.ocupado(f"Devolviendo «{e.nombre}» al inicio normal…")
+        en_fondo(lambda _: inicio.quitar_retraso(e),
+                 lambda _: self._recargar(f"«{e.nombre}» vuelve a abrirse al entrar."),
+                 self.mostrar_fallo)
+
+    def _recargar(self, aviso: str):
+        self._aviso = aviso
+        self.cargar()

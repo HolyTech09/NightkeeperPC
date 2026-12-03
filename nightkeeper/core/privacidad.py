@@ -1,0 +1,166 @@
+"""Ajustes de privacidad de Windows. Cada uno guarda el valor que habia antes para poder deshacerlo.
+
+Si un ajuste ya lo puso la empresa (politica de grupo o Intune), se muestra como «Lo controla tu
+organizacion» y no se toca: Windows lo regresaria de todos modos.
+"""
+from __future__ import annotations
+
+import json
+import winreg
+from dataclasses import dataclass, field
+
+from . import sistema
+
+HKCU, HKLM = "HKCU", "HKLM"
+CDM = r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
+ADV = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+
+
+@dataclass
+class Ajuste:
+    clave: str
+    nombre: str
+    descripcion: str
+    valores: list[tuple[str, str, str, int]] = field(default_factory=list)   # (colmena, ruta, nombre, valor privado)
+    nota: str = ""
+
+    @property
+    def requiere_admin(self) -> bool:
+        return any(c == HKLM or r.lower().startswith(r"software\policies") for c, r, _, _ in self.valores)
+
+
+AJUSTES = [
+    Ajuste("publicidad", "ID de publicidad",
+           "Que las apps no usen un identificador tuyo para mostrarte anuncios personalizados.",
+           [(HKCU, r"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", 0)]),
+    Ajuste("sugerencias", "Anuncios y sugerencias de Windows",
+           "Quita las «sugerencias» del menú Inicio, Configuración y la pantalla de bloqueo, y que "
+           "Windows instale apps promocionadas por su cuenta.",
+           [(HKCU, CDM, "SubscribedContent-338388Enabled", 0), (HKCU, CDM, "SubscribedContent-338389Enabled", 0),
+            (HKCU, CDM, "SubscribedContent-353694Enabled", 0), (HKCU, CDM, "SubscribedContent-353696Enabled", 0),
+            (HKCU, CDM, "SubscribedContent-338387Enabled", 0), (HKCU, CDM, "SystemPaneSuggestionsEnabled", 0),
+            (HKCU, CDM, "SilentInstalledAppsEnabled", 0), (HKCU, CDM, "SoftLandingEnabled", 0)]),
+    Ajuste("recomendaciones", "Recomendaciones en el menú Inicio",
+           "Quita los consejos, atajos y apps recomendadas del menú Inicio.",
+           [(HKCU, ADV, "Start_IrisRecommendations", 0)], nota="Se nota al reiniciar sesión."),
+    Ajuste("experiencias", "Experiencias personalizadas",
+           "Que Microsoft no use tus datos de diagnóstico para ofrecerte consejos y anuncios.",
+           [(HKCU, r"Software\Microsoft\Windows\CurrentVersion\Privacy",
+             "TailoredExperiencesWithDiagnosticDataEnabled", 0)]),
+    Ajuste("opiniones", "Encuestas de opinión",
+           "Que Windows deje de pedirte opiniones y calificaciones.",
+           [(HKCU, r"Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", 0)]),
+    Ajuste("bing", "Resultados de Bing en la búsqueda",
+           "La búsqueda del menú Inicio busca solo en tu PC, sin mandar lo que escribes a Bing.",
+           [(HKCU, r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1),
+            (HKCU, r"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 0)],
+           nota="Se nota al reiniciar sesión."),
+    Ajuste("copilot", "Copilot",
+           "Apaga Copilot de Windows y quita su botón de la barra de tareas.",
+           [(HKCU, r"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1),
+            (HKCU, ADV, "ShowCopilotButton", 0)], nota="Se nota al reiniciar sesión."),
+    Ajuste("recall", "Recall (capturas de pantalla con IA)",
+           "Que Windows no guarde capturas de lo que haces para buscarlas después. Solo existe en PCs "
+           "Copilot+.",
+           [(HKCU, r"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1)]),
+    Ajuste("actividad", "Historial de actividad",
+           "Que Windows no guarde ni suba a la nube lo que abres y en qué trabajas.",
+           [(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\System", "PublishUserActivities", 0),
+            (HKLM, r"SOFTWARE\Policies\Microsoft\Windows\System", "UploadUserActivities", 0)]),
+    Ajuste("telemetria", "Datos de diagnóstico al mínimo",
+           "Manda a Microsoft solo los datos de diagnóstico obligatorios. En Windows Home y Pro el "
+           "mínimo es «obligatorios»; en Enterprise se apagan.",
+           [(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0)]),
+]
+
+
+def _raiz(colmena: str):
+    return winreg.HKEY_CURRENT_USER if colmena == HKCU else winreg.HKEY_LOCAL_MACHINE
+
+
+def _leer(colmena: str, ruta: str, nombre: str):
+    try:
+        with winreg.OpenKey(_raiz(colmena), ruta, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            return winreg.QueryValueEx(k, nombre)[0]
+    except OSError:
+        return None
+
+
+def _escribir(colmena: str, ruta: str, nombre: str, valor) -> None:
+    if valor is None:
+        try:
+            with winreg.OpenKey(_raiz(colmena), ruta, 0, winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as k:
+                winreg.DeleteValue(k, nombre)
+        except FileNotFoundError:
+            pass
+        return
+    with winreg.CreateKeyEx(_raiz(colmena), ruta, 0, winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as k:
+        winreg.SetValueEx(k, nombre, 0, winreg.REG_DWORD, int(valor))
+
+
+# ---------------------------------------------------------------- lo que habia antes
+def _ruta_guardado():
+    return sistema.carpeta_datos() / "privacidad.json"
+
+
+def _guardados() -> dict:
+    try:
+        with open(_ruta_guardado(), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _guardar(datos: dict) -> None:
+    with open(_ruta_guardado(), "w", encoding="utf-8") as f:
+        json.dump(datos, f, indent=1)
+
+
+# ---------------------------------------------------------------- estado
+@dataclass
+class Estado:
+    ajuste: Ajuste
+    activo: bool              # la opcion privada esta puesta
+    empresa: bool             # lo controla una politica que no puso NightkeeperPC
+    puede: bool               # hay permisos para cambiarlo
+
+
+def estados() -> list[Estado]:
+    guardados = _guardados()
+    admin = sistema.es_admin()
+    salida = []
+    for a in AJUSTES:
+        activo = all(_leer(c, r, n) == v for c, r, n, v in a.valores)
+        empresa = False
+        for c, r, n, v in a.valores:
+            if r.lower().startswith(r"software\policies") and a.clave not in guardados:
+                actual = _leer(c, r, n)
+                if actual is not None:      # la politica ya estaba antes de NightkeeperPC
+                    empresa = True
+        salida.append(Estado(a, activo, empresa, admin or not a.requiere_admin))
+    return salida
+
+
+def aplicar(cambios: dict[str, bool]) -> list[str]:
+    """cambios: {clave: True para la opcion privada, False para dejar como estaba}. Devuelve errores."""
+    guardados = _guardados()
+    errores = []
+    por_clave = {a.clave: a for a in AJUSTES}
+    for clave, privado in cambios.items():
+        a = por_clave[clave]
+        try:
+            if privado:
+                if clave not in guardados:
+                    guardados[clave] = [[c, r, n, _leer(c, r, n)] for c, r, n, _ in a.valores]
+                for c, r, n, v in a.valores:
+                    _escribir(c, r, n, v)
+            else:
+                antes = {(c, r, n): v for c, r, n, v in guardados.get(clave, [])}
+                for c, r, n, _ in a.valores:
+                    # sin registro de lo anterior: quitar el valor (Windows usa su opcion de fabrica)
+                    _escribir(c, r, n, antes.get((c, r, n)))
+                guardados.pop(clave, None)
+        except OSError as e:
+            errores.append(f"{a.nombre}: {e.strerror or e}")
+    _guardar(guardados)
+    return errores

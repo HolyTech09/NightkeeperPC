@@ -1,0 +1,188 @@
+{
+ "actual": {
+  "TODOS-0": {
+   "retrasos": {
+    "Discord": 0,
+    "Lightshot": 0,
+    "Logi Download Assistant": 0,
+    "PDF24": 0,
+    "Steam": 0
+   },
+   "objetivo": 0.0,
+   "sobrecarga": 0.0,
+   "espera_ponderada_min": 0.0,
+   "pico_cpu": 0.832,
+   "pico_disco": 0.73
+  },
+  "UNIFORME 10 s": {
+   "retrasos": {
+    "Discord": 0,
+    "Lightshot": 10,
+    "Steam": 20,
+    "Logi Download Assistant": 30,
+    "PDF24": 40
+   },
+   "objetivo": 0.108,
+   "sobrecarga": 0.0,
+   "espera_ponderada_min": 2.167,
+   "pico_cpu": 0.711,
+   "pico_disco": 0.619
+  },
+  "ACTUAL": {
+   "retrasos": {
+    "Discord": 50,
+    "Lightshot": 70,
+    "Logi Download Assistant": 80,
+    "PDF24": 40,
+    "Steam": 30
+   },
+   "objetivo": 0.392,
+   "sobrecarga": 0.0,
+   "espera_ponderada_min": 7.833,
+   "pico_cpu": 0.6,
+   "pico_disco": 0.6
+  },
+  "VORAZ": {
+   "retrasos": {
+    "Discord": 0,
+    "Lightshot": 0,
+    "Steam": 0,
+    "Logi Download Assistant": 0,
+    "PDF24": 0
+   },
+   "objetivo": 0.0,
+   "sobrecarga": 0.0,
+   "espera_ponderada_min": 0.0,
+   "pico_cpu": 0.832,
+   "pico_disco": 0.73
+  },
+  "MILP": {
+   "retrasos": {
+    "Discord": 0,
+    "Lightshot": 0,
+    "Logi Download Assistant": 0,
+    "PDF24": 0,
+    "Steam": 0
+   },
+   "objetivo": 0.0,
+   "sobrecarga": 0.0,
+   "espera_ponderada_min": 0.0,
+   "pico_cpu": 0.832,
+   "pico_disco": 0.73
+  },
+  "VORAZ-APP": {
+   "retrasos": {
+    "Discord": 0,
+    "Steam": 0,
+    "Logi Download Assistant": 0,
+    "PDF24": 0,
+    "Lightshot": 0
+   },
+   "objetivo": 0.0,
+   "sobrecarga": 0.0,
+   "espera_ponderada_min": 0.0,
+   "pico_cpu": 0.832,
+   "pico_disco": 0.73
+  },
+  "_tiempos": {
+   "voraz_s": 0.031,
+   "milp_s": 0.002,
+   "gap": 0.0,
+   "variables": 627,
+   "restricciones": 447
+  }
+ },
+ "vieja": {
+  "TODOS-0": {
+   "retrasos": {
+    "Discord": 0,
+    "Lightshot": 0,
+    "Logi Download Assistant": 0,
+    "PDF24": 0,
+    "Steam": 0
+   },
+   "objetivo": 33.785,
+   "sobrecarga": 33.785,
+   "espera_ponderada_min": 0.0,
+   "pico_cpu": 2.61,
+   "pico_disco": 3.496
+  },
+  "UNIFORME 10 s": {
+   "retrasos": {
+    "Discord": 0,
+    "Lightshot": 10,
+    "Steam": 20,
+    "Logi Download Assistant": 30,
+    "PDF24": 40
+   },
+   "objetivo": 22.83,
+   "sobrecarga": 22.722,
+   "espera_ponderada_min": 2.167,
+   "pico_cpu": 1.947,
+   "pico_disco": 2.99
+  },
+  "ACTUAL": {
+   "retrasos": {
+    "Discord": 50,
+    "Lightshot": 70,
+    "Logi Download Assistant": 80,
+    "PDF24": 40,
+    "Steam": 30
+   },
+   "objetivo": 13.409,
+   "sobrecarga": 13.017,
+   "espera_ponderada_min": 7.833,
+   "pico_cpu": 1.616,
+   "pico_disco": 2.545
+  },
+  "VORAZ": {
+   "retrasos": {
+    "Discord": 95,
+    "Lightshot": 0,
+    "Steam": 145,
+    "Logi Download Assistant": 0,
+    "PDF24": 0
+   },
+   "objetivo": 10.493,
+   "sobrecarga": 10.014,
+   "espera_ponderada_min": 9.583,
+   "pico_cpu": 1.484,
+   "pico_disco": 2.43
+  },
+  "MILP": {
+   "retrasos": {
+    "Discord": 85,
+    "Lightshot": 0,
+    "Logi Download Assistant": 0,
+    "PDF24": 0,
+    "Steam": 135
+   },
+   "objetivo": 10.488,
+   "sobrecarga": 10.05,
+   "espera_ponderada_min": 8.75,
+   "pico_cpu": 1.486,
+   "pico_disco": 2.431
+  },
+  "VORAZ-APP": {
+   "retrasos": {
+    "Discord": 120,
+    "Steam": 170,
+    "Logi Download Assistant": 0,
+    "PDF24": 0,
+    "Lightshot": 0
+   },
+   "objetivo": 10.557,
+   "sobrecarga": 9.973,
+   "espera_ponderada_min": 11.667,
+   "pico_cpu": 1.481,
+   "pico_disco": 2.43
+  },
+  "_tiempos": {
+   "voraz_s": 0.045,
+   "milp_s": 0.294,
+   "gap": 0.0,
+   "variables": 747,
+   "restricciones": 567
+  }
+ }
+}

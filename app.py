@@ -1,0 +1,155 @@
+"""NightkeeperPC: limpieza, desinstalador, drivers y programas de inicio. Uso: python app.py
+
+Si no se abrio como administrador, pide permiso a Windows y se vuelve a abrir.
+Con --sin-admin se queda como esta (algunas funciones se desactivan).
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import sys
+import traceback
+
+
+def _caja_mensaje(titulo: str, texto: str) -> None:
+    try:
+        ctypes.windll.user32.MessageBoxW(None, texto, titulo, 0x10)
+    except Exception:     # noqa: BLE001
+        pass
+
+
+def _avisar_fallo(texto: str) -> None:
+    if sys.stderr is not None:
+        try:
+            print(texto, file=sys.stderr)
+            sys.stderr.flush()
+        except Exception:     # noqa: BLE001
+            pass
+    _caja_mensaje("NightkeeperPC no pudo abrirse", texto)
+
+
+def _pedir_admin() -> bool:
+    """Vuelve a lanzar el programa como administrador. True si Windows lo lanzo."""
+    if "--sin-admin" in sys.argv or "--limpieza-programada" in sys.argv:
+        return False
+    try:
+        if ctypes.windll.shell32.IsUserAnAdmin():
+            return False
+        exe = sys.executable
+        if getattr(sys, "frozen", False):
+            parametros, carpeta = "--sin-admin", os.path.dirname(exe)
+        else:
+            if exe.lower().endswith("python.exe"):
+                sin_consola = exe[:-len("python.exe")] + "pythonw.exe"
+                if os.path.exists(sin_consola):
+                    exe = sin_consola
+            script = os.path.abspath(__file__)
+            parametros, carpeta = f'"{script}" --sin-admin', os.path.dirname(script)
+        # --sin-admin: si el usuario dice que no, la copia elevada no vuelve a pedir
+        r = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, parametros, carpeta, 1)
+        return r > 32
+    except Exception:     # noqa: BLE001
+        return False
+
+
+def _abrir() -> int:
+    from PySide6.QtWidgets import QApplication
+
+    from nightkeeper.gui import tema
+    from nightkeeper.gui.ventana import VentanaPrincipal
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("NightkeeperPC")
+    tema.aplicar(app)
+
+    def sin_capturar(tipo, valor, tb):
+        texto = "".join(traceback.format_exception(tipo, valor, tb))
+        if sys.stderr is not None:
+            print(texto, file=sys.stderr)
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.critical(None, "NightkeeperPC", f"Ocurrió un error inesperado:\n\n{valor}")
+
+    sys.excepthook = sin_capturar
+    ventana = VentanaPrincipal()
+    ventana.show()
+    return app.exec()
+
+
+def _al_desinstalar() -> int:
+    """Quita la limpieza automatica y devuelve los programas retrasados al inicio normal
+    (si no, dejarian de abrirse solos al quitar NightkeeperPC)."""
+    from nightkeeper.core import inicio, programada
+    try:
+        programada.programar("")
+    except Exception:     # noqa: BLE001
+        pass
+    for e in inicio.listar():
+        if e.subclave == "Retrasado":
+            try:
+                inicio.quitar_retraso(e)
+            except Exception:     # noqa: BLE001
+                continue
+    return 0
+
+
+def _migrar_de_cleanpc() -> None:
+    """La app antes se llamaba CleanPC: mueve sus tareas de Windows a la carpeta nueva (una vez)."""
+    viejas = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "Tasks", "CleanPC")
+    if not os.path.isdir(viejas):
+        return
+    from nightkeeper.core import inicio, programada
+    for paso in (programada.migrar_de_cleanpc, inicio.migrar_de_cleanpc):
+        try:
+            paso()
+        except Exception:     # noqa: BLE001
+            pass
+    try:
+        os.rmdir(os.path.join(viejas, "Inicio retrasado"))
+        os.rmdir(viejas)
+    except OSError:
+        pass
+
+
+def main() -> int:
+    if not getattr(sys, "frozen", False):
+        os.chdir(os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, os.getcwd())
+    if _pedir_admin():
+        return 0
+    from nightkeeper.core import perfil
+    os.environ["NIGHTKEEPER_PERFIL"] = perfil.ajustar()
+    if "--limpieza-programada" in sys.argv:
+        from nightkeeper.core import programada
+        try:
+            return programada.correr()
+        except Exception:     # noqa: BLE001 - sin ventana: no hay a quien avisar
+            return 1
+    if "--programar" in sys.argv:          # lo usa el instalador: --programar semanal
+        from nightkeeper.core import programada
+        i = sys.argv.index("--programar")
+        frec = sys.argv[i + 1] if i + 1 < len(sys.argv) else "semanal"
+        try:
+            programada.programar(frec if frec in programada.FRECUENCIAS else "semanal")
+            return 0
+        except Exception:     # noqa: BLE001
+            return 1
+    _migrar_de_cleanpc()
+    if "--al-desinstalar" in sys.argv:     # lo usa el desinstalador: deja Windows como estaba
+        return _al_desinstalar()
+    try:
+        return _abrir()
+    except ImportError as e:
+        if str(getattr(e, "name", "") or e).startswith("PySide6"):
+            _avisar_fallo("Falta PySide6, la parte del programa que dibuja la ventana.\n\n"
+                          "Instálala abriendo una consola y escribiendo:\n"
+                          "    python -m pip install PySide6")
+        else:
+            _avisar_fallo(f"Falta una parte del programa:\n\n{traceback.format_exc()}")
+        return 1
+    except Exception:     # noqa: BLE001
+        _avisar_fallo(f"NightkeeperPC no pudo abrirse:\n\n{traceback.format_exc()}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

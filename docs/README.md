@@ -1,0 +1,20 @@
+# Documentación técnica de NightkeeperPC
+
+Serie de artículos con estructura de artículo científico (resumen, problema, método, evaluación,
+discusión, amenazas a la validez). Todo lo medido es reproducible con los scripts de
+[`investigacion/`](../investigacion).
+
+| # | Artículo | Tipo |
+|---|---|---|
+| 1 | [Arquitectura de un sistema de mantenimiento sin agentes residentes](01-arquitectura.md) | diseño |
+| 2 | [Limpieza declarativa con invariantes de seguridad](02-limpieza.md) | diseño |
+| 3 | [Detección de restos: nombre, grafo de referencias y diferencia de fotos](03-desinstalacion-y-restos.md) | algoritmo |
+| 4 | [¿De quién es `HKEY_CURRENT_USER`? Identidad bajo elevación con otra cuenta](04-perfil-real-y-elevacion.md) | sistemas |
+| 5 | [Escalonado óptimo del inicio de Windows (MILP, Gurobi)](05-inicio-escalonado.md) | experimento |
+| 6 | [¿Cuándo correr el mantenimiento? Un óptimo que generaliza peor que una constante](06-ventana-mantenimiento.md) | experimento |
+| 7 | [Lo que instala un optimizador comercial: inventario forense](07-ingenieria-inversa.md) | estudio de caso |
+| 8 | [Fallos, aprendizajes, red flags, green flags y variantes](08-lecciones.md) | bitácora |
+| 9 | [Trabajo relacionado: lo mejor de los proyectos libres parecidos](09-trabajo-relacionado.md) | revisión |
+
+**Cómo leerla.** Si vienes a usar el programa, basta el [README](../README.md). Si vienes a
+construir algo parecido, empieza por el 8. Si vienes por la parte de optimización, el 5 y el 6.

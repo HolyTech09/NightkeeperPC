@@ -1,0 +1,86 @@
+"""Herramientas: reparar archivos de Windows, accesos directos rotos y optimizar discos."""
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import perfil, sistema
+
+
+def _texto(salida: str) -> str:
+    """sfc escribe en UTF-16 aunque se le capture como texto: quitar los nulos y el ruido."""
+    t = salida.replace("\x00", "")
+    t = re.sub(r"[^\S\n]*\r", "\n", t)
+    return "\n".join(l.strip() for l in t.splitlines() if l.strip() and "%" not in l)
+
+
+def reparar_windows(avisar=lambda _: None) -> str:
+    """DISM /RestoreHealth (repara el almacen de componentes) y despues SFC /scannow."""
+    informe = []
+    avisar("Paso 1 de 2: DISM revisa la imagen de Windows (10 a 30 minutos)…")
+    codigo, salida = sistema.ejecutar(["DISM", "/Online", "/Cleanup-Image", "/RestoreHealth"], 7200)
+    informe.append("DISM: " + ("terminó bien." if codigo == 0 else f"terminó con código {codigo}."))
+    informe.append(_texto(salida).splitlines()[-1] if _texto(salida) else "")
+    avisar("Paso 2 de 2: SFC revisa los archivos del sistema (5 a 15 minutos)…")
+    codigo, salida = sistema.ejecutar(["sfc", "/scannow"], 7200)
+    t = _texto(salida)
+    ultimas = [l for l in t.splitlines() if not l.lower().startswith(("comenzando", "beginning",
+                                                                       "esto llevar", "this process",
+                                                                       "comprobación", "verification"))]
+    informe.append("SFC: " + " ".join(ultimas[-3:]))
+    return "\n".join(x for x in informe if x)
+
+
+@dataclass
+class AccesoRoto:
+    ruta: str
+    destino: str
+
+
+def _carpetas_accesos() -> list[Path]:
+    env = os.environ
+    return [perfil.carpeta("Desktop"),
+            Path(env.get("PUBLIC", r"C:\Users\Public")) / "Desktop",
+            Path(env.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs",
+            Path(env.get("ProgramData", "")) / r"Microsoft\Windows\Start Menu\Programs"]
+
+
+def buscar_accesos_rotos() -> list[AccesoRoto]:
+    """Accesos .lnk que apuntan a un archivo o carpeta local que ya no existe."""
+    carpetas = [str(c) for c in _carpetas_accesos() if c.is_dir()]
+    lista = ",".join("'" + c.replace("'", "''") + "'" for c in carpetas)
+    script = rf"""
+$sh = New-Object -ComObject WScript.Shell
+@(foreach ($c in @({lista})) {{
+  Get-ChildItem -LiteralPath $c -Filter *.lnk -Recurse -ErrorAction SilentlyContinue | ForEach-Object {{
+    try {{ $t = $sh.CreateShortcut($_.FullName).TargetPath }} catch {{ $t = '' }}
+    [pscustomobject]@{{ R = $_.FullName; T = $t }}
+  }}
+}}) | ConvertTo-Json -Compress
+"""
+    rotos = []
+    for d in sistema.powershell_json(script, 300):
+        destino = str(d.get("T") or "")
+        # solo rutas locales con letra de unidad que exista (no red, no USB desconectado)
+        if not re.match(r"^[A-Za-z]:\\", destino):
+            continue
+        if not os.path.exists(destino[:3]) or os.path.exists(destino):
+            continue
+        rotos.append(AccesoRoto(str(d.get("R")), destino))
+    return rotos
+
+
+def optimizar_discos(avisar=lambda _: None) -> str:
+    """Lo mismo que «Desfragmentar y optimizar unidades»: TRIM en SSD, desfragmentar en HDD."""
+    script = r"""
+$r = @()
+Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' -and $_.FileSystem -in 'NTFS','ReFS' } | ForEach-Object {
+  try { Optimize-Volume -DriveLetter $_.DriveLetter -ErrorAction Stop; $r += "$($_.DriveLetter): optimizado" }
+  catch { $r += "$($_.DriveLetter): $($_.Exception.Message)" }
+}
+$r -join "`n"
+"""
+    avisar("Optimizando discos… (en discos duros normales puede tardar bastante)")
+    return sistema.powershell(script, tiempo=None).strip() or "No hay discos que optimizar."

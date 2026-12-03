@@ -1,0 +1,15 @@
+# binarios generados (se publican como Release, no en el repo)
+*.exe
+dist/
+build/
+*.spec
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# basura que dejan los programas medidos en los experimentos
+investigacion/**/sentry_db_*/
+investigacion/**/*.log
