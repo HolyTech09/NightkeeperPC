@@ -1,8 +1,10 @@
 """Piezas compartidas por las paginas: trabajos en segundo plano, tablas y avisos."""
 from __future__ import annotations
 
+import threading
 import traceback
-from typing import Any, Callable
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
@@ -26,29 +28,115 @@ class _Tarea(QRunnable):
 
     def run(self):
         try:
-            resultado = self.funcion(self.senales.avance.emit)
+            resultado = self.funcion(self._avisar)
         except Exception as e:     # noqa: BLE001
-            self.senales.fallo.emit(f"{e}\n\n{traceback.format_exc(limit=3)}"
-                                    if not str(e) else str(e))
+            texto = f"{e}\n\n{traceback.format_exc(limit=3)}" if not str(e) else str(e)
+            recordar_detalle(texto, traceback.format_exc())
+            _anotar("Tarea en segundo plano falló")
+            self._emitir(self.senales.fallo, texto)
             return
-        self.senales.listo.emit(resultado)
+        self._emitir(self.senales.listo, resultado)
+
+    def _avisar(self, dato) -> None:
+        self._emitir(self.senales.avance, dato)
+
+    @staticmethod
+    def _emitir(senal, dato) -> None:
+        """Si la ventana ya se cerro (y Qt borro las señales), no hay a quien avisar: sin esto
+        sale «Signal source has been deleted» al salir con una tarea a medias."""
+        try:
+            senal.emit(dato)
+        except RuntimeError:
+            pass
+
+
+def _anotar(texto: str) -> None:
+    """Deja en registro.log el traceback de la excepcion que se esta atendiendo."""
+    try:
+        from ..core import autoregistro
+        autoregistro.anotar_error(texto)
+    except Exception:     # noqa: BLE001 - el registro nunca debe tumbar al programa
+        pass
 
 
 _vivas: set[_Senales] = set()
 
+# ---------------------------------------------------------------- detalle de los errores
+# El usuario ve un texto corto; el traceback completo se guarda aqui para «Copiar detalles».
+_detalles: dict[str, str] = {}
+_candado_detalles = threading.Lock()
+
+
+def recordar_detalle(texto: str, detalle: str) -> None:
+    with _candado_detalles:
+        _detalles.pop(texto, None)
+        _detalles[texto] = detalle
+        while len(_detalles) > 20:
+            _detalles.pop(next(iter(_detalles)))
+
+
+def detalle_de(texto: str) -> str:
+    """Traceback guardado para ese texto de error, o el mismo texto si no hay."""
+    with _candado_detalles:
+        return _detalles.get(texto, texto)
+
+
+# ---------------------------------------------------------------- tareas que no conviene cortar
+# Lo que esta a medias (instalar drivers, desinstalar…), para avisar antes de cerrar la app.
+_ocupadas: dict[str, int] = {}
+_candado_ocupadas = threading.Lock()
+
+
+def marcar_ocupado(nombre: str) -> None:
+    with _candado_ocupadas:
+        _ocupadas[nombre] = _ocupadas.get(nombre, 0) + 1
+
+
+def soltar_ocupado(nombre: str) -> None:
+    with _candado_ocupadas:
+        n = _ocupadas.get(nombre, 0) - 1
+        if n > 0:
+            _ocupadas[nombre] = n
+        else:
+            _ocupadas.pop(nombre, None)
+
+
+@contextmanager
+def ocupado(nombre: str) -> Iterator[None]:
+    """`with ocupado("Instalación de drivers"): ...` marca la tarea mientras dura (en cualquier hilo)."""
+    marcar_ocupado(nombre)
+    try:
+        yield
+    finally:
+        soltar_ocupado(nombre)
+
+
+def tareas_ocupadas() -> list[str]:
+    """Nombres de las tareas en curso que no conviene cortar al salir."""
+    with _candado_ocupadas:
+        return list(_ocupadas)
+
 
 def en_fondo(funcion: Callable[[Callable[[Any], None]], Any], al_terminar: Callable[[Any], None],
-             al_fallar: Callable[[str], None], al_avanzar: Callable[[Any], None] | None = None) -> None:
-    """Corre `funcion(avisar)` en otro hilo; las respuestas llegan al hilo de la ventana."""
+             al_fallar: Callable[[str], None], al_avanzar: Callable[[Any], None] | None = None,
+             ocupado: str = "") -> None:
+    """Corre `funcion(avisar)` en otro hilo; las respuestas llegan al hilo de la ventana.
+    Con `ocupado="Instalación de drivers"` la app avisa si la cierras antes de que termine."""
     s = _Senales()
     _vivas.add(s)
+    if ocupado:
+        marcar_ocupado(ocupado)
 
     def fin(r):
         _vivas.discard(s)
+        if ocupado:
+            soltar_ocupado(ocupado)
         al_terminar(r)
 
     def mal(t):
         _vivas.discard(s)
+        if ocupado:
+            soltar_ocupado(ocupado)
         al_fallar(t)
 
     s.listo.connect(fin)
@@ -110,8 +198,16 @@ def tabla(columnas: list[str], estirar: int = 0) -> QTableWidget:
     return t
 
 
+def teclado(b: QPushButton) -> QPushButton:
+    """Se alcanza con Tab (no con el clic: asi el borde de foco solo sale al usar el teclado) y
+    se activa con Enter o Espacio."""
+    b.setFocusPolicy(Qt.TabFocus)
+    b.setAutoDefault(True)
+    return b
+
+
 def boton(texto: str, principal: bool = False, peligro: bool = False) -> QPushButton:
-    b = QPushButton(texto)
+    b = teclado(QPushButton(texto))
     b.setCursor(Qt.PointingHandCursor)
     if principal:
         b.setProperty("principal", True)
@@ -121,7 +217,7 @@ def boton(texto: str, principal: bool = False, peligro: bool = False) -> QPushBu
 
 
 def chip(texto: str) -> QPushButton:
-    b = QPushButton(texto)
+    b = teclado(QPushButton(texto))
     b.setProperty("chip", True)
     b.setCheckable(True)
     b.setCursor(Qt.PointingHandCursor)
@@ -129,19 +225,49 @@ def chip(texto: str) -> QPushButton:
 
 
 # ---------------------------------------------------------------- avisos
-def preguntar(padre: QWidget, titulo: str, texto: str, si: str = "Sí", no: str = "Cancelar") -> bool:
-    m = QMessageBox(QMessageBox.Question, titulo, texto, parent=padre)
+def preguntar(padre: QWidget | None, titulo: str, texto: str, si: str = "Sí", no: str = "Cancelar",
+              peligro: bool = False) -> bool:
+    """Pregunta antes de actuar. Enter y Escape eligen «no»: para confirmar hay que pulsar «sí».
+    `peligro`: icono de advertencia y el boton de confirmar en rojo (borrar, forzar…)."""
+    m = QMessageBox(QMessageBox.Warning if peligro else QMessageBox.Question, titulo, texto,
+                    parent=padre)
     bs = m.addButton(si, QMessageBox.AcceptRole)
-    m.addButton(no, QMessageBox.RejectRole)
+    bn = m.addButton(no, QMessageBox.RejectRole)
+    if peligro:
+        bs.setProperty("peligro", True)
+    m.setDefaultButton(bn)
+    m.setEscapeButton(bn)
     m.exec()
     return m.clickedButton() is bs
 
 
-def informar(padre: QWidget, titulo: str, texto: str, error: bool = False) -> None:
+def informar(padre: QWidget | None, titulo: str, texto: str, error: bool = False,
+             detalle: str = "") -> None:
+    """Aviso con «Aceptar». Los de error traen «Copiar detalles» (el traceback si lo hay, si no el
+    texto) para pegarlo en un reporte, y «Abrir carpeta del registro» (donde esta registro.log)."""
     m = QMessageBox(QMessageBox.Critical if error else QMessageBox.Information, titulo, texto,
                     parent=padre)
-    m.addButton("Aceptar", QMessageBox.AcceptRole)
-    m.exec()
+    aceptar = m.addButton("Aceptar", QMessageBox.AcceptRole)
+    m.setDefaultButton(aceptar)
+    m.setEscapeButton(aceptar)
+    copiar = m.addButton("Copiar detalles", QMessageBox.ActionRole) if error else None
+    carpeta = m.addButton("Abrir carpeta del registro", QMessageBox.ActionRole) if error else None
+    while True:
+        m.exec()
+        pulsado = m.clickedButton()
+        if copiar is None or pulsado not in (copiar, carpeta):
+            return
+        # QMessageBox se cierra con cualquier boton: se vuelve a abrir
+        if pulsado is copiar:
+            from PySide6.QtWidgets import QApplication
+            QApplication.clipboard().setText(detalle or detalle_de(texto))
+            copiar.setText("Copiado")
+        else:
+            try:
+                from ..core import autoregistro, sistema
+                sistema.abrir_en_explorador(autoregistro.ruta_log().parent)
+            except Exception:     # noqa: BLE001
+                pass
 
 
 class Cabecera(QFrame):

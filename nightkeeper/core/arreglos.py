@@ -34,8 +34,14 @@ def arreglar_internet(avisar=lambda _: None) -> str:
         codigo, _ = sistema.ejecutar(cmd, 120)
         informe.append(ok + "." if codigo == 0 else f"{ok}: falló (código {codigo}).")
     informe.append("\nReinicia la computadora para terminar. Si después sigue sin internet, reinicia "
-                   "también el módem o router.")
+                   "también el módem o router.\nSi tu PC usaba IP fija o una VPN, revisa su "
+                   "configuración: el restablecimiento pudo haberla quitado.")
     return "\n".join(informe)
+
+
+def reiniciar_pc(segundos: int = 15) -> None:
+    """Reinicia Windows en `segundos` (se puede cancelar con «shutdown /a»)."""
+    sistema.ejecutar(["shutdown", "/r", "/t", str(int(segundos))], 30)
 
 
 # ---------------------------------------------------------------- DLL de juegos

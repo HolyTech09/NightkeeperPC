@@ -37,10 +37,11 @@ class Plan:
     medido: bool
 
 
-def candidatos() -> list[inicio.Elemento]:
+def candidatos(elementos: list[inicio.Elemento] | None = None) -> list[inicio.Elemento]:
+    """`elementos`: la lista ya leida con inicio.listar(), para no volver a correr PowerShell."""
     salida = []
     windir = os.environ.get("WINDIR", r"C:\Windows").lower()
-    for e in inicio.listar():
+    for e in (inicio.listar() if elementos is None else elementos):
         if not e.activo:
             continue
         texto = (e.nombre + " " + e.comando).lower()

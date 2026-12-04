@@ -4,6 +4,8 @@ paso mientras nadie miraba.
 
 Cada corrida es una linea de `corridas_programadas.jsonl` (el mismo archivo que ya registraba
 las condiciones de arranque para evaluar el horario; los campos viejos se conservan).
+La corrida se escribe por etapas ("en_curso": True, "etapa": ...): varias lineas con el mismo
+"inicio" son la misma corrida y vale la ultima. Si quedo "en_curso", se corto a la mitad.
 """
 from __future__ import annotations
 
@@ -33,8 +35,8 @@ def registrar(corrida: dict) -> None:
 
 
 def corridas(limite: int = MAXIMO) -> list[dict]:
-    """De la mas nueva a la mas vieja."""
-    salida = []
+    """De la mas nueva a la mas vieja. De cada corrida, su ultima linea."""
+    salida: dict[str, dict] = {}
     try:
         with open(_ruta(), encoding="utf-8") as f:
             for linea in f:
@@ -43,10 +45,19 @@ def corridas(limite: int = MAXIMO) -> list[dict]:
                 except ValueError:
                     continue
                 if isinstance(d, dict) and d.get("inicio"):
-                    salida.append(d)
+                    salida.pop(d["inicio"], None)          # la ultima etapa va a su lugar
+                    salida[d["inicio"]] = d
     except OSError:
         pass
-    return salida[::-1][:limite]
+    return list(salida.values())[::-1][:limite]
+
+
+def marcar_interrumpidas() -> None:
+    """Las corridas que quedaron «en curso» se cortaron (se apago la PC, Windows detuvo la
+    tarea...). Lo llama la corrida siguiente, al empezar."""
+    for c in corridas():
+        if c.get("en_curso"):
+            registrar({**c, "en_curso": False, "interrumpida": True})
 
 
 def ultima() -> dict | None:
@@ -66,6 +77,8 @@ def problemas(c: dict) -> list[str]:
         p.append(f"Disco con aviso: {d}")
     for e in c.get("errores") or []:
         p.append(e)
+    if c.get("interrumpida"):
+        p.append(f"Se cortó a la mitad ({c.get('etapa', '')})")
     return p
 
 
@@ -77,6 +90,10 @@ def resumen(c: dict) -> str:
     """Una linea: «Hecho: 1.2 GB liberados · 3 programas actualizados · ⚠ 1 problema»."""
     if c.get("pospuesta"):
         return f"Pospuesto: {c['pospuesta']}"
+    if c.get("en_curso"):
+        return f"En curso: {c.get('etapa', '')}"
+    if c.get("interrumpida"):
+        return f"Se cortó durante: {c.get('etapa', '')}"
     partes = [f"{sistema.tamano_legible(c.get('liberado', 0))} liberados"]
     act = c.get("actualizacion") or {}
     if act.get("actualizados"):
@@ -101,9 +118,16 @@ def texto(c: dict) -> str:
     if condiciones:
         lineas.append("Al empezar " + ", ".join(condiciones) + ".")
     if c.get("pospuesta"):
-        lineas += ["", f"No se hizo nada: {c['pospuesta']}. Windows lo vuelve a intentar en la "
-                   "siguiente oportunidad."]
+        espera = (f" Se esperó {c['esperado_min']} min por si terminaba." if c.get("esperado_min")
+                  else "")
+        lineas += ["", f"No se hizo nada: {c['pospuesta']}.{espera} Se vuelve a intentar en la "
+                   "siguiente fecha programada."]
         return "\n".join(lineas)
+    if c.get("en_curso"):
+        lineas += ["", f"Todavía no termina (va en: {c.get('etapa', '')}). Abajo, lo hecho hasta ahora."]
+    elif c.get("interrumpida"):
+        lineas += ["", f"Se cortó durante «{c.get('etapa', '')}»: se apagó la PC o Windows detuvo "
+                   "la tarea. Abajo, lo que alcanzó a hacer."]
     if c.get("duracion_s") is not None:
         lineas.append(f"Tardó {c['duracion_s']:.0f} s.")
 
@@ -116,6 +140,7 @@ def texto(c: dict) -> str:
         lineas.append(f"  ✗ {nombre}: {error}")
     if not (c.get("limpiadas") or c.get("saltadas") or c.get("fallidas")):
         lineas.append("  No había nada que limpiar." if "limpiadas" in c else
+                      "  (la limpieza no había terminado)" if "etapa" in c else
                       "  (corrida de una versión anterior: sin detalle)")
 
     act = c.get("actualizacion")
@@ -130,7 +155,9 @@ def texto(c: dict) -> str:
                 lineas.append(f"  ✓ {p}")
             for p, error in (act.get("fallidos") or {}).items():
                 lineas.append(f"  ✗ {p}: {error}")
-            if not act.get("actualizados") and not act.get("fallidos"):
+            for p, motivo in act.get("saltados") or []:
+                lineas.append(f"  · {p}: no se tocó ({motivo})")
+            if not act.get("actualizados") and not act.get("fallidos") and not act.get("saltados"):
                 lineas.append("  No había actualizaciones que se pudieran hacer solas.")
 
     if "discos" in c:

@@ -40,8 +40,24 @@ def disponible() -> bool:
 
 
 def _mayor(v: str) -> str:
-    m = re.match(r"\D*(\d+)", v)
-    return m.group(1) if m else ""
+    """Primer numero de la version («26.8.3.1» -> «26», «v3.0» -> «3»). «Unknown», «< 1.2»
+    y parecidos dan "": no se sabe."""
+    m = (v or "").strip().lstrip("vV").split(".")[0]
+    return m if m.isdigit() else ""
+
+
+def salto_grande(a: "Actualizacion") -> bool:
+    """Cambia el primer numero de la version (de la 2.x a la 3.x). La pagina lo propone
+    desmarcado y el mantenimiento automatico no lo instala."""
+    m1, m2 = _mayor(a.version), _mayor(a.disponible)
+    return bool(m1 and m2) and m1 != m2
+
+
+def misma_mayor(a: "Actualizacion") -> bool:
+    """Las dos versiones se entienden y tienen el mismo primer numero. Es la condicion
+    estricta para actualizar sin nadie mirando: si una version no se entiende, no se arriesga."""
+    m1 = _mayor(a.version)
+    return bool(m1) and m1 == _mayor(a.disponible)
 
 
 def _tabla(salida: str) -> list[list[str]]:
@@ -134,10 +150,68 @@ def conexion_medida() -> bool | None:
     return tipo.lower() not in ("unrestricted", "unknown") or roaming == "True" or limite == "True"
 
 
-def _abierto(a: Actualizacion) -> bool:
+def _carpeta_de_comando(comando: str) -> str:
+    """Carpeta del .exe de un comando como «"C:\\...\\unins000.exe" /SILENT»."""
+    m = re.match(r'\s*"?([a-z]:\\[^"]*?\.exe)', comando or "", re.IGNORECASE)
+    return os.path.dirname(m.group(1)) if m else ""
+
+
+def _carpetas(a: Actualizacion, programas: list) -> list[str]:
+    """Donde esta instalado: la entrada de «Agregar o quitar programas» con el mismo nombre que
+    muestra winget (lo corta con «…» si es largo). Solo carpetas propias del programa."""
+    from . import desinstalador
+    nombre = re.sub(r" \(de [^)]*\)$", "", a.nombre) if a.usuario else a.nombre
+    nombre = nombre.strip().lower()
+    corto = nombre.endswith("…")
+    nombre = nombre.rstrip("…").strip()
+    salida: list[str] = []
+    for p in programas:
+        n = p.nombre.strip().lower()
+        if not nombre or not (n == nombre or corto and n.startswith(nombre)):
+            continue
+        for ruta in (p.ubicacion, _carpeta_de_comando(p.desinstalar)):
+            if ruta and ruta not in salida and desinstalador._ubicacion_segura(ruta):
+                salida.append(ruta)
+    return salida
+
+
+def _rutas_procesos() -> list[str]:
+    """Ruta del .exe de cada programa abierto (los que se pueden leer)."""
+    try:
+        import psutil
+    except ImportError:
+        return []
+    rutas = set()
+    for proc in psutil.process_iter(["exe"]):
+        try:
+            if proc.info["exe"]:
+                rutas.add(proc.info["exe"])
+        except (psutil.Error, TypeError):
+            continue
+    return sorted(rutas)
+
+
+def _corre_desde(carpetas: list[str], rutas: list[str]) -> bool:
+    bases = [os.path.normcase(c.rstrip("\\/")) + "\\" for c in carpetas]
+    return any(os.path.normcase(r).startswith(b) for r in rutas for b in bases)
+
+
+def _abierto(a: Actualizacion, programas: list | None = None) -> bool:
+    """El nombre del proceso casi nunca es el del id (VS Code es code.exe, OBS es obs64.exe):
+    se mira si hay algo abierto desde la carpeta donde esta instalado; si no se sabe la
+    carpeta, por nombre como antes."""
     from . import limpieza
     nombres = {a.id.split(".")[-1], a.nombre.split()[0]} - {""}
-    return bool(limpieza.abiertos(tuple(nombres)))
+    if limpieza.abiertos(tuple(nombres)):
+        return True
+    if programas is None:
+        try:
+            from . import desinstalador
+            programas = desinstalador.listar_programas()
+        except Exception:     # noqa: BLE001
+            programas = []
+    carpetas = _carpetas(a, programas)
+    return bool(carpetas) and _corre_desde(carpetas, _rutas_procesos())
 
 
 def automaticas(lista: list[Actualizacion], pol: dict) -> list[Actualizacion]:
@@ -145,8 +219,16 @@ def automaticas(lista: list[Actualizacion], pol: dict) -> list[Actualizacion]:
     mayores delicadas), permitidas por la lista «solo» si hay, y con el programa cerrado. Sin nadie
     mirando, tampoco versiones mayores de ningun programa (2.x -> 3.x suele cambiar mucho)."""
     solo = pol.get("solo") or []
-    return [a for a in lista if a.marcado and not a.aviso and (not solo or coincide(a, solo))
-            and _mayor(a.version) == _mayor(a.disponible) and not _abierto(a)]
+    candidatas = [a for a in lista if a.marcado and not a.aviso and (not solo or coincide(a, solo))
+                  and misma_mayor(a)]
+    if not candidatas:
+        return []
+    try:
+        from . import desinstalador
+        programas = desinstalador.listar_programas()
+    except Exception:     # noqa: BLE001
+        programas = []
+    return [a for a in candidatas if not _abierto(a, programas)]
 
 
 def correr_automatico() -> dict:
@@ -156,13 +238,23 @@ def correr_automatico() -> dict:
     pol = politicas()
     if not pol.get("automatico") or not disponible():
         return {}
-    if pol.get("medida", True) and conexion_medida():
+    if not sistema.es_admin():
+        # la tarea corre con una cuenta estandar: winget pediria administrador y nadie lo ve
+        r = {"pospuesta": "esta cuenta no es administradora"}
+    elif pol.get("medida", True) and conexion_medida():
         r = {"pospuesta": "conexión medida"}
     else:
         lista = automaticas(buscar(), pol)
-        res = actualizar(lista)
+        res, saltados = [], []
+        for a in lista:
+            if _abierto(a):          # se pudo abrir mientras se actualizaban los anteriores
+                saltados.append([a.id, "estaba abierto"])
+                continue
+            res += actualizar([a])
         r = {"actualizados": [a.id for a, ok, _ in res if ok],
              "fallidos": {a.id: t for a, ok, t in res if not ok}}
+        if saltados:
+            r["saltados"] = saltados
     try:
         with open(sistema.carpeta_datos() / "actualizaciones.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"fecha": time.strftime("%Y-%m-%dT%H:%M:%S"), **r}, ensure_ascii=False) + "\n")
@@ -180,13 +272,42 @@ def _lista(salida: str, guardados: set, pol: dict) -> list[Actualizacion]:
         if a.clave in guardados or not filtrar([a], pol):
             continue
         for prefijo, aviso in CUIDADO.items():
-            if a.id.lower().startswith(prefijo) and _mayor(a.version) != _mayor(a.disponible):
+            if a.id.lower().startswith(prefijo) and not misma_mayor(a):
                 a.marcado, a.aviso = False, "Versión mayor. " + aviso
         lista.append(a)
     return lista
 
 
 TAREA_USUARIO = ("\\NightkeeperPC\\", "Winget del usuario")
+SIN_CORRER = 0x41303                  # SCHED_S_TASK_HAS_NOT_RUN
+CORRIENDO = 0x41301                   # SCHED_S_TASK_RUNNING
+ARRANQUE = 60                         # segundos para que la tarea empiece
+
+
+def _estado_tarea(ruta: str, nombre: str) -> tuple[str, int]:
+    """(estado, ultimo resultado) de una tarea: ("Running", 0x41301), ("Ready", 0)..."""
+    q = lambda t: "'" + str(t).replace("'", "''") + "'"  # noqa: E731
+    try:
+        r = sistema.powershell(
+            f"$t = Get-ScheduledTask -TaskPath {q(ruta)} -TaskName {q(nombre)};"
+            f"$i = Get-ScheduledTaskInfo -TaskPath {q(ruta)} -TaskName {q(nombre)};"
+            "\"$($t.State)|$($i.LastTaskResult)\"", tiempo=60).strip()
+        estado, _, resultado = r.partition("|")
+        return estado, int(resultado or SIN_CORRER) & 0xFFFFFFFF
+    except Exception:     # noqa: BLE001
+        return "", SIN_CORRER
+
+
+def _motivo_fallo(estado: str, resultado: int, segundos: float) -> str:
+    """Si la tarea de winget ya no va a dejar resultado, por que. "" = seguir esperando."""
+    if estado in ("Running", "Queued", ""):          # "" = no se pudo preguntar: seguir esperando
+        return ""
+    if resultado == SIN_CORRER or resultado == CORRIENDO:
+        return "" if segundos < ARRANQUE else (
+            "winget no arrancó en la cuenta del usuario (¿cerró sesión?).")
+    if resultado:
+        return f"winget no pudo arrancar en la cuenta del usuario (código 0x{resultado:08X})."
+    return "winget terminó en la cuenta del usuario sin dejar resultado."
 
 
 def _como_usuario(args: list[str], tiempo: float = 1800, cuenta: str = "") -> tuple[int, str]:
@@ -197,7 +318,8 @@ def _como_usuario(args: list[str], tiempo: float = 1800, cuenta: str = "") -> tu
     --headless) y sin elevar; la salida vuelve por un archivo en su carpeta temporal."""
     from . import programada
     cuenta = cuenta or programada._cuenta()
-    carpeta = Path(os.environ.get("TEMP", os.environ.get("TMP", "."))) / f"nightkeeper-{uuid.uuid4().hex[:8]}"
+    unico = uuid.uuid4().hex[:8]
+    carpeta = Path(os.environ.get("TEMP", os.environ.get("TMP", "."))) / f"nightkeeper-{unico}"
     carpeta.mkdir(parents=True, exist_ok=True)
     salida, codigo = carpeta / "salida.txt", carpeta / "codigo.txt"
     bat = carpeta / "winget.cmd"
@@ -206,7 +328,7 @@ def _como_usuario(args: list[str], tiempo: float = 1800, cuenta: str = "") -> tu
               f'@>"{codigo}" echo %errorlevel%']
     bat.write_text("\r\n".join(lineas) + "\r\n", encoding="utf-8", newline="")
     q = lambda t: "'" + str(t).replace("'", "''") + "'"  # noqa: E731
-    ruta, nombre = TAREA_USUARIO
+    ruta, nombre = TAREA_USUARIO[0], f"{TAREA_USUARIO[1]} {unico}"   # una por llamada: no chocan
     conhost = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "conhost.exe")
     argumento = f'--headless cmd.exe /d /c "{bat}"'
     try:
@@ -218,9 +340,17 @@ def _como_usuario(args: list[str], tiempo: float = 1800, cuenta: str = "") -> tu
             f"Register-ScheduledTask -TaskPath {q(ruta)} -TaskName {q(nombre)} -Action $a -Principal $p "
             "-Settings $s -Force | Out-Null;"
             f"Start-ScheduledTask -TaskPath {q(ruta)} -TaskName {q(nombre)}", tiempo=60)
-        limite = time.time() + tiempo
-        while time.time() < limite and not codigo.exists():
+        inicio = time.time()
+        proxima = inicio + 10
+        while time.time() < inicio + tiempo and not codigo.exists():
             time.sleep(1)
+            if time.time() >= proxima and not codigo.exists():      # ¿sigue viva la tarea?
+                proxima = time.time() + 10
+                estado, resultado = _estado_tarea(ruta, nombre)
+                time.sleep(2)                 # por si acaba de terminar y escribe el codigo
+                motivo = "" if codigo.exists() else _motivo_fallo(estado, resultado, time.time() - inicio)
+                if motivo:
+                    return 1, motivo
         time.sleep(0.5)                       # que termine de escribir
         if not codigo.exists():
             return 1, "winget no terminó a tiempo en la cuenta del usuario."

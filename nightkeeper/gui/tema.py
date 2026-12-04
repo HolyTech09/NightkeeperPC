@@ -22,7 +22,7 @@ BORDE_VIDRIO_FUERTE = "rgba(255, 255, 255, 0.16)"
 TEXTO = "#EAF1FF"
 SUAVE = "#C7D2E8"
 TENUE = "#8C9AB8"
-APAGADO = "#566282"
+APAGADO = "#8592B2"         # «—», sin dato y deshabilitado: 4.6:1 sobre el vidrio (WCAG AA)
 
 # ---- acentos
 ACENTO = "#22D3EE"          # cian
@@ -97,6 +97,8 @@ def _qss(fam: str, titulos: str) -> str:
     return f"""
 * {{ font-family: "{fam}", "Segoe UI"; font-size: 13px; color: {TEXTO}; }}
 QWidget#raiz, QStackedWidget, QStackedWidget > QWidget {{ background: transparent; }}
+QScrollArea#paginaDesplazable, QScrollArea#paginaDesplazable > QWidget#qt_scrollarea_viewport {{
+    background: transparent; border: none; }}
 QDialog, QMessageBox {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {DIALOGO}, stop:1 #120E30);
 }}
@@ -122,7 +124,7 @@ QLabel#marca {{ font-family: "{titulos}"; font-size: 19px; font-weight: 700; }}
 QLabel#marcaSub {{ font-size: 10px; color: {ACENTO}; letter-spacing: 2px; }}
 QPushButton#nav {{
     background: transparent; border: 1px solid transparent; border-radius: 10px; text-align: left;
-    padding: 0 14px; min-height: 42px; color: {SUAVE}; font-size: 13px; font-weight: 500;
+    padding: 0 14px; min-height: 40px; color: {SUAVE}; font-size: 13px; font-weight: 500;
 }}
 QPushButton#nav:hover {{ background: {VIDRIO}; border-color: {BORDE_VIDRIO}; }}
 QPushButton#nav:checked {{
@@ -165,7 +167,7 @@ QPushButton[principal="true"] {{
     font-weight: 700; padding: 0 22px; border-radius: 18px; min-height: 38px;
 }}
 QPushButton[principal="true"]:hover {{ background: {grad_hover}; }}
-QPushButton[principal="true"]:disabled {{ background: rgba(59,130,246,0.18); color: #6B7EA8; border-color: rgba(255,255,255,0.06); }}
+QPushButton[principal="true"]:disabled {{ background: rgba(59,130,246,0.18); color: {APAGADO}; border-color: rgba(255,255,255,0.06); }}
 QPushButton[peligro="true"] {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F43F5E, stop:1 #BE185D);
     border: 1px solid rgba(255,255,255,0.22); color: #FFFFFF; font-weight: 700; border-radius: 18px;
@@ -261,7 +263,7 @@ def _qss_seccion(clave: str) -> str:
 {s} QPushButton:hover {{ border-color: {rgba(c1, 0.6)}; }}
 {s} QPushButton[principal="true"] {{ background: {g}; color: {sobre}; }}
 {s} QPushButton[principal="true"]:hover {{ background: {gh}; }}
-{s} QPushButton[principal="true"]:disabled {{ background: {rgba(c2, 0.16)}; color: #6B7EA8; }}
+{s} QPushButton[principal="true"]:disabled {{ background: {rgba(c2, 0.16)}; color: {APAGADO}; }}
 {s} QPushButton[chip="true"]:checked {{ background: {rgba(c1, 0.18)}; border-color: {c1}; color: #FFFFFF; }}
 {s} QPushButton[perfil="true"]:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
     stop:0 {rgba(c1, 0.38)}, stop:1 {rgba(c2, 0.38)}); border-color: {c1}; }}
@@ -288,8 +290,21 @@ def _qss_cabecera(titulos: str) -> str:
     return f"""
 QFrame#cabecera {{ border-radius: 18px; }}
 QLabel#datoValor {{ font-family: "{titulos}"; font-size: 22px; font-weight: 700; }}
-QLabel#datoEtiqueta {{ font-size: 10px; font-weight: 700; color: {TENUE}; letter-spacing: 1.2px; }}
+QLabel#datoEtiqueta {{ font-size: 11px; font-weight: 700; color: {TENUE}; letter-spacing: 1.2px; }}
 QFrame#separadorDato {{ background: {BORDE_VIDRIO}; max-width: 1px; min-width: 1px; }}
+"""
+
+
+def _qss_foco() -> str:
+    """Borde visible en lo que tiene el foco del teclado (va al final para ganarle a los demas)."""
+    nav = "".join(f'QPushButton#nav[seccion="{c}"]:focus, ' for c in SECCIONES)
+    return f"""
+{nav}QPushButton:focus, QPushButton#nav:focus, QPushButton[principal="true"]:focus,
+QPushButton[peligro="true"]:focus, QPushButton[chip="true"]:focus, QPushButton[perfil="true"]:focus {{
+    border: 1px solid {ACENTO_CLARO}; }}
+QTableWidget:focus {{ border-color: {rgba(ACENTO, 0.6)}; }}
+QCheckBox:focus {{ color: #FFFFFF; }}
+QCheckBox::indicator:focus {{ border-color: {ACENTO_CLARO}; }}
 """
 
 
@@ -301,7 +316,7 @@ def aplicar(app: QApplication) -> None:
                        (QPalette.WindowText, TEXTO), (QPalette.Text, TEXTO),
                        (QPalette.ButtonText, TEXTO), (QPalette.Highlight, ACENTO),
                        (QPalette.HighlightedText, SOBRE_ACENTO),
-                       (QPalette.PlaceholderText, "#5D6B8C")):
+                       (QPalette.PlaceholderText, APAGADO)):
         paleta.setColor(rol, QColor(color))
     app.setPalette(paleta)
     fam = familia()
@@ -310,4 +325,4 @@ def aplicar(app: QApplication) -> None:
     app.setFont(base)
     titulos = familia_titulos()
     app.setStyleSheet(_qss(fam, titulos) + _qss_cabecera(titulos)
-                      + "".join(_qss_seccion(c) for c in SECCIONES))
+                      + "".join(_qss_seccion(c) for c in SECCIONES) + _qss_foco())

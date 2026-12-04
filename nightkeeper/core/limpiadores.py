@@ -202,7 +202,7 @@ ARCHIVOS_VETADOS = ("key3.db", "key4.db", "logins.json", "logins-backup.json", "
                     "credentialstate.sqlite", "*.pfx", "*.p12", "*.pem", "*.key")
 
 
-# Estas sí se ofrecen, pero con aviso y nunca en la limpieza automática: cierran sesiones o
+# Estas sí se ofrecen, pero con aviso y nunca en el mantenimiento automático: cierran sesiones o
 # borran datos que las páginas guardan en la PC.
 NOMBRES_DELICADOS = re.compile(r"cookie|web storage|session|history|form|autocomplete|"
                                r"indexeddb|local storage|permissions|tabs", re.I)

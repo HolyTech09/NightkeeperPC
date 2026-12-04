@@ -32,7 +32,10 @@ def test_claves_no_marcan_editores_genericos():
     assert "microsoft" not in ed
 
 
-def test_limpieza_borra_viejos_y_respeta_recientes(tmp_path):
+def test_limpieza_borra_viejos_y_respeta_recientes(tmp_path, monkeypatch):
+    # la edad cuenta tambien la fecha de creacion, que aqui no se puede atrasar: se finge que
+    # todo se creo hace un dia y la de modificacion decide (el «nuevo» se modifico ahora)
+    monkeypatch.setattr(limpieza, "_creado", lambda st: time.time() - 86400)
     viejo = tmp_path / "sub" / "viejo.tmp"
     viejo.parent.mkdir()
     viejo.write_bytes(b"x" * 100)

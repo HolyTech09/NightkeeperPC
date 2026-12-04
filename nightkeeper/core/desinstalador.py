@@ -99,6 +99,7 @@ class ResultadoRestos:
     borrados: int = 0
     fallidos: list[str] = field(default_factory=list)
     respaldo: str = ""
+    respaldo_firewall: str = ""      # .wfw con todas las reglas, de antes de borrar
 
 
 # ---------------------------------------------------------------- listar
@@ -166,18 +167,24 @@ def listar_programas() -> list[Programa]:
     return sorted(unicos.values(), key=lambda p: p.nombre.lower())
 
 
+def _usuario_appx() -> str:
+    """« -User '<SID>'» si NightkeeperPC se abrió con otra cuenta de administrador: así las apps
+    de la Tienda se listan y se quitan en la cuenta de la sesión, no en la del administrador."""
+    return f" -User '{perfil.SID_REAL}'" if perfil.SID_REAL else ""
+
+
 def listar_apps_tienda() -> list[Programa]:
     """Apps de la Microsoft Store que se pueden quitar (sin las del sistema ni las bibliotecas)."""
     script = r"""
 $nombres = @{}
 try { Get-StartApps | ForEach-Object { $f = ($_.AppID -split '!')[0]; if (-not $nombres.ContainsKey($f)) { $nombres[$f] = $_.Name } } } catch {}
-@(Get-AppxPackage | Where-Object { -not $_.IsFramework -and -not $_.IsResourcePackage -and -not $_.NonRemovable -and $_.SignatureKind -ne 'System' } | ForEach-Object {
+@(Get-AppxPackage__USUARIO__ | Where-Object { -not $_.IsFramework -and -not $_.IsResourcePackage -and -not $_.NonRemovable -and $_.SignatureKind -ne 'System' } | ForEach-Object {
   $n = $nombres[$_.PackageFamilyName]; if (-not $n) { $n = $_.Name }
   [pscustomobject]@{ N = $n; F = $_.PackageFullName; V = $_.Version.ToString(); P = $_.Publisher; L = $_.InstallLocation }
 }) | ConvertTo-Json -Compress
 """
     apps = []
-    for d in sistema.powershell_json(script, tiempo=180):
+    for d in sistema.powershell_json(script.replace("__USUARIO__", _usuario_appx()), tiempo=180):
         editor = str(d.get("P") or "")
         m = re.search(r"CN=([^,]+)", editor)
         apps.append(Programa(nombre=str(d.get("N") or ""), version=str(d.get("V") or ""),
@@ -196,7 +203,7 @@ def comando_desinstalar(p: Programa) -> str:
 def desinstalar(p: Programa) -> int:
     """Corre el desinstalador oficial y espera a que se cierre. Devuelve el codigo de salida."""
     if p.tipo == "tienda":
-        sistema.powershell(f"Remove-AppxPackage -Package '{p.paquete}'", tiempo=600)
+        sistema.powershell(f"Remove-AppxPackage -Package '{p.paquete}'{_usuario_appx()}", tiempo=600)
         return 0
     cmd = comando_desinstalar(p)
     if not cmd:
@@ -208,14 +215,23 @@ def desinstalar(p: Programa) -> int:
     return proc.wait()
 
 
-def sigue_instalado(p: Programa) -> bool:
+def paquetes_tienda() -> set[str] | None:
+    """PackageFullName de todas las apps de la Tienda del usuario, en minúsculas, con un solo
+    PowerShell. None si no se pudo leer."""
+    try:
+        return {str(x).lower() for x in sistema.powershell_json(
+            f"@(Get-AppxPackage{_usuario_appx()} | Select-Object -ExpandProperty PackageFullName) "
+            "| ConvertTo-Json -Compress", tiempo=120)}
+    except Exception:     # noqa: BLE001
+        return None
+
+
+def sigue_instalado(p: Programa, tienda: set[str] | None = None) -> bool:
+    """`tienda`: lo que devolvió paquetes_tienda(), para no lanzar un PowerShell por app."""
     if p.tipo == "tienda":
-        try:
-            return bool(sistema.powershell(
-                f"Get-AppxPackage | Where-Object PackageFullName -eq '{p.paquete}' | "
-                "Select-Object -ExpandProperty Name", tiempo=120).strip())
-        except Exception:     # noqa: BLE001
-            return False
+        if tienda is None:
+            tienda = paquetes_tienda()
+        return bool(tienda) and p.paquete.lower() in tienda
     return _clave_existe(p.clave)
 
 
@@ -519,17 +535,38 @@ def _lista_ps(carpetas: list[str]) -> str:
     return ",".join("'" + c.replace("'", "''").rstrip("\\/") + "\\'" for c in carpetas)
 
 
-def cerrar_procesos(carpetas: list[str]) -> list[str]:
-    """Cierra a la fuerza los programas que se estan ejecutando desde esas carpetas."""
+def procesos_en(carpetas: list[str]) -> list[tuple[int, str]]:
+    """(id, nombre) de los programas que se estan ejecutando desde esas carpetas. No cierra nada."""
     if not carpetas:
         return []
+    script = rf"""
+$c = @({_lista_ps(carpetas)})
+@(Get-Process | Where-Object {{ $_.Path }} | Where-Object {{
+  $p = $_; @($c | Where-Object {{ $p.Path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }}).Count -gt 0
+}} | ForEach-Object {{ [pscustomobject]@{{ I = $_.Id; N = $_.ProcessName }} }}) | ConvertTo-Json -Compress
+"""
+    try:
+        return [(int(d["I"]), str(d.get("N") or "")) for d in sistema.powershell_json(script, 120)
+                if isinstance(d, dict) and "I" in d]
+    except Exception:     # noqa: BLE001
+        return []
+
+
+def cerrar_procesos(carpetas: list[str], solo: set[int] | None = None) -> list[str]:
+    """Cierra a la fuerza los programas que se estan ejecutando desde esas carpetas.
+
+    `solo`: ids que el usuario ya vio (de procesos_en); los demas no se tocan."""
+    if not carpetas or solo is not None and not solo:
+        return []
     lista = _lista_ps(carpetas)
+    filtro = ("$ids = @(" + ",".join(str(int(i)) for i in solo) + ")\n") if solo is not None else ""
+    condicion = " -and $ids -contains $p.Id" if solo is not None else ""
     script = rf"""
 $c = @({lista})
-$cerrados = @()
+{filtro}$cerrados = @()
 Get-Process | Where-Object {{ $_.Path }} | ForEach-Object {{
   $p = $_
-  foreach ($x in $c) {{ if ($p.Path.StartsWith($x, [StringComparison]::OrdinalIgnoreCase)) {{
+  foreach ($x in $c) {{ if ($p.Path.StartsWith($x, [StringComparison]::OrdinalIgnoreCase){condicion}) {{
     try {{ Stop-Process -Id $p.Id -Force -ErrorAction Stop; $cerrados += $p.ProcessName }} catch {{}}
     break }} }}
 }}
@@ -619,6 +656,16 @@ def eliminar_restos(restos: list[Resto], nombre_programa: str) -> ResultadoResto
     for x in por_tipo["tarea"]:
         codigo, salida = sistema.ejecutar(["schtasks", "/Delete", "/TN", x.ruta, "/F"], 60)
         resultado(codigo == 0, x, salida)
+    if por_tipo["firewall"]:
+        # respaldo de TODAS las reglas: se restaura con «netsh advfirewall import <archivo>»
+        wfw = carpeta / f"{sello} firewall {seguro}.wfw"
+        codigo, _ = sistema.ejecutar(["netsh", "advfirewall", "export", str(wfw)], 120)
+        if codigo == 0 and wfw.exists():
+            r.respaldo_firewall = str(wfw)
+        else:
+            for x in por_tipo["firewall"]:
+                resultado(False, x, sin_respaldo)
+            por_tipo["firewall"] = []
     for x in por_tipo["firewall"]:
         try:
             sistema.powershell(f"Remove-NetFirewallRule -Name '{x.ruta.replace(chr(39), '')}'", 60)
@@ -632,7 +679,11 @@ def eliminar_restos(restos: list[Resto], nombre_programa: str) -> ResultadoResto
         codigo, salida = sistema.ejecutar(["reg", "delete", perfil.ruta_reg(x.ruta), "/f", "/reg:64"], 60)
         resultado(codigo == 0, x, salida)
     for x in archivos:
-        ok = sistema.a_la_papelera([x.ruta]) and not os.path.exists(x.ruta)
+        papelera = sistema.a_la_papelera([x.ruta])
+        if getattr(papelera, "sin_papelera", None):
+            resultado(False, x, "no cabe en la papelera o la unidad no tiene papelera: no se borró")
+            continue
+        ok = bool(papelera) and not os.path.exists(x.ruta)
         resultado(ok, x, "está en uso o no se tiene permiso")
     return r
 

@@ -75,6 +75,7 @@ class PaginaDrivers(Pagina):
         self.actualizaciones: list[drivers.Actualizacion] = []
         self.cargado = False
         self.buscado = False
+        self._sin_revisar: list[str] = []  # dispositivos que el Catalogo no pudo revisar
         self._buscado_en = "wu"          # fuente de la ultima busqueda (la de la tabla)
         self._txt_buscar = "Buscar actualizaciones"
         self._nota_punto = ""            # como salio el punto de restauracion (va al informe)
@@ -114,7 +115,6 @@ class PaginaDrivers(Pagina):
         self.t_act = tabla(["Dispositivo", "Tienes", "Nueva", "Tipo", "Tamaño"], estirar=0)
         self.t_act.itemChanged.connect(lambda *_: self._contar())
         cab_nueva = self.t_act.horizontalHeaderItem(2)
-        cab_nueva.setText("Nueva  ▲")
         cab_nueva.setForeground(QColor(C1))
         cab_nueva.setToolTip("La versión que te llega si la instalas (versión · fecha).")
         # --- instalados
@@ -388,13 +388,13 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
                 self, "Quitar versiones viejas",
                 f"Se quitarán {len(m)} versiones viejas de drivers "
                 f"({sistema.tamano_legible(sum(p.tamano for p in m))}). Antes se copia cada una a "
-                "Documentos\\NightkeeperPC\\Drivers quitados: con «Restaurar respaldo» se "
-                "devuelven.", si="Quitar"):
+                "%LOCALAPPDATA%\\NightkeeperPC\\respaldos\\Drivers quitados (en esta PC, fuera "
+                "de OneDrive): con «Restaurar respaldo» se devuelven.", si="Quitar", peligro=True):
             return
         self._bloquear(True)
         self.ocupado("Preparando…")
         en_fondo(lambda avisar: drivers.quitar_viejos(m, avisar), self._quitados, self._fallo,
-                 lambda t: self.estado.setText(t))
+                 lambda t: self.estado.setText(t), ocupado="Limpieza de versiones viejas de drivers")
 
     def _quitados(self, r):
         informe, liberado, respaldo = r
@@ -469,6 +469,7 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
     def _encontradas(self, lista):
         self.actualizaciones = lista
         self.buscado = True
+        self._sin_revisar = list(getattr(lista, "sin_revisar", []))
         t = self.t_act
         t.blockSignals(True)
         t.clearContents()
@@ -496,17 +497,31 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
             t.setItem(i, 4, celda(sistema.tamano_legible(a.tamano) if a.tamano else "—",
                                   orden=a.tamano, derecha=True))
         t.blockSignals(False)
-        self.cabecera.dato("nuevos", str(len(lista)), "Nuevos", color="" if lista else tema.VERDE,
+        self.cabecera.dato("nuevos", str(len(lista)), "Nuevos",
+                           color="" if lista or self._sin_revisar else tema.VERDE,
                            tooltip=f"Drivers más nuevos que los tuyos en "
                                    f"{self._nombre_fuente(self._buscado_en)}.")
+        faltan = self._sin_revisar
         if lista:
             self.vacio_act.hide()
+        elif faltan:
+            # no decir «al día» si hubo dispositivos que no se pudieron revisar
+            self.vacio_act.poner("drivers", "No se pudo revisar todo",
+                                 f"Lo que sí se revisó está al día, pero no se pudo revisar: "
+                                 f"{self._lista_corta(faltan)}. Vuelve a buscar en un rato.")
         else:
             self._aviso_busqueda()
         self._bloquear(False)
-        self.libre("" if lista else f"{self._nombre_fuente(self._buscado_en)} no tiene drivers más "
-                   "nuevos para esta computadora.")
+        if faltan:
+            self.libre(f"No se pudo revisar: {self._lista_corta(faltan)}. Vuelve a buscar.")
+        else:
+            self.libre("" if lista else f"{self._nombre_fuente(self._buscado_en)} no tiene drivers "
+                       "más nuevos para esta computadora.")
         self._contar()
+
+    @staticmethod
+    def _lista_corta(nombres: list[str], tope: int = 5) -> str:
+        return ", ".join(nombres[:tope]) + (f" y {len(nombres) - tope} más" if len(nombres) > tope else "")
 
     def _marcadas(self) -> list[drivers.Actualizacion]:
         return [a for i, a in enumerate(self.actualizaciones)
@@ -523,7 +538,10 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
             return
         m = self._marcadas()
         self.resumen.setText(f"{len(self.actualizaciones)} drivers nuevos · {len(m)} marcados · "
-                             f"{sistema.tamano_legible(sum(a.tamano for a in m))} a descargar")
+                             f"{sistema.tamano_legible(sum(a.tamano for a in m))} a descargar"
+                             + (f" · {len(self._sin_revisar)} sin revisar" if self._sin_revisar else ""))
+        self.resumen.setToolTip("No se pudo revisar:\n" + "\n".join(self._sin_revisar)
+                                if self._sin_revisar else "")
         self.b_instalar.setEnabled(bool(m) and self.b_buscar.isEnabled())
 
     def instalar(self):
@@ -542,7 +560,7 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
         self._nota_punto = ""
         self.ocupado("Creando punto de restauración…")
         en_fondo(lambda _: sistema.crear_punto_restauracion("NightkeeperPC: antes de actualizar drivers"),
-                 lambda r: self._punto_listo(r, m), self._fallo)
+                 lambda r: self._punto_listo(r, m), self._fallo, ocupado="Instalación de drivers")
 
     def _punto_listo(self, r, m):
         ok, mensaje = r
@@ -553,7 +571,7 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
         self._nota_punto = mensaje if ok else "No se creó punto de restauración (elegiste seguir sin él)."
         self.ocupado("Preparando…")
         en_fondo(lambda avisar: drivers.instalar(m, avisar), self._instaladas, self._fallo,
-                 lambda t: self.estado.setText(t))
+                 lambda t: self.estado.setText(t), ocupado="Instalación de drivers")
 
     def _seguir_sin_punto(self, mensaje: str) -> bool:
         """Pregunta si se sigue sin punto de restauración. «No» es la opción por defecto."""
@@ -573,11 +591,17 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
         texto = f"Instalados: {len(r.instaladas)}"
         if self._nota_punto:
             texto += f"\n{self._nota_punto}"
+        almacen = getattr(r, "solo_en_almacen", [])
+        if almacen:
+            texto += ("\n\nQuedaron guardados en Windows, pero el dispositivo sigue con su driver "
+                      "de antes (Windows considera que el suyo es igual o mejor):\n"
+                      + "\n".join(f"•  {x}" for x in almacen))
         if r.fallidas:
             texto += "\n\nNo se pudieron instalar:\n" + "\n".join(f"•  {x}" for x in r.fallidas)
         if r.reiniciar:
             texto += "\n\nReinicia la computadora para terminar."
-        informar(self, "Drivers", texto, error=not r.instaladas and bool(r.fallidas))
+        informar(self, "Drivers", texto,
+                 error=not r.instaladas and not almacen and bool(r.fallidas))
         self.buscar()
 
     # ------------------------------------------------------------ kit sin internet
@@ -628,12 +652,12 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
         self.ocupado("Instalando…")
         en_fondo(lambda avisar: kit_red.instalar(c, avisar),
                  lambda t: (self._bloquear(False), self.libre(""), informar(self, "Kit sin internet", t)),
-                 self._fallo, lambda t: self.estado.setText(t))
+                 self._fallo, lambda t: self.estado.setText(t), ocupado="Instalación del kit de red")
 
     # ------------------------------------------------------------ respaldo
     def respaldar(self):
         base = QFileDialog.getExistingDirectory(self, "¿Dónde guardar el respaldo de drivers?",
-                                                str(sistema.carpeta_datos()))
+                                                str(sistema.carpeta_respaldos_pesados()))
         if not base:
             return
         destino = Path(base) / f"Drivers {time.strftime('%Y-%m-%d')}"
@@ -651,14 +675,15 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
 
     def restaurar(self):
         origen = QFileDialog.getExistingDirectory(self, "Elige la carpeta del respaldo de drivers",
-                                                  str(sistema.carpeta_datos()))
+                                                  str(sistema.carpeta_respaldos_pesados()))
         if not origen or not preguntar(
                 self, "Restaurar drivers",
                 f"Se instalarán todos los drivers que hay en:\n{origen}\n\n¿Continuar?", si="Instalar"):
             return
         self._bloquear(True)
         self.ocupado("Instalando drivers del respaldo…")
-        en_fondo(lambda _: drivers.restaurar(Path(origen)), self._restaurado, self._fallo)
+        en_fondo(lambda _: drivers.restaurar(Path(origen)), self._restaurado, self._fallo,
+                 ocupado="Restauración de drivers")
 
     def _restaurado(self, r):
         self._bloquear(False)

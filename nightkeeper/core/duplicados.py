@@ -23,6 +23,9 @@ MINIMO = 1024 * 1024
 BLOQUE = 64 * 1024
 # Solo en la nube (OneDrive y similares): RECALL_ON_DATA_ACCESS, RECALL_ON_OPEN, OFFLINE
 EN_LA_NUBE = 0x400000 | 0x40000 | 0x1000
+# Bit «name surrogate» del reparse tag: enlaces simbolicos, uniones y similares (apuntan a otro
+# lugar). Los de OneDrive (IO_REPARSE_TAG_CLOUD_*) no lo tienen: son carpetas y archivos de verdad.
+NAME_SURROGATE = 0x20000000
 NO_ENTRAR = {"node_modules", ".git", ".svn", ".hg", "__pycache__", ".venv", "venv", "env",
              "site-packages", ".tox", ".gradle", ".m2", ".cargo", ".rustup", ".nuget", ".cache",
              "appdata", "$recycle.bin", "system volume information", "windows", "program files",
@@ -85,7 +88,7 @@ def _recorrer(carpetas: list[Path], minimo: int, avisar,
             try:
                 st = e.stat(follow_symlinks=False)
                 atrib = st.st_file_attributes
-                if atrib & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                if _es_enlace(e, st):
                     continue                          # enlaces y uniones: no se siguen
                 if e.is_dir(follow_symlinks=False):
                     if e.name.lower() not in NO_ENTRAR and not e.name.startswith("$"):
@@ -101,6 +104,20 @@ def _recorrer(carpetas: list[Path], minimo: int, avisar,
             except OSError:
                 continue
     return por_tamano
+
+
+def _es_enlace(e: os.DirEntry, st: os.stat_result) -> bool:
+    """¿Apunta a otro lugar (enlace simbolico, union)? Los reparse points de OneDrive y otras
+    nubes no cuentan: ahi viven las carpetas del usuario con la copia de seguridad activa."""
+    if not st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return False
+    try:
+        if e.is_symlink() or e.is_junction():
+            return True
+    except OSError:
+        return True
+    etiqueta = getattr(st, "st_reparse_tag", 0)
+    return not etiqueta or bool(etiqueta & NAME_SURROGATE)
 
 
 def _hash(ruta: str, tamano: int, completo: bool) -> bytes | None:
@@ -212,7 +229,10 @@ def a_la_papelera(grupos: list[Grupo], elegidos: list[Archivo]) -> tuple[int, in
             mandar.append(a)
     if not mandar:
         return 0, 0, errores
-    if not sistema.a_la_papelera([a.ruta for a in mandar]):
+    res = sistema.a_la_papelera([a.ruta for a in mandar])
+    for ruta in getattr(res, "sin_papelera", []):
+        errores.append(f"«{ruta}»: no cabe en la papelera o la unidad no tiene papelera: no se tocó.")
+    if not getattr(res, "ok", res):
         errores.append("Windows no dejó mandar algunos archivos a la papelera (¿abiertos?).")
     hechos = [a for a in mandar if not os.path.exists(a.ruta)]
     return len(hechos), sum(a.tamano for a in hechos), errores

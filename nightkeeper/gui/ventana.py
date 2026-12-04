@@ -1,18 +1,19 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer
+from PySide6.QtGui import QAction, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel,
-                               QMainWindow, QMenu, QPushButton, QStackedWidget, QSystemTrayIcon,
-                               QVBoxLayout, QWidget)
+                               QMainWindow, QMenu, QPushButton, QScrollArea, QStackedWidget,
+                               QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from ..core import desinstalador as des
 from ..core import sistema
 from . import efectos, tema
-from .comunes import en_fondo
+from .comunes import en_fondo, preguntar, tareas_ocupadas, teclado
 from .pagina_actualizar import PaginaActualizar
 from .pagina_desinstalador import PaginaDesinstalador
 from .pagina_drivers import PaginaDrivers
@@ -24,6 +25,83 @@ from .pagina_privacidad import PaginaPrivacidad
 from .pagina_rendimiento import PaginaRendimiento
 
 BORDE_REDIMENSION = 6
+# 1366x768 al 125 % deja unos 1092x566 utiles (sin la barra de tareas): la ventana minima cabe ahi
+MINIMO = (1060, 560)
+INACTIVO_MAX = 120          # segundos sin tocar la PC: despues no se avisa (nadie lo veria)
+
+
+def aviso_de_corrida(c: dict | None, avisada: str, ahora: datetime) -> tuple[str, str, str] | None:
+    """(tipo, titulo, texto) del aviso de bandeja para la ultima corrida automatica, o None.
+    Solo una vez por corrida (`avisada` = su «inicio»), solo si tuvo problemas y si es de las
+    ultimas 24 horas. tipo: «disco» si un disco empeoro; si no, «informe»."""
+    from ..core import informe
+    if (not c or c.get("pospuesta") or c.get("en_curso") or not c.get("inicio")
+            or c["inicio"] == avisada):         # en curso: se avisa al terminar, con todo
+        return None
+    try:
+        inicio = datetime.fromisoformat(c["inicio"])
+    except (TypeError, ValueError):
+        return None
+    if not timedelta(0) <= ahora - inicio <= timedelta(hours=24):
+        return None
+    problemas = informe.problemas(c)
+    if not problemas:
+        return None
+    extra = f" (y {len(problemas) - 1} más)" if len(problemas) > 1 else ""
+    texto = problemas[0][:160].rstrip(".") + extra + ". Haz clic aquí para verlo."
+    if c.get("discos"):
+        return "disco", "Un disco tiene avisos", texto
+    return "informe", "El mantenimiento automático tuvo problemas", texto
+
+
+class Bandeja(QSystemTrayIcon):
+    """Icono junto al reloj que recuerda de que fue el ultimo aviso, para que al hacerle clic se
+    abra la pagina que toca. Las paginas que llaman showMessage directo usan `siguiente`."""
+
+    def __init__(self, ico: QIcon, padre):
+        super().__init__(ico, padre)
+        self.tipo = ""            # del aviso que se ve ahora
+        self.siguiente = ""       # tipo para el proximo showMessage
+
+    def avisar(self, tipo: str, titulo: str, texto: str, ms: int = 8000) -> None:
+        self.siguiente = tipo
+        self.showMessage(titulo, texto, QSystemTrayIcon.Information, ms)
+
+    def showMessage(self, *args):
+        self.tipo, self.siguiente = self.siguiente, ""
+        super().showMessage(*args)
+
+
+class Desplazable(QScrollArea):
+    """La pagina se desplaza a lo alto, solo cuando la ventana es mas baja que su minimo; a lo ancho
+    se acomoda como antes. (Con setWidgetResizable la pagina tomaria su alto *preferido* y las
+    tablas dejarian de encogerse: siempre habria barra.)"""
+
+    def __init__(self, pagina: QWidget):
+        super().__init__()
+        self.setObjectName("paginaDesplazable")      # fondo transparente: ver tema._qss
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setWidget(pagina)
+        pagina.installEventFilter(self)
+
+    def _acomodar(self):
+        pagina = self.widget()
+        ancho = self.viewport().width()
+        capa = pagina.layout()
+        minimo = capa.totalMinimumHeightForWidth(ancho) if capa else pagina.minimumSizeHint().height()
+        alto = max(self.viewport().height(), minimo, pagina.minimumHeight())
+        if pagina.size() != QSize(ancho, alto):
+            pagina.resize(ancho, alto)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._acomodar()
+
+    def eventFilter(self, obj, e):
+        if obj is self.widget() and e.type() == QEvent.LayoutRequest:
+            QTimer.singleShot(0, self._acomodar)
+        return super().eventFilter(obj, e)
 
 
 def icono() -> QIcon:
@@ -49,15 +127,18 @@ class BarraTitulo(QWidget):
         self.b_version.hide()
         c.addWidget(self.b_version)
         c.addSpacing(8)
-        self.b_min = self._boton("minimizar", "botonVentana", ventana.showMinimized)
-        self.b_max = self._boton("maximizar", "botonVentana", self.alternar)
-        self.b_cerrar = self._boton("cerrar", "botonCerrar", ventana.close)
+        self.b_min = self._boton("minimizar", "botonVentana", ventana.showMinimized, "Minimizar")
+        self.b_max = self._boton("maximizar", "botonVentana", self.alternar, "Maximizar")
+        self.b_cerrar = self._boton("cerrar", "botonCerrar", ventana.close, "Cerrar")
         for b in (self.b_min, self.b_max, self.b_cerrar):
             c.addWidget(b)
 
-    def _boton(self, ico: str, nombre: str, accion) -> QPushButton:
+    def _boton(self, ico: str, nombre: str, accion, texto: str) -> QPushButton:
         b = QPushButton()
         b.setObjectName(nombre)
+        b.setToolTip(texto)
+        b.setAccessibleName(texto)
+        b.setFocusPolicy(Qt.NoFocus)          # como en Windows: con el teclado se usa Alt+F4 o Win+flechas
         b.setIcon(efectos.icono(ico, tema.SUAVE, 16))
         b.setIconSize(QSize(14, 14))
         b.setFixedHeight(40)
@@ -72,8 +153,10 @@ class BarraTitulo(QWidget):
         self.actualizar()
 
     def actualizar(self):
-        self.b_max.setIcon(efectos.icono("restaurar" if self.ventana.isMaximized() else "maximizar",
-                                         tema.SUAVE, 16))
+        maxima = self.ventana.isMaximized()
+        self.b_max.setIcon(efectos.icono("restaurar" if maxima else "maximizar", tema.SUAVE, 16))
+        self.b_max.setToolTip("Restaurar" if maxima else "Maximizar")
+        self.b_max.setAccessibleName(self.b_max.toolTip())
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -135,7 +218,7 @@ class VentanaPrincipal(QMainWindow):
         self.setWindowFlag(Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.resize(1280, 800)
-        self.setMinimumSize(1060, 660)
+        self.setMinimumSize(*MINIMO)
         self.salir_de_verdad = False
 
         raiz = Raiz(self)
@@ -150,8 +233,8 @@ class VentanaPrincipal(QMainWindow):
         lateral.setObjectName("lateral")
         lateral.setFixedWidth(236)
         lc = QVBoxLayout(lateral)
-        lc.setContentsMargins(16, 20, 16, 16)
-        lc.setSpacing(5)
+        lc.setContentsMargins(16, 14, 16, 14)       # compacta: debe caber en 560 de alto (ver MINIMO)
+        lc.setSpacing(4)
         marca = QHBoxLayout()
         logo = QLabel()
         logo.setPixmap(efectos.pintar_logo(36))
@@ -167,11 +250,12 @@ class VentanaPrincipal(QMainWindow):
         marca.addSpacing(6)
         marca.addLayout(textos, 1)
         lc.addLayout(marca)
-        lc.addSpacing(24)
+        lc.addSpacing(14)
 
         self.rendimiento = PaginaRendimiento()
         self.desinstalador = PaginaDesinstalador()
         self.panel = PaginaPanel()
+        self.herramientas = PaginaHerramientas()
         self.pilas = QStackedWidget()
         self.paginas = [("Panel", "panel", self.panel),
                         ("Limpieza", "limpieza", PaginaLimpieza()),
@@ -181,13 +265,15 @@ class VentanaPrincipal(QMainWindow):
                         ("Drivers", "drivers", PaginaDrivers()),
                         ("Inicio de Windows", "inicio", PaginaInicio()),
                         ("Privacidad", "privacidad", PaginaPrivacidad()),
-                        ("Herramientas", "herramientas", PaginaHerramientas())]
+                        ("Herramientas", "herramientas", self.herramientas)]
         grupo = QButtonGroup(self)
         self.botones: list[QPushButton] = []
         for i, (nombre, ico, pagina) in enumerate(self.paginas):
-            self.pilas.addWidget(pagina)
-            b = QPushButton("  " + nombre)
+            self.pilas.addWidget(Desplazable(pagina))
+            b = teclado(QPushButton("  " + nombre))
             b.setObjectName("nav")
+            b.setToolTip(f"{nombre} (Ctrl+{i + 1})")
+            b.setAccessibleName(nombre)
             b.setCheckable(True)
             b.setProperty("seccion", ico)
             b.setIcon(efectos.icono_doble(ico, color=tema.seccion(ico)[0]))
@@ -197,6 +283,7 @@ class VentanaPrincipal(QMainWindow):
             grupo.addButton(b)
             lc.addWidget(b)
             self.botones.append(b)
+            QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self, lambda k=i: self.ir_a(k))
         self.botones[0].setChecked(True)
         self.pilas.currentChanged.connect(self._color_de_seccion)
         lc.addStretch(1)
@@ -209,7 +296,8 @@ class VentanaPrincipal(QMainWindow):
         nota = QLabel('Respaldos y bitácoras en<br><a href="#" style="color:#22D3EE; '
                       'text-decoration:none">Documentos\\NightkeeperPC</a>')
         nota.setObjectName("notaLateral")
-        nota.setToolTip(str(sistema.carpeta_datos()))
+        nota.setToolTip(f"{sistema.carpeta_datos()}\nRespaldos de drivers: "
+                        f"{sistema.carpeta_respaldos_pesados(crear=False)}")
         nota.linkActivated.connect(lambda _: sistema.abrir_en_explorador(sistema.carpeta_datos()))
         lc.addWidget(nota)
         capa.addWidget(lateral)
@@ -223,6 +311,10 @@ class VentanaPrincipal(QMainWindow):
         derecha.addWidget(self.pilas, 1)
         capa.addLayout(derecha, 1)
         self.setCentralWidget(raiz)
+        # sin esto, al abrir Qt le da el foco al primer boton del menu y su borde de foco (el del
+        # teclado) se queda pintado junto a la seccion elegida aunque solo se use el raton
+        raiz.setFocusPolicy(Qt.ClickFocus)
+        raiz.setFocus(Qt.OtherFocusReason)
 
         self.panel.ir_a.connect(self.ir_a_nombre)
         self._bandeja()
@@ -254,21 +346,31 @@ class VentanaPrincipal(QMainWindow):
         self.pilas.setCurrentIndex(indice)
 
     def ir_a_nombre(self, nombre: str) -> None:
+        """Nombre de una pagina, o «Salud de los discos» (Herramientas, en esa tarjeta)."""
+        if nombre == "Salud de los discos":
+            self.ir_a_salud()
+            return
         for i, (n, _, _) in enumerate(self.paginas):
             if n == nombre:
                 self.ir_a(i)
 
+    def ir_a_salud(self) -> None:
+        self.ir_a_nombre("Herramientas")
+        self.herramientas.ir_a_salud()
+
     # ------------------------------------------------------------ icono junto al reloj
     def _bandeja(self):
-        self.bandeja = QSystemTrayIcon(icono(), self)
+        self.bandeja = Bandeja(icono(), self)
         self.bandeja.setToolTip("NightkeeperPC")
         menu = QMenu()
         menu.addAction("Abrir NightkeeperPC", self.mostrar)
-        menu.addAction("Liberar RAM ahora", lambda: self.rendimiento.liberar())
+        # Rendimiento avisa el resultado en un globo si la ventana esta oculta; al pulsarlo, a Rendimiento
+        menu.addAction("Liberar RAM ahora", lambda: self._desde_bandeja(self.rendimiento.liberar))
         perfiles = menu.addMenu("Perfil")
         for p in self.rendimiento.cfg["perfiles"]:
             a = QAction(p.nombre, perfiles)
-            a.triggered.connect(lambda _=False, k=p.clave: self.rendimiento.activar(k))
+            a.triggered.connect(lambda _=False, k=p.clave:
+                                self._desde_bandeja(lambda: self.rendimiento.activar(k)))
             perfiles.addAction(a)
         menu.addSeparator()
         menu.addAction("Salir", self.salir)
@@ -276,21 +378,54 @@ class VentanaPrincipal(QMainWindow):
         self.bandeja.activated.connect(
             lambda motivo: self.mostrar() if motivo in (QSystemTrayIcon.Trigger,
                                                         QSystemTrayIcon.DoubleClick) else None)
-        self.bandeja.messageClicked.connect(self._abrir_desinstalador)
+        self.bandeja.messageClicked.connect(self._aviso_pulsado)
         self.bandeja.show()
 
-    def _abrir_desinstalador(self):
+    def _desde_bandeja(self, accion) -> None:
+        self.bandeja.siguiente = "rendimiento"
+        accion()
+
+    def _aviso_pulsado(self):
+        """Abre la pagina de la que habla el aviso (el de «sigue junto al reloj» solo abre la ventana)."""
+        tipo = self.bandeja.tipo
         self.mostrar()
-        self.ir_a_nombre("Desinstalador")
-        self.desinstalador.cargar()
+        if tipo == "instalacion":
+            self.ir_a_nombre("Desinstalador")
+            self.desinstalador.cargar()
+        elif tipo == "rendimiento":
+            self.ir_a_nombre("Rendimiento")
+        elif tipo == "disco":
+            self.ir_a_salud()
+        elif tipo == "informe":
+            from .dialogos import DialogoInformes
+            self.ir_a_nombre("Panel")
+            DialogoInformes(self.panel).exec()
+
+    # ------------------------------------------------------------ aviso del mantenimiento automatico
+    def _revisar_informe(self):
+        """Si la ultima corrida automatica tuvo problemas, un globo (una vez, con alguien frente a la PC)."""
+        try:
+            from ..core import informe
+            c = informe.ultima()
+            aviso = aviso_de_corrida(c, self._corrida_avisada, datetime.now())
+        except Exception:     # noqa: BLE001
+            return
+        if aviso is None or sistema.segundos_inactivo() > INACTIVO_MAX:
+            return
+        self._corrida_avisada = c["inicio"]
+        tipo, titulo, texto = aviso
+        self.bandeja.avisar(tipo, titulo, texto, 10000)
 
     # ------------------------------------------------------------ aviso de instalaciones nuevas
     def _vigilar_instalaciones(self):
         self._conocidos: dict[str, str] | None = None
+        self._corrida_avisada = ""
         self._vigia = QTimer(self)
         self._vigia.timeout.connect(self._revisar_instalaciones)
+        self._vigia.timeout.connect(self._revisar_informe)
         self._vigia.start(60_000)
         self._revisar_instalaciones()
+        QTimer.singleShot(15_000, self._revisar_informe)
 
     def _revisar_instalaciones(self):
         def trabajo(_):
@@ -302,9 +437,9 @@ class VentanaPrincipal(QMainWindow):
                 monitoreando = self.desinstalador.foto_antes is not None
                 if nuevos and not monitoreando and self.rendimiento.ch_vigilar.isChecked():
                     texto = ", ".join(nuevos[:3]) + (" y más" if len(nuevos) > 3 else "")
-                    self.bandeja.showMessage(
-                        "Se instaló un programa nuevo", f"{texto}. Si no lo instalaste tú, ábrelo en "
-                        "el Desinstalador para quitarlo.", QSystemTrayIcon.Information, 8000)
+                    self.bandeja.avisar(
+                        "instalacion", "Se instaló un programa nuevo", f"{texto}. Si no lo instalaste "
+                        "tú, ábrelo en el Desinstalador para quitarlo.")
             self._conocidos = actuales
 
         en_fondo(trabajo, listo, lambda _: None)
@@ -367,7 +502,19 @@ class VentanaPrincipal(QMainWindow):
         en_fondo(lambda avisar: version_nueva.bajar(d, avisar), listo, fallo,
                  lambda t: self.barra.b_version.setText(f"  {t}  "))
 
+    def _confirmar_salida(self) -> bool:
+        """Si hay algo a medias (instalar drivers, desinstalar…), pregunta antes de cerrar."""
+        tareas = tareas_ocupadas()
+        if not tareas:
+            return True
+        self.mostrar()
+        return preguntar(self, "Hay una tarea en curso",
+                         f"Todavía está en curso: {', '.join(tareas)}.\n\nSi sales ahora puede quedar "
+                         "a medias.\n\n¿Salir de todos modos?", si="Salir", no="Seguir", peligro=True)
+
     def salir(self):
+        if not self._confirmar_salida():
+            return
         self.salir_de_verdad = True
         self.close()
         QApplication.quit()
@@ -377,10 +524,14 @@ class VentanaPrincipal(QMainWindow):
                 and (self.rendimiento.ch_auto.isChecked() or self.rendimiento.ch_vigilar.isChecked())):
             e.ignore()
             self.hide()
-            self.bandeja.showMessage("NightkeeperPC sigue junto al reloj",
-                                     "Sigue cuidando tu PC. Para cerrarlo del todo: clic derecho en "
-                                     "este icono → Salir.", QSystemTrayIcon.Information, 4000)
+            self.bandeja.avisar("cierre", "NightkeeperPC sigue junto al reloj",
+                                "Sigue cuidando tu PC. Para cerrarlo del todo: clic derecho en "
+                                "este icono → Salir.", 4000)
             return
+        if not self.salir_de_verdad and not self._confirmar_salida():
+            e.ignore()
+            return
+        self.salir_de_verdad = True
         self.bandeja.hide()
         e.accept()
         QApplication.quit()

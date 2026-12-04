@@ -9,6 +9,8 @@ from ..core import historial, limpiadores, limpieza, programada, sistema
 from . import tema
 from .comunes import Pagina, boton, celda, en_fondo, preguntar, tabla
 
+AUTO_LARGO, AUTO_CORTO = "Mantenimiento automático:", "Automático:"
+
 COL_NOMBRE, COL_TAM, COL_ELEM, COL_RES = 0, 1, 2, 3
 BYTES = Qt.UserRole + 1
 C1, C2, _ = tema.seccion("limpieza")
@@ -73,6 +75,21 @@ class _BarraTamano(QStyledItemDelegate):
         p.restore()
 
 
+class _ComboSinRueda(QComboBox):
+    """Combo que no cambia con la rueda del ratón si no tiene el foco: así no se crea ni se borra
+    la tarea programada solo por pasar la rueda encima al desplazarse."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    def wheelEvent(self, e):
+        if self.hasFocus():
+            super().wheelEvent(e)
+        else:
+            e.ignore()
+
+
 class PaginaLimpieza(Pagina):
     def __init__(self):
         super().__init__("Limpieza",
@@ -80,7 +97,7 @@ class PaginaLimpieza(Pagina):
                          "Solo se borra lo marcado.",
                          seccion="limpieza")
         self.admin = sistema.es_admin()
-        self.categorias = limpieza.todas()
+        self.categorias: list[limpieza.Categoria] = []     # se cargan en segundo plano
         self.analisis: dict[str, limpieza.Analisis] = {}
         self.mayor = 0      # bytes de la categoria mas grande, para las barritas de tamano
 
@@ -98,15 +115,19 @@ class PaginaLimpieza(Pagina):
         barra.addSpacing(12)
         barra.addWidget(self.total, 1)     # se queda con el espacio libre de la barra
         barra.addStretch(0)                # por si el total se oculta en ventana chica
-        auto = self.l_auto = QLabel("Limpieza automática:")
+        auto = self.l_auto = QLabel(AUTO_LARGO)
         auto.setObjectName("tenue")
-        self.c_auto = QComboBox()
+        self.c_auto = _ComboSinRueda()
         for clave, nombre in programada.NOMBRES.items():
             self.c_auto.addItem(nombre, clave)
-        self.c_auto.setToolTip("Limpia sola lo que dejes marcado aquí (menos la papelera), "
-                               "con una tarea de Windows. No hace falta tener NightkeeperPC abierto.")
-        actual = programada.frecuencia()
-        self.c_auto.setCurrentIndex(max(0, self.c_auto.findData(actual)))
+        ayuda = ("Mantenimiento automático: una tarea de Windows limpia sola lo que dejes marcado "
+                 "aquí (menos la papelera), actualiza los programas que pusiste en automático en "
+                 "«Actualizar», revisa los discos y deja un informe en el Panel. No hace falta "
+                 "tener NightkeeperPC abierto.")
+        self.c_auto.setToolTip(ayuda)
+        auto.setToolTip(ayuda)
+        self.c_auto.setEnabled(False)          # hasta saber si la tarea ya existe
+        self.frec_auto = ""
         self.c_auto.currentIndexChanged.connect(self._programar)
         barra.addWidget(auto)
         barra.addWidget(self.c_auto)
@@ -146,13 +167,49 @@ class PaginaLimpieza(Pagina):
 
         self.b_analizar.clicked.connect(self.analizar)
         self.b_limpiar.clicked.connect(self.limpiar)
+        self._cargar()
+
+    def _cargar(self):
+        """La lista (unos 190 glob) y la tarea programada (schtasks) se leen en segundo plano,
+        para que la ventana no espere por ellas al abrir."""
+        self.b_analizar.setEnabled(False)
+        self.b_winapp2.setEnabled(False)
+        self.ocupado("Cargando la lista…")
+
+        def fin(cats):
+            self.categorias = cats
+            self._llenar()
+            self._kpis()
+            self.b_analizar.setEnabled(True)
+            self.b_winapp2.setEnabled(True)
+            if self.estado.text() == "Cargando la lista…":    # no pisar «Guardando…» si ya empezó
+                self.libre()
+
+        def fallo(t):
+            self.b_winapp2.setEnabled(True)
+            self._fallo(t)
+
+        en_fondo(lambda _: limpieza.todas(), fin, fallo)
+        en_fondo(lambda _: programada.frecuencia(), self._frecuencia_leida,
+                 lambda _: self.c_auto.setEnabled(True))
+
+    def _frecuencia_leida(self, frec: str):
+        self.frec_auto = frec
+        self._poner_auto(frec)
+        self.c_auto.setEnabled(True)
+
+    def _poner_auto(self, frec: str):
+        """Cambia el combo sin volver a programar la tarea."""
+        self.c_auto.blockSignals(True)
+        self.c_auto.setCurrentIndex(max(0, self.c_auto.findData(frec)))
+        self.c_auto.blockSignals(False)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        # en ventana chica se quitan la etiqueta (el combo ya lo explica en su ayuda) y el total
-        # de la barra (el mismo dato esta en la cabecera), para no cortar texto a la mitad
+        # en ventana chica la etiqueta se acorta y se quita el total de la barra (lo que se puede
+        # liberar esta en la cabecera; lo liberado, en la barra de estado), para no cortar texto
         ancha = self.width() >= 960
-        self.l_auto.setVisible(ancha)
+        self.l_auto.setText(AUTO_LARGO if ancha else AUTO_CORTO)
         self.total.setVisible(ancha)
 
     # ------------------------------------------------------------
@@ -236,10 +293,37 @@ class PaginaLimpieza(Pagina):
         en_fondo(trabajo, fin, fallo)
 
     def _programar(self):
-        try:
-            self.libre(programada.programar(self.c_auto.currentData()))
-        except Exception as e:     # noqa: BLE001
-            self.mostrar_fallo(str(e))
+        frec = self.c_auto.currentData()
+        if frec == self.frec_auto:
+            return
+        if frec:
+            si = "Cambiar" if self.frec_auto else "Activar"
+            texto = (f"Se va a {'cambiar' if self.frec_auto else 'crear'} la tarea de Windows: "
+                     f"{programada.NOMBRES[frec].lower()}, desde las 12:00, en cuanto la PC lleve "
+                     "un rato sin usarse.\n\n"
+                     "Limpiará lo que dejes marcado aquí (menos la papelera) y actualizará lo que "
+                     "tengas en automático, aunque NightkeeperPC esté cerrado. "
+                     f"¿{si} el mantenimiento automático?")
+        else:
+            texto = "¿Apagar el mantenimiento automático? Se quita la tarea de Windows."
+            si = "Apagar"
+        if not preguntar(self, "Mantenimiento automático", texto, si=si):
+            self._poner_auto(self.frec_auto)
+            return
+        self.c_auto.setEnabled(False)
+        self.ocupado("Guardando el mantenimiento automático…")
+
+        def fin(texto):
+            self.frec_auto = frec
+            self.c_auto.setEnabled(True)
+            self.libre(texto)
+
+        def fallo(t):
+            self._poner_auto(self.frec_auto)
+            self.c_auto.setEnabled(True)
+            self.mostrar_fallo(t)
+
+        en_fondo(lambda _: programada.programar(frec), fin, fallo)
 
     def _marcadas(self) -> list[int]:
         return [i for i, f in self.fila_de.items()
@@ -395,7 +479,7 @@ class PaginaLimpieza(Pagina):
         self._kpis()
 
     def _fin_limpieza(self, total):
-        self.libre("Limpieza terminada.")
+        self.libre(f"Limpieza terminada: se liberaron {sistema.tamano_legible(total)}.")
         self.total.setText(f"Se liberaron {sistema.tamano_legible(total)}")
         self._bloquear(False)
         self.b_limpiar.setEnabled(False)

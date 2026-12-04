@@ -29,8 +29,9 @@ sirven para *revertir*. En una PC con varios años de drivers de NVIDIA el almac
    como dispositivo PnP, así que «no está en uso» sería falso.
 5. Para quitar: `pnputil /export-driver oemN.inf <respaldo>` y, **solo si el respaldo tiene el
    `.inf`**, `pnputil /delete-driver oemN.inf` sin `/force` (si Windows lo está usando, se niega).
-   El respaldo queda en `Documentos\NightkeeperPC\Drivers quitados\<fecha>`; *Restaurar respaldo*
-   lo reinstala.
+   El respaldo queda en `%LOCALAPPDATA%\NightkeeperPC\respaldos\Drivers quitados\<fecha>`, fuera
+   de OneDrive (los de versiones anteriores siguen en `Documentos\NightkeeperPC`); *Restaurar
+   respaldo* lo reinstala.
 
 `elegir_viejos` es una función pura (lista de diccionarios → lista) y tiene prueba unitaria con
 los tres casos que importan: versión numérica, una versión vieja en uso, impresoras.
@@ -48,7 +49,7 @@ antes: respaldado (9 archivos), quitado, el adaptador Bluetooth sigue `OK`.
   nunca se toca (Windows aplica la de mayor rango, normalmente la más nueva) y el respaldo.
 - Agrupar por nombre de INF supone que un fabricante no reutiliza el nombre para drivers
   distintos de la misma clase. No vimos contraejemplos, pero es un supuesto.
-- No está en la limpieza automática: quitar drivers sin que nadie mire es el tipo de acción que
+- No está en el mantenimiento automático: quitar drivers sin que nadie mire es el tipo de acción que
   §9.4 desaconseja. Variante posible: automático solo para clases `Display` con > 2 versiones.
 
 ## 10.2 SMART con historial
@@ -81,7 +82,7 @@ para 194, 4 para el resto. La instancia WMI trae el modelo cortado a 16 caracter
   corregir; el ritmo de desgaste del SSD (desde la primera foto) lo agota en menos de un año.
 - Informativo: sube 199 (errores CRC: casi siempre el cable SATA, no el disco).
 
-Una foto por día en `salud_discos.jsonl`; la toma tanto la pantalla como la limpieza automática,
+Una foto por día en `salud_discos.jsonl`; la toma tanto la pantalla como el mantenimiento automático,
 así que el historial se llena aunque nadie abra la app. El panel lee la última foto (sin volver a
 consultar los discos) y muestra «⚠ Disco con aviso».
 

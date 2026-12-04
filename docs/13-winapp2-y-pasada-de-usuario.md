@@ -108,7 +108,7 @@ solo ve lo instalado para la máquina y para el técnico. Lo que el usuario inst
 4. Los paquetes de esa lista que no estaban en la del proceso se agregan con «(de usuario)» y se
    actualizan por el mismo camino (`winget upgrade --id … --silent`, alcance del usuario).
 
-La limpieza programada no lo necesita: su tarea ya corre con la cuenta de la sesión.
+El mantenimiento automático no lo necesita: su tarea ya corre con la cuenta de la sesión.
 
 **Prueba** (la PC de desarrollo tiene una sola cuenta, así que se probó el mecanismo con la misma):
 `winget --version` → código 0, `v1.29.380`, 5 s; `winget upgrade` → 27 paquetes, idéntica a la

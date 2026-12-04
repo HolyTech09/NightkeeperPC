@@ -74,8 +74,10 @@ las heurísticas, no como componente a embarcar.
   mantenerla. Optimizar la métrica empeoró el objetivo real (ley de Goodhart).
 - **Reformulación.** El Programador de tareas ya sabe esperar inactividad. La política final:
   disparo semanal + `RunOnlyIfIdle` (`IdleDuration=10 min`, `WaitTimeout=8 h`,
-  `StopOnIdleEnd`, `RestartOnIdle`) + `StartWhenAvailable`. Un arranque perdido ya no corre en el
-  arranque: espera a que la PC esté inactiva.
+  `StopOnIdleEnd=false`, `RestartOnIdle=false`) + `StartWhenAvailable`. Un arranque perdido ya no
+  corre en el arranque: espera a que la PC esté inactiva. Ya empezada, la corrida no se detiene si
+  alguien vuelve a usar la PC (antes `StopOnIdleEnd=true` la cortaba, y con ella el instalador que
+  winget hubiera dejado a medias); `programada.reparar` rehace las tareas viejas.
 - **Instrumentación para validarlo.** Cada corrida escribe `corridas_programadas.jsonl` con minutos
   desde el arranque, energía y duración; con datos de varias PCs se podrá medir la política nueva.
 

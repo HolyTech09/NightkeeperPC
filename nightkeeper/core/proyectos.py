@@ -212,8 +212,13 @@ def _forzar(funcion, ruta, _):
     funcion(ruta)
 
 
-def borrar(candidatos: list[Candidato], avisar=lambda _: None) -> tuple[int, list[str]]:
-    """Borra de forma definitiva (todo se regenera). Devuelve (bytes liberados, errores)."""
+def borrar(candidatos: list[Candidato], avisar=lambda _: None,
+           modelos_definitivo: bool = False) -> tuple[int, list[str]]:
+    """Borra de forma definitiva lo que se regenera (dependencias, compilados) y quita los worktrees
+    con git. Los modelos de Hugging Face van a la papelera, salvo que se pida aparte
+    (`modelos_definitivo`): son varios GB que hay que volver a bajar.
+
+    Devuelve (bytes liberados de verdad, errores)."""
     liberado, errores = 0, []
     for c in candidatos:
         avisar(f"Borrando {c.ruta}…")
@@ -225,9 +230,23 @@ def borrar(candidatos: list[Candidato], avisar=lambda _: None) -> tuple[int, lis
             if codigo:
                 errores.append(f"{c.ruta}: {salida.strip()[-200:]}")
                 continue
+        elif c.tipo == "modelo" and not modelos_definitivo:
+            res = sistema.a_la_papelera([c.ruta])
+            for ruta in res.sin_papelera:
+                errores.append(f"{ruta}: no cabe en la papelera o la unidad no tiene papelera: no se tocó")
+            if not res.ok:
+                errores.append(f"{c.ruta}: Windows no dejó mandarlo a la papelera")
         else:
             shutil.rmtree(c.ruta, onerror=_forzar)
             if Path(c.ruta).exists():
                 errores.append(f"{c.ruta}: algunos archivos estaban en uso")
-        liberado += c.tamano
+        liberado += _liberado(c)
     return liberado, errores
+
+
+def _liberado(c: Candidato) -> int:
+    """Lo que de verdad se fue: el tamaño de antes menos lo que quedó."""
+    p = Path(c.ruta)
+    if not p.exists():
+        return c.tamano
+    return max(0, c.tamano - tamano(p))

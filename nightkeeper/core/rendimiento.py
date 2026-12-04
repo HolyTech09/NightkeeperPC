@@ -255,6 +255,14 @@ def _leer_notificaciones() -> bool:
         return True
 
 
+def _leer_modo_juego() -> bool:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\GameBar") as k:
+            return winreg.QueryValueEx(k, "AutoGameModeEnabled")[0] != 0
+    except OSError:
+        return True          # sin el valor, Windows lo tiene encendido de fabrica
+
+
 def _modo_juego(activar: bool) -> None:
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\GameBar") as k:
         winreg.SetValueEx(k, "AutoGameModeEnabled", 0, winreg.REG_DWORD, 1 if activar else 0)
@@ -274,6 +282,23 @@ def _cerrar_programa(exe: str) -> bool:
     time.sleep(1.5)
     sistema.ejecutar(["taskkill", "/IM", exe, "/T", "/F"], 30)          # si no hizo caso
     return True
+
+
+def abiertos(cfg: dict, clave: str) -> list[str]:
+    """Programas de la lista «cerrar» del perfil que estan abiertos ahora (sin los protegidos),
+    para avisar antes de cerrarlos."""
+    perfil = next(p for p in cfg["perfiles"] if p.clave == clave)
+    protegidos = NUNCA_CERRAR | {x.strip().lower() for x in cfg.get("nunca_cerrar", [])}
+    lista = {e.strip().lower(): e.strip() for e in perfil.cerrar
+             if e.strip() and e.strip().lower() not in protegidos}
+    if not lista:
+        return []
+    try:
+        import psutil
+        corriendo = {(p.info.get("name") or "").lower() for p in psutil.process_iter(["name"])}
+    except Exception:     # noqa: BLE001
+        return []
+    return [nombre for clave_exe, nombre in lista.items() if clave_exe in corriendo]
 
 
 def _rutas(exes: list[str]) -> dict[str, str]:
@@ -320,7 +345,8 @@ def apagar_wsl() -> str:
 
 
 def _restaurar(cfg: dict, pasos: list[str]) -> None:
-    """Deshace lo que hizo el perfil anterior (servicios, plan, notificaciones, programas)."""
+    """Deshace lo que hizo el perfil anterior (servicios, plan, notificaciones, modo de juego,
+    programas)."""
     est = cfg.get("estado", {})
     if est.get("reabrir"):
         _reabrir(est["reabrir"], pasos)
@@ -334,6 +360,9 @@ def _restaurar(cfg: dict, pasos: list[str]) -> None:
     if "notificaciones_antes" in est:
         _notificaciones(bool(est["notificaciones_antes"]))
         pasos.append("Notificaciones como estaban")
+    if "modo_juego_antes" in est:
+        _modo_juego(bool(est["modo_juego_antes"]))
+        pasos.append("Modo de juego como estaba")
     cfg["estado"] = {}
 
 
@@ -383,6 +412,7 @@ def aplicar_perfil(cfg: dict, clave: str, avisar=lambda _: None) -> list[str]:
         _notificaciones(False)
         pasos.append("Notificaciones silenciadas")
     if perfil.modo_juego:
+        est["modo_juego_antes"] = _leer_modo_juego()
         _modo_juego(True)
         pasos.append("Modo de juego de Windows activado")
     if perfil.apagar_wsl:

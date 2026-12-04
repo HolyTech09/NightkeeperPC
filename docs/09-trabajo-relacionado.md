@@ -30,7 +30,7 @@ antes de implementarlos.
 
 | Idea | Origen | Estado en NightkeeperPC |
 |---|---|---|
-| Comprobación previa a la ejecución desatendida (reinicio pendiente, instalación en curso, batería) | Tron, Sophia, WAU | **implementada** (`programada.comprobar_antes`) |
+| Comprobación previa a la ejecución desatendida (reinicio pendiente, instalación en curso, batería) | Tron, Sophia, WAU | **implementada** (`programada.comprobar_antes`): una instalación en curso hace esperar (3 veces, cada 5 min) y la batería baja pospone; un reinicio pendiente ya no pospone todo, solo salta las categorías que lo necesitan (`REQUIEREN_REINICIO`: Windows Update y optimización de distribución) |
 | No limpiar una app abierta | BleachBit | ya existía (`Categoria.procesos`) |
 | Deshacer garantizado por ajuste | winutil, privacy.sexy | ya existía (privacidad guarda el valor original) |
 | Ejecución solo con PC inactiva | (Task Scheduler) | **implementada** a partir de nuestro experimento §6 |

@@ -128,7 +128,7 @@ class PaginaInicio(Pagina):
                            tooltip="Programas que se abren solos al entrar a Windows.")
         self.cabecera.dato("apagados", "–", "desactivados", color=tema.SUAVE,
                            tooltip="Programas que dejaste de abrir al prender. Siguen instalados.")
-        self.cabecera.dato("retrasados", "–", "inicio retrasado",
+        self.cabecera.dato("retrasados", "–", "retrasados",
                            tooltip="Arrancan unos segundos después de entrar, para que Windows "
                                    "responda antes.")
 
@@ -141,13 +141,28 @@ class PaginaInicio(Pagina):
     # ------------------------------------------------------------ escalonado automatico
     def _escalonar(self):
         from ..core import escalonado
+        # leer la lista y ver qué está abierto tarda: en otro hilo, para no congelar la ventana
+        self.b_escalonar.setEnabled(False)
+        self.ocupado("Revisando programas de inicio…")
+        ya_leidos = list(self.elementos) if self.cargado and self.elementos else None
+
+        def revisar(_):
+            cands = escalonado.candidatos(ya_leidos)
+            guardados = escalonado.perfiles_guardados()
+            return (cands, [e.nombre for e in cands if escalonado.abierto(e)],
+                    [e for e in cands if e.nombre not in guardados])
+
+        en_fondo(revisar, lambda r: self._escalonar_con(*r),
+                 lambda t: (self.b_escalonar.setEnabled(True), self.mostrar_fallo(t)))
+
+    def _escalonar_con(self, cands, abiertos, faltan):
+        from ..core import escalonado
         from .comunes import preguntar
-        cands = escalonado.candidatos()
+        self.b_escalonar.setEnabled(True)
+        self.libre("")
         if not cands:
             informar(self, "Escalonar", "No hay programas de inicio que se puedan retrasar.")
             return
-        abiertos = [e.nombre for e in cands if escalonado.abierto(e)]
-        faltan = [e for e in cands if e.nombre not in escalonado.perfiles_guardados()]
         texto = ("NightkeeperPC abrirá y cerrará uno por uno tus programas de inicio para medir cuánto "
                  f"pesan al arrancar (40 segundos cada uno, {len(faltan)} por medir). No toques la PC "
                  "mientras tanto para que la medición sea limpia.")
@@ -264,17 +279,48 @@ class PaginaInicio(Pagina):
         quiere = item.checkState() == Qt.Checked
         if e is None or quiere == e.activo:
             return
+        if e.subclave == "Retrasado":
+            # es una tarea programada: PowerShell tarda, se hace en otro hilo con la tabla quieta
+            quietos = (self.t, self.b_actualizar, self.b_retrasar, self.b_normal, self.b_escalonar)
+            antes = [w.isEnabled() for w in quietos]
+            for w in quietos:
+                w.setEnabled(False)
+            self.ocupado(f"Cambiando «{e.nombre}»…")
+
+            def soltar():
+                for w, si in zip(quietos, antes):
+                    w.setEnabled(si)
+
+            def listo(_):
+                soltar()
+                self._cambiado(item, e)
+
+            def mal(texto):
+                soltar()
+                self.libre("")
+                if not sistema.es_admin():
+                    texto += ("\n\nSi es un permiso lo que falta, abre NightkeeperPC como "
+                              "administrador y vuelve a intentarlo.")
+                self._no_cambio(item, e, texto)
+
+            en_fondo(lambda _: inicio.cambiar(e, quiere), listo, mal)
+            return
         try:
             inicio.cambiar(e, quiere)
         except OSError as err:
-            self.t.blockSignals(True)
-            item.setCheckState(Qt.Checked if e.activo else Qt.Unchecked)
-            self.t.blockSignals(False)
-            informar(self, "No se pudo",
-                     f"No se pudo cambiar «{e.nombre}». "
-                     + ("Abre NightkeeperPC como administrador." if not sistema.es_admin() else str(err)),
-                     error=True)
+            self._no_cambio(item, e, "Abre NightkeeperPC como administrador."
+                            if not sistema.es_admin() else str(err))
             return
+        self._cambiado(item, e)
+
+    def _no_cambio(self, item, e: inicio.Elemento, detalle: str):
+        """Regresa la casilla a como estaba y dice por qué."""
+        self.t.blockSignals(True)
+        item.setCheckState(Qt.Checked if e.activo else Qt.Unchecked)
+        self.t.blockSignals(False)
+        informar(self, "No se pudo", f"No se pudo cambiar «{e.nombre}». {detalle}", error=True)
+
+    def _cambiado(self, item, e: inicio.Elemento):
         self.t.blockSignals(True)
         self.t.setItem(item.row(), 1, self._celda_estado(e))
         self._atenuar(item.row(), e.activo)

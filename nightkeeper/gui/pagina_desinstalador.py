@@ -240,6 +240,7 @@ class PaginaDesinstalador(Pagina):
         barra.addWidget(self.b_viejos)
         barra.addWidget(self.b_actualizar)
         self.capa.addLayout(barra)
+        self._barra = barra
 
         # aviso mientras el monitor espera a que termine una instalacion
         self.banda = QFrame()
@@ -274,6 +275,9 @@ class PaginaDesinstalador(Pagina):
         self._restos_vistos = 0
         self._restos_info = None      # (cuantos, "hallados"/"quedan", tooltip) del ultimo rastreo
         self._estrecha = None
+        self._editor_a_mano = False   # si el usuario ya arrastro la columna «Editor», no se toca
+        self._ajustando = False
+        cab.sectionResized.connect(self._columna_movida)
 
         acciones = QHBoxLayout()
         self.resumen = QLabel("")
@@ -309,9 +313,14 @@ class PaginaDesinstalador(Pagina):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         # en ventana chica los botones de arriba usan textos cortos para que quepa el buscador
-        estrecha = self.width() < 1050
+        estrecha = self.width() < self._ancho_textos_largos()
         if estrecha != self._estrecha:
             self._estrecha = estrecha
+            if not self._editor_a_mano:
+                self._ajustando = True
+                self.t.horizontalHeader().resizeSection(
+                    1, max(150, min(300, int((self.width() - 70) * 0.25))))
+                self._ajustando = False
             self.c_apps.setText("Apps" if estrecha else "Apps de la Tienda")
             self.c_apps.setToolTip("Apps de la Tienda de Microsoft" if estrecha else "")
             self.b_viejos.setText("Restos viejos" if estrecha else "Restos de programas ya borrados")
@@ -319,7 +328,22 @@ class PaginaDesinstalador(Pagina):
             # la cabecera tambien se aprieta: menos datos y etiquetas cortas
             self._datos_cabecera()
             self._poner_restos()
-        self.t.horizontalHeader().resizeSection(1, max(150, min(300, int((self.width() - 70) * 0.25))))
+
+    def _ancho_textos_largos(self) -> int:
+        """Lo que mide la barra de arriba con los textos largos (con el buscador en su minimo):
+        con menos ancho que eso se usan los cortos. Se mide con la letra real, no a ojo."""
+        extra = 0
+        for w, largo in ((self.c_apps, "Apps de la Tienda"),
+                         (self.b_viejos, "Restos de programas ya borrados"),
+                         (self.b_monitor, "Instalar con monitor")):
+            fm = w.fontMetrics()
+            extra += fm.horizontalAdvance(largo) - fm.horizontalAdvance(w.text())
+        m = self.capa.contentsMargins()
+        return self._barra.minimumSize().width() + extra + m.left() + m.right()
+
+    def _columna_movida(self, columna, _viejo, _nuevo):
+        if columna == 1 and not self._ajustando:
+            self._editor_a_mano = True
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -549,7 +573,8 @@ class PaginaDesinstalador(Pagina):
                     restos.append(r)
             return quitados, siguen, errores, restos
 
-        en_fondo(trabajo, self._tras_desinstalar, self._fallo, lambda t: self.estado.setText(t))
+        en_fondo(trabajo, self._tras_desinstalar, self._fallo, lambda t: self.estado.setText(t),
+                 ocupado="Desinstalación")
 
     def _tras_desinstalar(self, datos):
         quitados, siguen, errores, restos = datos
@@ -602,24 +627,43 @@ class PaginaDesinstalador(Pagina):
             return
         p = progs[0]
         if not preguntar(self, "Desinstalación forzada",
-                         f"Se cerrará «{p.nombre}» si está abierto y se buscará todo lo suyo para "
-                         "borrarlo sin usar su desinstalador.\n\nÚsalo solo si el desinstalador normal "
+                         f"Se buscará todo lo de «{p.nombre}» para borrarlo sin usar su "
+                         "desinstalador. Si está abierto, antes te diremos qué se va a cerrar.\n\nÚsalo solo si el desinstalador normal "
                          "no funciona. Antes se crea un punto de restauración. ¿Continuar?",
-                         si="Continuar"):
+                         si="Continuar", peligro=True):
             return
         self._bloquear(True)
         self.ocupado(f"Rastreando todo lo de {p.nombre}…")
 
         def trabajo(avisar):
             restos = des.buscar_restos(p)
-            avisar("Cerrando el programa…")
+            avisar("Viendo qué programas están abiertos…")
             # solo las carpetas seguras: el usuario aun no reviso la lista
-            seguros = [r for r in restos if r.confianza >= 2]
-            cerrados = des.cerrar_procesos(des.carpetas_de(seguros))
-            return cerrados, restos
+            carpetas = des.carpetas_de([r for r in restos if r.confianza >= 2])
+            return restos, carpetas, des.procesos_en(carpetas)
 
-        en_fondo(trabajo, lambda r: self._forzado(p, *r), self._fallo,
+        en_fondo(trabajo, lambda r: self._cerrar_antes(p, *r), self._fallo,
                  lambda t: self.estado.setText(t))
+
+    def _cerrar_antes(self, p, restos, carpetas, abiertos):
+        """Muestra qué se va a cerrar y lo cierra solo si el usuario dice que sí."""
+        if not abiertos:
+            self._forzado(p, [], restos)
+            return
+        nombres = sorted({n for _, n in abiertos}, key=str.lower)
+        if not preguntar(self, "Cerrar programas",
+                         f"Para quitar «{p.nombre}» se van a cerrar a la fuerza estos programas "
+                         "(lo que no hayas guardado en ellos se pierde):\n\n"
+                         + "\n".join(f"•  {n}" for n in nombres[:20])
+                         + ("\n…" if len(nombres) > 20 else ""), si="Cerrarlos", peligro=True):
+            self._bloquear(False)
+            self.libre("No se cerró ni se borró nada.")
+            return
+        self.ocupado("Cerrando el programa…")
+        ids = {i for i, _ in abiertos}
+        en_fondo(lambda _: des.cerrar_procesos(carpetas, ids),
+                 lambda cerrados: self._forzado(p, cerrados, restos), self._fallo,
+                 ocupado="Desinstalación")
 
     def _forzado(self, p, cerrados, restos):
         self._bloquear(False)
@@ -670,7 +714,8 @@ class PaginaDesinstalador(Pagina):
         # sin apóstrofos: PowerShell los toma como fin de la cadena
         descripcion = f"NightkeeperPC: {nombre_respaldo}"[:60].replace("'", "").replace("’", "")
         en_fondo(lambda _: sistema.crear_punto_restauracion(descripcion),
-                 lambda r: self._tras_punto(r, elegidos, nombre_respaldo), self._fallo)
+                 lambda r: self._tras_punto(r, elegidos, nombre_respaldo), self._fallo,
+                 ocupado="Desinstalación")
 
     def _tras_punto(self, resultado, elegidos, nombre_respaldo):
         ok, mensaje = resultado
@@ -694,21 +739,30 @@ class PaginaDesinstalador(Pagina):
     def _borrar_restos(self, elegidos, nombre_respaldo):
         self.ocupado("Borrando restos…")
 
+        vigilados = [p for p in self.programas + self.apps
+                     if p.clave.lower() in self.con_bitacora or p.nombre.lower() in self.con_bitacora]
+
         def trabajo(avisar):
             if any(r.tipo == "servicio" for r in elegidos):
                 avisar("Cerrando programas que usan esas carpetas…")
                 des.cerrar_procesos(des.carpetas_de(elegidos))
             avisar("Borrando restos…")
-            return des.eliminar_restos(elegidos, nombre_respaldo)
+            r = des.eliminar_restos(elegidos, nombre_respaldo)
+            # las bitacoras de programas que ya no estan sobran. Se revisa aqui y no en la
+            # ventana; para las apps de la Tienda, un solo PowerShell para todas
+            tienda = des.paquetes_tienda() if any(p.tipo == "tienda" for p in vigilados) else set()
+            for p in vigilados:
+                if p.tipo == "tienda" and not tienda:
+                    continue                  # no se pudo leer la lista (o salió vacía): no se borra
+                if not des.sigue_instalado(p, tienda):
+                    monitor.borrar_bitacora(p)
+            return r
 
-        en_fondo(trabajo, self._restos_borrados, self._fallo, lambda t: self.estado.setText(t))
+        en_fondo(trabajo, self._restos_borrados, self._fallo, lambda t: self.estado.setText(t),
+                 ocupado="Borrado de restos")
 
     def _restos_borrados(self, r: des.ResultadoRestos):
         self._bloquear(False)
-        for p in self.programas:          # las bitacoras de programas que ya no estan sobran
-            if (p.clave.lower() in self.con_bitacora or p.nombre.lower() in self.con_bitacora) \
-                    and not des.sigue_instalado(p):
-                monitor.borrar_bitacora(p)
         self.libre(f"Se borraron {r.borrados} restos.")
         # el dato de la cabecera ya no debe presumir restos que se acaban de borrar
         quedan = max(0, self._restos_vistos - r.borrados)
@@ -720,6 +774,9 @@ class PaginaDesinstalador(Pagina):
         texto =f"Se borraron {r.borrados} restos."
         if r.respaldo:
             texto += f"\n\nRespaldo del registro (doble clic para restaurarlo):\n{r.respaldo}"
+        if r.respaldo_firewall:
+            texto += ("\n\nRespaldo del firewall de antes de borrar (se restaura con "
+                      f"«netsh advfirewall import» y este archivo):\n{r.respaldo_firewall}")
         if r.fallidos:
             texto += f"\n\nNo se pudieron borrar {len(r.fallidos)}:\n" + "\n".join(r.fallidos[:10])
         informar(self, "Restos", texto, error=bool(r.fallidos) and not r.borrados)

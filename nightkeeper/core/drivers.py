@@ -9,7 +9,8 @@ Dos fuentes, las dos de Microsoft (nada de bases de datos de terceros):
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import sistema
@@ -51,6 +52,17 @@ class ResultadoInstalacion:
     instaladas: list[str]
     fallidas: list[str]
     reiniciar: bool
+    # del Catalogo: el paquete quedo en el almacen de drivers, pero el dispositivo sigue con el
+    # driver de antes (Windows considero que el suyo era igual o mejor)
+    solo_en_almacen: list[str] = field(default_factory=list)
+
+
+class ListaCatalogo(list):
+    """Lo que encontro el Catalogo, mas los dispositivos que no se pudieron revisar."""
+
+    def __init__(self, datos=(), sin_revisar: list[str] | None = None):
+        super().__init__(datos)
+        self.sin_revisar = sin_revisar or []
 
 
 # Codigos de Win32_PnPEntity.ConfigManagerErrorCode mas comunes.
@@ -338,23 +350,34 @@ def buscar_en_catalogo(avisar=lambda _: None) -> list[Actualizacion]:
     from . import kit_red
     avisar("Leyendo los dispositivos de esta PC…")
     lista = candidatos(dispositivos())
-    cuenta, candado, errores = [0], threading.Lock(), []
+    cuenta, candado, errores, fallaron = [0], threading.Lock(), [], []
+
+    def buscar(texto: str):
+        try:
+            return kit_red.buscar(texto)
+        except Exception as e:     # noqa: BLE001
+            if not es_pasajero(e):
+                raise
+            time.sleep(3)                  # el catalogo tardo o dio 5xx: un reintento
+            return kit_red.buscar(texto)
 
     def uno(d: Dispositivo):
         try:
             # el catalogo devuelve 25 resultados por busqueda: se busca tambien el id completo
             # (con SUBSYS), que trae los paquetes hechos para este modelo de tarjeta o placa
             clave = clave_busqueda(d.ids)
-            paquetes = kit_red.buscar(clave)
+            paquetes = buscar(clave)
             exacto, exactos = id_exacto(d.ids), set()
             if exacto != clave and "SUBSYS_" in exacto:
                 vistos = {p.id for p in paquetes}
-                de_exacto = kit_red.buscar(exacto)
+                de_exacto = buscar(exacto)
                 exactos = {p.id for p in de_exacto}
                 paquetes += [p for p in de_exacto if p.id not in vistos]
             r = mejor_del_catalogo(d, paquetes, exactos)
         except Exception as e:     # noqa: BLE001 - sin red o el catalogo no respondio
-            errores.append(str(e))
+            with candado:
+                errores.append(str(e))
+                fallaron.append(d.nombre or clave_busqueda(d.ids))
             r = None
         with candado:
             cuenta[0] += 1
@@ -366,7 +389,30 @@ def buscar_en_catalogo(avisar=lambda _: None) -> list[Actualizacion]:
     if lista and len(errores) == len(lista):
         raise RuntimeError("No se pudo entrar al Catálogo de Microsoft Update. ¿Hay internet?"
                            f"\n\nDetalle: {errores[0][:300]}")
-    return [a for a in res if a]
+    return ListaCatalogo([a for a in res if a], sorted(fallaron, key=str.lower))
+
+
+def es_pasajero(e: BaseException) -> bool:
+    """Errores que vale la pena reintentar: tiempo agotado o el servidor ocupado (5xx)."""
+    import urllib.error
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code >= 500
+    if isinstance(e, urllib.error.URLError):
+        return isinstance(e.reason, TimeoutError)
+    return isinstance(e, TimeoutError)
+
+
+def driver_cambio(a: Actualizacion, lista: list[Dispositivo]) -> bool | None:
+    """Despues de instalar: ¿el dispositivo ya usa otro driver? None si no se puede saber
+    (no se encontro el dispositivo o antes no tenia version que comparar)."""
+    if not (a.tiene_version or a.tiene_fecha):
+        return None
+    ids = {x.upper() for x in (a.hwid_exacto, a.hwid) if x}
+    exacto = (a.hwid_exacto or "").upper()
+    suyos = [d for d in lista if exacto and exacto in d.ids] or [d for d in lista if ids & set(d.ids)]
+    if not suyos:
+        return None
+    return any((d.version, d.fecha) != (a.tiene_version, a.tiene_fecha) for d in suyos)
 
 
 def instalar_de_catalogo(a: Actualizacion, avisar=lambda _: None) -> tuple[bool, str]:
@@ -374,26 +420,34 @@ def instalar_de_catalogo(a: Actualizacion, avisar=lambda _: None) -> tuple[bool,
     instala con pnputil (Windows solo lo pone si es mejor que el que tiene)."""
     import shutil
     import tempfile
-    import urllib.request
     from . import kit_red
     trabajo = Path(tempfile.mkdtemp(prefix="nk_drv_"))
     try:
         avisar(f"Bajando {a.titulo}…")
-        url = kit_red.enlaces(kit_red.Paquete(a.id, a.titulo, "", a.clase, a.fecha, a.version, a.tamano))[0]
+        urls = kit_red.enlaces(kit_red.Paquete(a.id, a.titulo, "", a.clase, a.fecha, a.version, a.tamano))
+        if not urls:
+            return False, ("el Catálogo no dio un enlace de descarga de Microsoft para este paquete; "
+                           "vuelve a intentar más tarde")
         cab = trabajo / "paquete.cab"
-        with urllib.request.urlopen(urllib.request.Request(url, headers=kit_red.UA), timeout=900) as r, \
-                open(cab, "wb") as f:
-            shutil.copyfileobj(r, f)
+        # si el paquete es de un solo archivo, el catalogo da su tamaño exacto
+        kit_red.descargar(urls[0], cab, a.tamano if len(urls) == 1 else 0)
         carpeta = trabajo / "x"
         carpeta.mkdir()
-        sistema.ejecutar(["expand", "-F:*", str(cab), str(carpeta)], 900)
+        kit_red.expandir(cab, carpeta)
         if not inf_acepta(_textos_inf(carpeta), a.hwid_exacto, a.hwid):
             return False, "el paquete no es para este equipo (puede ser de otro fabricante); no se instaló"
         avisar(f"Instalando {a.titulo}…")
         codigo, salida = sistema.ejecutar(
             ["pnputil", "/add-driver", str(carpeta / "*.inf"), "/subdirs", "/install"], 1800)
-        if codigo in (0, 3010):
-            return True, "reiniciar" if codigo == 3010 else ""
+        if codigo == 3010:
+            return True, "reiniciar"
+        if codigo == 0:
+            avisar("Revisando que el dispositivo use el driver nuevo…")
+            try:
+                cambio = driver_cambio(a, dispositivos())
+            except Exception:     # noqa: BLE001
+                cambio = None
+            return True, "almacen" if cambio is False else ""
         return False, ([l for l in salida.splitlines() if l.strip()] or [f"código {codigo}"])[-1]
     except Exception as e:     # noqa: BLE001
         return False, str(e)[:200]
@@ -411,7 +465,9 @@ def instalar(lista: list[Actualizacion], avisar=lambda _: None) -> ResultadoInst
         if a.origen != "catalogo":
             continue
         ok, nota = instalar_de_catalogo(a, avisar)
-        if ok:
+        if ok and nota == "almacen":
+            r.solo_en_almacen.append(a.titulo)
+        elif ok:
             r.instaladas.append(a.titulo)
             r.reiniciar = r.reiniciar or nota == "reiniciar"
         else:
@@ -515,7 +571,7 @@ def quitar_viejos(paquetes: list[PaqueteViejo], avisar=lambda _: None) -> tuple[
     """Respalda cada paquete (pnputil /export-driver) y, solo si el respaldo salio bien, lo quita
     del DriverStore. Sin /force: si Windows lo esta usando, se niega y se deja."""
     import time
-    respaldo = sistema.carpeta_datos() / "Drivers quitados" / time.strftime("%Y-%m-%d %H%M")
+    respaldo = sistema.carpeta_respaldos_pesados() / "Drivers quitados" / time.strftime("%Y-%m-%d %H%M")
     respaldo.mkdir(parents=True, exist_ok=True)
     informe, liberado = [], 0
     for p in paquetes:

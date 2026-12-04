@@ -127,6 +127,20 @@ def _grupo(titulo: str, nota: str = "") -> QHBoxLayout:
     return fila
 
 
+def texto_papelera(r, total: int, que: str = "accesos") -> str:
+    """Resultado de mandar `total` cosas a la papelera, dicho claro (sistema.ResultadoPapelera)."""
+    fuera = list(getattr(r, "sin_papelera", []) or [])
+    if r:
+        return f"Se mandaron {total} {que} a la papelera."
+    if fuera:
+        # con ok=False otros tambien fallaron: no se sabe cuantos llegaron, no se da la cuenta
+        inicio = (f"Se mandaron {total - len(fuera)} de {total} {que} a la papelera." if getattr(r, "ok", True)
+                  else f"Algunos {que} no se pudieron mandar a la papelera.")
+        return (f"{inicio} Estos no se tocaron porque Windows los borraría para siempre (su disco no "
+                "tiene papelera o no caben):\n\n" + "\n".join(fuera[:10]) + ("\n…" if len(fuera) > 10 else ""))
+    return "Algunos no se pudieron mandar a la papelera."
+
+
 class PaginaHerramientas(Pagina):
     def __init__(self):
         super().__init__("Herramientas", "Arreglos que Windows ya trae escondidos en comandos, y "
@@ -155,16 +169,17 @@ class PaginaHerramientas(Pagina):
         self.b_dup_otra = boton("Otra carpeta…")
 
         sin_admin = "" if self.admin else "Necesitan abrir NightkeeperPC como administrador."
+        self.f_salud = _herramienta("disco", "Salud de los discos",
+                                    "Estado, temperatura, desgaste y errores de cada disco, para cambiarlo "
+                                    "antes de que falle. «Buscar errores» revisa el sistema de archivos sin "
+                                    "reiniciar.", self.b_salud, self.b_chkdsk)
         grupos = [
             ("Reparar y revisar", "", [
                 _herramienta("herramientas", "Reparaciones rápidas",
                              "Arreglos de un clic para el sonido, la red y los juegos que piden "
                              "Visual C++ o DirectX.",
                              self.b_sonido, self.b_internet, self.b_juegos),
-                _herramienta("disco", "Salud de los discos",
-                             "Estado, temperatura, desgaste y errores de cada disco, para cambiarlo antes "
-                             "de que falle. «Buscar errores» revisa el sistema de archivos sin reiniciar.",
-                             self.b_salud, self.b_chkdsk),
+                self.f_salud,
                 _herramienta("pieza", "Extensiones de navegadores",
                              "Todas las extensiones de Chrome, Edge, Brave, Vivaldi y Firefox, y cuáles no "
                              "vienen de la tienda oficial (las más sospechosas).", self.b_ext),
@@ -394,7 +409,7 @@ class PaginaHerramientas(Pagina):
         self.ocupado("Preparando…")
         self._ver_log("Trabajando… al terminar aquí aparece el resultado.")
         en_fondo(lambda avisar: her.reparar_windows(avisar), self._reparado, self._fallo,
-                 lambda t: self.estado.setText(t))
+                 lambda t: self.estado.setText(t), ocupado="Reparar Windows")
 
     def _reparado(self, texto):
         self._bloquear(False)
@@ -418,7 +433,7 @@ class PaginaHerramientas(Pagina):
             return f"{texto}\n\nEspacio recuperado: {sistema.tamano_legible(liberado)}"
 
         en_fondo(trabajo, lambda t: (self._bloquear(False), self.libre("Listo."), self._ver_log(t)),
-                 self._fallo, lambda t: self.estado.setText(t))
+                 self._fallo, lambda t: self.estado.setText(t), ocupado="Limpieza profunda de Windows")
 
     def exportar(self):
         from ..core import configuracion
@@ -533,7 +548,7 @@ class PaginaHerramientas(Pagina):
         self._ver_log("Trabajando… al terminar aquí aparece el resultado.")
         en_fondo(lambda avisar: her.compactos(not activo, avisar),
                  lambda t: (self._bloquear(False), self.libre(""), self._ver_log(t)),
-                 self._fallo, lambda t: self.estado.setText(t))
+                 self._fallo, lambda t: self.estado.setText(t), ocupado="Comprimir Windows")
 
     def optimizar(self):
         self._bloquear(True)
@@ -562,10 +577,8 @@ class PaginaHerramientas(Pagina):
         elegidos = [r.ruta for r in self._marcados()]
         if not elegidos:
             return
-        ok = sistema.a_la_papelera(elegidos)
-        informar(self, "Accesos directos",
-                 f"Se mandaron {len(elegidos)} accesos a la papelera." if ok
-                 else "Algunos no se pudieron borrar.", error=not ok)
+        r = sistema.a_la_papelera(elegidos)
+        informar(self, "Accesos directos", texto_papelera(r, len(elegidos)), error=not r)
         self.buscar_accesos()
 
     # ------------------------------------------------------------ proyectos
@@ -600,14 +613,40 @@ class PaginaHerramientas(Pagina):
         elegidos = self._marcados()
         if not elegidos:
             return
-        if not preguntar(self, "Borrar", f"Se van a borrar {len(elegidos)} carpetas "
-                         f"({sistema.tamano_legible(sum(c.tamano for c in elegidos))}) de forma "
-                         "definitiva: no pasan por la papelera, porque se regeneran.\n\n"
-                         "¿Guardar además los desmarcados en «conservar» para no volver a verlos?",
-                         si="Borrar y conservar el resto", no="Solo borrar"):
-            conservar = False
-        else:
-            conservar = True
+        from PySide6.QtWidgets import QMessageBox
+        modelos = [c for c in elegidos if c.tipo == "modelo"]
+        otros = [c for c in elegidos if c.tipo != "modelo"]
+        tam = sistema.tamano_legible
+        partes = []
+        if otros:
+            partes.append(f"Se van a borrar {len(otros)} carpetas ({tam(sum(c.tamano for c in otros))}) "
+                          "de forma definitiva: no pasan por la papelera, porque se regeneran (los "
+                          "worktrees se quitan con git y solo si no tienen cambios pendientes).")
+        if modelos:
+            partes.append(f"{len(modelos)} modelos de Hugging Face ({tam(sum(c.tamano for c in modelos))}) "
+                          "van a la papelera: si te hacen falta, los recuperas de ahí sin volver a "
+                          "bajarlos.")
+        m = QMessageBox(QMessageBox.Warning, "Borrar",
+                        "\n\n".join(partes) + "\n\n¿Guardar además los desmarcados en «conservar» "
+                        "para no volver a verlos?", parent=self)
+        b_conservar = m.addButton("Borrar y conservar el resto", QMessageBox.AcceptRole)
+        b_solo = m.addButton("Solo borrar", QMessageBox.AcceptRole)
+        b_no = m.addButton("Cancelar", QMessageBox.RejectRole)
+        for b in (b_conservar, b_solo):
+            b.setProperty("peligro", True)
+        m.setDefaultButton(b_no)          # Enter y Escape no borran nada
+        m.setEscapeButton(b_no)
+        m.exec()
+        if m.clickedButton() not in (b_conservar, b_solo):
+            return
+        conservar = m.clickedButton() is b_conservar
+        # aparte y con «No» por defecto: borrar los modelos para siempre solo si se pide claramente
+        modelos_definitivo = bool(modelos) and preguntar(
+            self, "Modelos de Hugging Face",
+            f"¿Borrar para siempre los {len(modelos)} modelos, en lugar de mandarlos a la papelera?\n\n"
+            "Así se libera el espacio ya, pero si los vuelves a necesitar hay que bajarlos otra vez "
+            "(son varios GB). Con «No», van a la papelera.",
+            si="Borrar para siempre", no="No, a la papelera", peligro=True)
         if conservar:
             marcados = {id(c) for c in elegidos}
             historial.conservar([(c.clave, f"{c.proyecto}: {c.ruta}", "Proyectos y modelos")
@@ -617,7 +656,7 @@ class PaginaHerramientas(Pagina):
 
         def trabajo(avisar):
             antes = historial.libre()
-            liberado, errores = proyectos.borrar(elegidos, avisar)
+            liberado, errores = proyectos.borrar(elegidos, avisar, modelos_definitivo=modelos_definitivo)
             historial.registrar("Herramientas", liberado, antes, [c.ruta for c in elegidos])
             return liberado, errores
 
@@ -709,10 +748,25 @@ class PaginaHerramientas(Pagina):
 
     def internet(self):
         if not preguntar(self, "Sin internet", "Se limpiará la caché DNS y se restablecerá la "
-                         "configuración de red de Windows (no se borran redes Wi-Fi ni contraseñas). "
-                         "Al final hay que reiniciar.\n\n¿Continuar?", si="Reparar"):
+                         "configuración de red de Windows (no se borran redes Wi-Fi ni contraseñas).\n\n"
+                         "Si tu PC usa IP fija o una VPN, puede que tengas que volver a configurarla "
+                         "después.\n\nAl final hay que reiniciar.\n\n¿Continuar?", si="Reparar"):
             return
-        self._tarea_log("Restableciendo la red…", arreglos.arreglar_internet, "Reinicia para terminar.")
+        self._bloquear(True)
+        self.ocupado("Restableciendo la red…")
+        self._ver_log("Trabajando…")
+
+        def fin(t):
+            self._bloquear(False)
+            self.libre("Reinicia para terminar.")
+            self._ver_log(t)
+            if preguntar(self, "Reiniciar", "Para terminar de reparar la red hay que reiniciar la "
+                         "computadora. Guarda lo que tengas abierto.\n\n¿Reiniciar ahora?",
+                         si="Reiniciar ahora", no="Más tarde"):
+                arreglos.reiniciar_pc()
+                self.libre("La computadora se reinicia en 15 segundos.")
+
+        en_fondo(arreglos.arreglar_internet, fin, self._fallo, lambda t: self.estado.setText(t))
 
     def juegos(self):
         self._bloquear(True)
@@ -737,6 +791,14 @@ class PaginaHerramientas(Pagina):
             self._tarea_log("Instalando…", lambda avisar: arreglos.instalar_componentes(ids, avisar))
 
     # ------------------------------------------------------------ salud de discos
+    def ir_a_salud(self):
+        """Lleva a la tarjeta «Salud de los discos» y, si no hay otra tarea, la revisa."""
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: self.desplazar.ensureWidgetVisible(self.f_salud, 0, 40))
+        self.b_salud.setFocus(Qt.TabFocusReason)
+        if self.b_salud.isEnabled():
+            self.salud()
+
     def salud(self):
         self._bloquear(True)
         self.ocupado("Leyendo el estado de los discos…")
@@ -757,7 +819,7 @@ class PaginaHerramientas(Pagina):
         h = salud.historial()
         if h:
             lineas.append(f"\nHistorial: {len(h)} revisiones desde {h[0]['fecha'][:10]} (una por día; la "
-                          "limpieza automática también revisa). Lo que importa es si algo sube: un "
+                          "mantenimiento automático también revisa). Lo que importa es si algo sube: un "
                           "disco que pasa de 0 a 8 sectores reasignados en una semana se está "
                           "muriendo aunque Windows diga «Sano».")
         self._ver_log("\n".join(lineas) or "Windows no reportó discos.")

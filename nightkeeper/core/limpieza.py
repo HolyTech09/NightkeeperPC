@@ -45,7 +45,7 @@ class Categoria:
     # los archivos que coinciden con el patron.
     objetivos: list[tuple[str, str]] = field(default_factory=list)
     marcada: bool = True
-    edad_minima_horas: float = 0.0       # no tocar lo modificado hace menos de esto
+    edad_minima_horas: float = 0.0       # no tocar lo creado o modificado hace menos de esto
     requiere_admin: bool = False
     antes: Callable[[], None] | None = None
     despues: Callable[[], None] | None = None
@@ -81,7 +81,7 @@ class Categoria:
                         st = f.stat(follow_symlinks=False)
                     except OSError:
                         continue
-                    if self.edad_minima_horas and st.st_mtime > limite:
+                    if self.edad_minima_horas and _reciente(st, limite):
                         continue
                     vistos.add(clave)
                     a.archivos.append(f)
@@ -115,7 +115,7 @@ class Categoria:
             for patron, modo in self.objetivos:
                 if modo == "contenido":
                     for base in glob.glob(os.path.expandvars(patron)):
-                        _quitar_carpetas_vacias(Path(base))
+                        _quitar_carpetas_vacias(Path(base), self.edad_minima_horas)
         finally:
             if self.despues:
                 try:
@@ -156,6 +156,17 @@ def _recorrer(base: Path):
             continue
 
 
+def _creado(st: os.stat_result) -> float:
+    """Fecha de creacion (en Windows, st_birthtime; si no existe, st_ctime)."""
+    return getattr(st, "st_birthtime", st.st_ctime)
+
+
+def _reciente(st: os.stat_result, limite: float) -> bool:
+    """¿Se creo o modifico despues de `limite`? Lo recien extraido de un zip conserva su fecha de
+    modificacion original (vieja), pero su fecha de creacion es de ahora."""
+    return max(st.st_mtime, _creado(st)) > limite
+
+
 def _borrar(f: Path) -> None:
     try:
         os.remove(f)
@@ -164,12 +175,17 @@ def _borrar(f: Path) -> None:
         os.remove(f)
 
 
-def _quitar_carpetas_vacias(base: Path) -> None:
-    """Borra las subcarpetas vacias de `base` (nunca `base` misma)."""
+def _quitar_carpetas_vacias(base: Path, edad_minima_horas: float = 0.0) -> None:
+    """Borra las subcarpetas vacias de `base` (nunca `base` misma). Con `edad_minima_horas`, no
+    toca las creadas hace menos de eso: otro programa puede estar por usarlas. (Se mira la
+    creacion y no la modificacion, que cambia al borrar lo de adentro.)"""
+    limite = time.time() - edad_minima_horas * 3600
     for raiz, dirs, _ in os.walk(base, topdown=False):
         if Path(raiz) == base:
             continue
         try:
+            if edad_minima_horas and _creado(os.stat(raiz)) > limite:
+                continue
             if not os.listdir(raiz):
                 os.rmdir(raiz)
         except OSError:

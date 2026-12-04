@@ -18,7 +18,25 @@ def _caja_mensaje(titulo: str, texto: str) -> None:
         pass
 
 
+def ruta_log() -> str:
+    """Ruta de registro.log (la misma que nightkeeper.core.autoregistro.ruta_log())."""
+    try:
+        from nightkeeper.core import autoregistro
+        return str(autoregistro.ruta_log())
+    except Exception:     # noqa: BLE001
+        return ""
+
+
+def _anotar(texto: str, tipo=None, valor=None, tb=None) -> None:
+    try:
+        from nightkeeper.core import autoregistro
+        autoregistro.anotar_error(texto, tipo, valor, tb)
+    except Exception:     # noqa: BLE001
+        pass
+
+
 def _avisar_fallo(texto: str) -> None:
+    _anotar(texto.splitlines()[0] if texto else "Fallo al abrir")
     if sys.stderr is not None:
         try:
             print(texto, file=sys.stderr)
@@ -66,10 +84,20 @@ def _abrir() -> int:
         texto = "".join(traceback.format_exception(tipo, valor, tb))
         if sys.stderr is not None:
             print(texto, file=sys.stderr)
-        from PySide6.QtWidgets import QMessageBox
-        QMessageBox.critical(None, "NightkeeperPC", f"Ocurrió un error inesperado:\n\n{valor}")
+        _anotar("Error sin capturar", tipo, valor, tb)
+        from nightkeeper.gui.comunes import informar
+        ruta = ruta_log()
+        informar(None, "NightkeeperPC", f"Ocurrió un error inesperado:\n\n{valor}"
+                 + (f"\n\nLos detalles quedaron en:\n{ruta}" if ruta else ""),
+                 error=True, detalle=texto)
 
+    def hilo_sin_capturar(a):
+        _anotar(f"Error sin capturar en el hilo {getattr(a.thread, 'name', '')}",
+                a.exc_type, a.exc_value, a.exc_traceback)
+
+    import threading
     sys.excepthook = sin_capturar
+    threading.excepthook = hilo_sin_capturar
     ventana = VentanaPrincipal()
     ventana.show()
     if "--reinstalar-programas" in sys.argv:    # el instalador, al terminar, si el usuario lo dejo marcado
@@ -142,6 +170,9 @@ def _migrar_de_cleanpc() -> None:
 
 
 def main() -> int:
+    # la limpieza programada abre el .exe con RunAsInvoker (programada._comando); que no lo
+    # hereden los instaladores que lance winget
+    os.environ.pop("__COMPAT_LAYER", None)
     if not getattr(sys, "frozen", False):
         os.chdir(os.path.dirname(os.path.abspath(__file__)))
         sys.path.insert(0, os.getcwd())
@@ -149,11 +180,25 @@ def main() -> int:
         return 0
     from nightkeeper.core import perfil
     os.environ["NIGHTKEEPER_PERFIL"] = perfil.ajustar()
+    try:
+        from nightkeeper.core import autoregistro
+        autoregistro.configurar()
+    except Exception:     # noqa: BLE001
+        pass
     if "--limpieza-programada" in sys.argv:
-        from nightkeeper.core import programada
         try:
+            from nightkeeper.core import programada
             return programada.correr()
-        except Exception:     # noqa: BLE001 - sin ventana: no hay a quien avisar
+        except Exception as e:     # noqa: BLE001 - sin ventana: queda en el registro y el informe
+            _anotar("La limpieza programada falló")
+            try:
+                import time
+                from nightkeeper.core import informe
+                informe.registrar({"inicio": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                   "errores": [f"Error inesperado: {e or type(e).__name__} "
+                                               "(detalles en registro.log)"]})
+            except Exception:     # noqa: BLE001
+                pass
             return 1
     if "--programar" in sys.argv:          # lo usa el instalador: --programar semanal
         from nightkeeper.core import programada
@@ -165,6 +210,13 @@ def main() -> int:
         except Exception:     # noqa: BLE001
             return 1
     _migrar_de_cleanpc()
+    if len(sys.argv) == 1 or sys.argv[1:] == ["--sin-admin"]:
+        try:     # tareas creadas por versiones anteriores (ver programada.reparar)
+            from nightkeeper.core import programada, sistema as _s
+            if _s.es_admin():
+                programada.reparar()
+        except Exception:     # noqa: BLE001
+            _anotar("No se pudo revisar la limpieza programada")
     if "--instalar-kit" in sys.argv:       # lo usa el instalador: --instalar-kit <carpeta del kit>
         from pathlib import Path
         from nightkeeper.core import kit_red
@@ -175,6 +227,7 @@ def main() -> int:
             (_s.carpeta_datos() / "kit_red_instalado.txt").write_text(texto, encoding="utf-8")
             return 0
         except Exception:     # noqa: BLE001
+            _anotar("No se pudo instalar el kit de red")
             return 1
     if "--importar" in sys.argv:           # lo usa el instalador: --importar <nightkeeper.json>
         from pathlib import Path

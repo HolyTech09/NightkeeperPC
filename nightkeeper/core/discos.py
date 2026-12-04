@@ -2,6 +2,7 @@
 de Windows y archivos de OneDrive que pueden quedarse solo en la nube."""
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
 import tempfile
@@ -85,15 +86,44 @@ def compactar(discos: list[DiscoVirtual], avisar=lambda _: None) -> tuple[int, s
     return recuperado, "\n".join(informe)
 
 
+def _ruta_corta(ruta: str) -> str:
+    """Nombre corto 8.3 (solo ASCII) de la ruta, o la misma si Windows no tiene uno."""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        n = ctypes.windll.kernel32.GetShortPathNameW(ruta, buf, len(buf))
+        return buf.value if 0 < n < len(buf) else ruta
+    except (AttributeError, OSError):
+        return ruta
+
+
+def _guion_diskpart(ruta: str) -> tuple[str, str] | None:
+    """(texto, codificacion) del guion de diskpart. diskpart lee el guion con la pagina de codigos
+    de la consola: con acentos o ñ se usa la ruta corta 8.3 (ASCII) o, si no hay, la pagina OEM.
+    None si la ruta no se puede escribir de ninguna forma."""
+    if not ruta.isascii():
+        ruta = _ruta_corta(ruta)
+    guion = f'select vdisk file="{ruta}"\nattach vdisk readonly\ncompact vdisk\ndetach vdisk\nexit\n'
+    for codificacion in ("ascii", "oem"):
+        try:
+            guion.encode(codificacion)
+            return guion, codificacion
+        except (UnicodeEncodeError, LookupError):
+            continue
+    return None
+
+
 def _compactar_uno(ruta: str) -> tuple[bool, str]:
     try:      # Optimize-VHD existe si Hyper-V esta instalado
-        sistema.powershell(f"Optimize-VHD -Path '{ruta}' -Mode Full", tiempo=None)
+        literal = ruta.replace("'", "''")
+        sistema.powershell(f"Optimize-VHD -Path '{literal}' -Mode Full", tiempo=None)
         return True, ""
     except Exception:     # noqa: BLE001 - sin Hyper-V: diskpart sirve en todas las ediciones
         pass
-    guion = (f'select vdisk file="{ruta}"\nattach vdisk readonly\ncompact vdisk\ndetach vdisk\nexit\n')
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="ascii",
-                                     errors="replace") as f:
+    armado = _guion_diskpart(ruta)
+    if armado is None:
+        return False, "la ruta tiene letras que diskpart no entiende"
+    guion, codificacion = armado
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding=codificacion) as f:
         f.write(guion)
     try:
         codigo, salida = sistema.ejecutar(["diskpart", "/s", f.name], None)

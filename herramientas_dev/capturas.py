@@ -1,7 +1,7 @@
 """Captura cada seccion de NightkeeperPC en PNG para revisar el diseño sin abrir la app a mano.
 
 Uso:  python herramientas_dev/capturas.py <carpeta_salida> [seccion ...]
-      (tamaño: variable NK_TAM, por defecto 1400x900; el mínimo de la ventana es 1060x660)
+      (tamaño: variable NK_TAM, por defecto 1400x900; el mínimo de la ventana es 1060x560)
       secciones: panel limpieza rendimiento desinstalador actualizar drivers inicio privacidad herramientas
 Solo lee: no limpia, no instala y no cambia nada (no pulsa botones).
 """
@@ -27,7 +27,7 @@ v = VentanaPrincipal()
 v._vigia.stop()
 import os  # noqa: E402
 
-ancho, alto = (int(x) for x in os.environ.get("NK_TAM", "1400x900").split("x"))   # NK_TAM=1060x660
+ancho, alto = (int(x) for x in os.environ.get("NK_TAM", "1400x900").split("x"))   # NK_TAM=1060x560
 v.resize(ancho, alto)
 v.show()
 claves = [c for _, c, _ in v.paginas]

@@ -126,10 +126,64 @@ def elegir(paquetes: list[Paquete]) -> Paquete | None:
     return max(lista, key=lambda p: (_version(p.version), p.fecha)) if lista else None
 
 
+# Servidores de descarga del catalogo. Un enlace a otro lado no se baja.
+HOSTS_DESCARGA = ("download.windowsupdate.com", "delivery.mp.microsoft.com", "download.microsoft.com")
+TOPE_DESCARGA = 2 * 1024 ** 3          # si el catalogo no dice el tamaño, nunca mas de 2 GB
+
+
+class DescargaMala(RuntimeError):
+    pass
+
+
+def url_permitida(url: str) -> bool:
+    """Solo https y solo servidores de descarga de Microsoft."""
+    u = urllib.parse.urlsplit(url)
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and any(host == h or host.endswith("." + h) for h in HOSTS_DESCARGA)
+
+
 def enlaces(p: Paquete) -> list[str]:
+    """Enlaces de descarga del paquete, siempre por https y solo de servidores de Microsoft."""
     datos = urllib.parse.urlencode({"updateIDs": json.dumps(
         [{"size": 0, "languages": "", "uidInfo": p.id, "updateID": p.id}])}).encode()
-    return re.findall(r"\.url = '(https://[^']+)'", _get(f"{CATALOGO}/DownloadDialog.aspx", datos))
+    urls = re.findall(r"\.url = '(https?://[^']+)'", _get(f"{CATALOGO}/DownloadDialog.aspx", datos))
+    urls = [re.sub(r"(?i)^http://", "https://", u) for u in urls]
+    return [u for u in dict.fromkeys(urls) if url_permitida(u)]
+
+
+def descargar(url: str, destino: Path, tamano: int = 0, tiempo: int = 900) -> None:
+    """Baja `url` a `destino` revisando el servidor y el tamaño. `tamano`: lo que dice el
+    catalogo (0 = no se sabe). Si algo no cuadra borra lo bajado y lanza DescargaMala."""
+    if not url_permitida(url):
+        raise DescargaMala(f"el enlace no es de un servidor de Microsoft: {url[:120]}")
+    tope = tamano + 1024 ** 2 if tamano > 0 else TOPE_DESCARGA
+    total = 0
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=tiempo) as r:
+            if not url_permitida(r.geturl()):          # redirigio a otro lado
+                raise DescargaMala(f"la descarga se fue a otro servidor: {r.geturl()[:120]}")
+            esperado = int(r.headers.get("Content-Length") or 0)
+            if esperado > tope:
+                raise DescargaMala("el archivo es más grande de lo que dice el catálogo")
+            with open(destino, "wb") as f:
+                while bloque := r.read(1024 * 1024):
+                    total += len(bloque)
+                    if total > tope:
+                        raise DescargaMala("el archivo es más grande de lo que dice el catálogo")
+                    f.write(bloque)
+        if esperado and total != esperado:
+            raise DescargaMala("la descarga quedó incompleta")
+    except BaseException:
+        Path(destino).unlink(missing_ok=True)
+        raise
+
+
+def expandir(cab: Path, carpeta: Path) -> None:
+    """Abre un .cab con expand (viene con Windows). Lanza DescargaMala si no se pudo abrir."""
+    codigo, salida = sistema.ejecutar(["expand", "-F:*", str(cab), str(carpeta)], 900)
+    if codigo != 0 or not any(carpeta.rglob("*.inf")):
+        detalle = ([l for l in salida.splitlines() if l.strip()] or [f"código {codigo}"])[-1]
+        raise DescargaMala(f"el paquete bajado está dañado o no trae drivers ({detalle[:120]})")
 
 
 # ---------------------------------------------------------------- armar el kit
@@ -168,7 +222,11 @@ def _abrir(cab: Path) -> Path:
     """Extrae un .cab a una carpeta temporal (expand viene con Windows)."""
     import tempfile
     destino = Path(tempfile.mkdtemp(prefix="nk_kit_"))
-    sistema.ejecutar(["expand", "-F:*", str(cab), str(destino)], 900)
+    try:
+        expandir(cab, destino)
+    except BaseException:
+        shutil.rmtree(destino, ignore_errors=True)
+        raise
     return destino
 
 
@@ -205,11 +263,19 @@ def armar(destino: Path, avisar=lambda _: None, chips: dict[str, str] | None = N
         if not cab.exists():                     # ya bajado en un kit anterior: se reusa
             avisar(f"Bajando {p.titulo} ({sistema.tamano_legible(p.tamano)})…")
             parcial = cab.with_suffix(".parcial")
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=600) as r, \
-                    open(parcial, "wb") as f:
-                shutil.copyfileobj(r, f)
+            try:
+                descargar(url, parcial, p.tamano, 600)
+            except Exception as e:     # noqa: BLE001
+                manifiesto["sin_driver"].append({"chip": chip, "nombre": nombre, "error": str(e)[:200]})
+                continue
             parcial.replace(cab)
-        prueba = _abrir(cab)
+        try:
+            prueba = _abrir(cab)
+        except DescargaMala as e:
+            cab.unlink(missing_ok=True)
+            manifiesto["descartados"].append({"chip": chip, "nombre": nombre, "titulo": p.titulo,
+                                              "error": str(e)[:200]})
+            continue
         bueno = _inf_nombra(prueba, chip)
         shutil.rmtree(prueba, ignore_errors=True)
         if not bueno:
@@ -259,10 +325,15 @@ def instalar(carpeta: Path, avisar=lambda _: None) -> str:
     import tempfile
     trabajo = Path(tempfile.mkdtemp(prefix="nk_kit_"))
     cabs = sorted(carpeta.glob("*.cab"))
+    danados = []
     for n, cab in enumerate(cabs, 1):
         avisar(f"Abriendo {cab.stem} ({n} de {len(cabs)})…")
         (trabajo / cab.stem).mkdir()
-        sistema.ejecutar(["expand", "-F:*", str(cab), str(trabajo / cab.stem)], 900)
+        try:
+            expandir(cab, trabajo / cab.stem)
+        except DescargaMala:
+            danados.append(cab.name)
+            shutil.rmtree(trabajo / cab.stem, ignore_errors=True)
     avisar("Agregando los drivers del kit…")
     codigo, salida = sistema.ejecutar(["pnputil", "/add-driver", str(trabajo / "*.inf"), "/subdirs"], 1800)
     agregados = len(re.findall(r"oem\d+\.inf", salida, re.I))
@@ -274,6 +345,9 @@ def instalar(carpeta: Path, avisar=lambda _: None) -> str:
     shutil.rmtree(trabajo, ignore_errors=True)
     despues = sin_driver()
     lineas = [f"Paquetes agregados al almacén de drivers: {agregados}."]
+    if danados:
+        lineas.append("No se pudieron abrir (vuelve a armar el kit):\n"
+                      + "\n".join(f"  • {d}" for d in danados))
     arreglados = [d for d in antes if d not in despues]
     if arreglados:
         lineas.append("Ya tienen driver:\n" + "\n".join(f"  • {d.split(' | ')[0]}" for d in arreglados))

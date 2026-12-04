@@ -12,7 +12,7 @@ invariante, cómo se verificó en la PC de desarrollo y qué queda fuera.
 |---|---|
 | `bloquear` | comodines (`Microsoft.*`, `*Podman*`) contra id o nombre: nunca se proponen |
 | `saltar` | `{id: versión}`: esa versión no se propone; vuelve a salir cuando hay otra más nueva |
-| `automatico` | la limpieza programada también actualiza |
+| `automatico` | el mantenimiento automático también actualiza |
 | `solo` | si no está vacía, en automático solo estos |
 | `medida` | no actualizar en automático con conexión medida |
 

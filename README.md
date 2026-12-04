@@ -44,7 +44,7 @@ contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo q
 *Limpiar lo marcado*. Los temporales de las últimas 2 horas se respetan y lo que está en uso se salta.
 - **Navegadores: historial y cookies** de Chrome, Edge, Brave y Vivaldi, y cookies de Firefox.
   Vienen desmarcadas: borrar las cookies cierra tus sesiones en todas las páginas. No tocan
-  favoritos ni contraseñas, y la limpieza automática nunca borra cookies.
+  favoritos ni contraseñas, y el mantenimiento automático nunca borra cookies.
 - **Caché de apps**: Claude Desktop, Discord, Teams, Slack, VS Code, Cursor, Postman, Notion,
   Spotify y Steam. Solo aparecen las que tienes, y no se limpian mientras la app esté abierta.
 - **Programación**: cachés de npm, pnpm, Yarn, pip, uv, NuGet, Cargo, Gradle, Go, y navegadores de
@@ -54,10 +54,10 @@ contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo q
   comunitaria, CC BY-SA 4.0) y agrega los programas de esa lista que están en tu PC. Solo borra
   archivos (nunca el registro), vienen desmarcados y cada fila dice qué carpetas toca. Nunca toca
   contraseñas, certificados, favoritos ni la papelera aunque la lista lo pida; lo que cierra
-  sesiones lleva ⚠ y la limpieza automática no lo hace. También puedes escribir tus propios
+  sesiones lleva ⚠ y el mantenimiento automático no lo hace. También puedes escribir tus propios
   limpiadores en `limpiadores.json` (formato en [docs/13](docs/13-winapp2-y-pasada-de-usuario.md)).
 - NightkeeperPC recuerda lo que dejas marcado.
-- **Limpieza automática** (arriba a la derecha): cada día, semana o mes, una tarea de Windows
+- **Mantenimiento automático** (arriba a la derecha): cada día, semana o mes, una tarea de Windows
   limpia sola lo marcado, menos la papelera y las cookies. Corre aunque NightkeeperPC esté cerrado; si
   la PC estaba apagada, al prenderla. Solo empieza cuando la PC lleva **10 minutos sin usarse**
   (espera hasta 8 h, y se detiene si alguien vuelve) y **se pospone** si Windows tiene un reinicio
@@ -136,8 +136,8 @@ punto de restauración, y un paquete del catálogo solo se instala si su `.inf` 
 copia todos a una carpeta y *Restaurar respaldo* los reinstala (útil después de formatear).
 *Versiones viejas* lista las versiones anteriores que Windows guarda cada vez que se actualiza un
 driver (las de video pesan cerca de 1 GB cada una) y las quita. Nunca toca la versión más nueva ni
-una que esté en uso, y antes copia cada una a `Documentos\NightkeeperPC\Drivers quitados`: si no
-se pudo copiar, no se quita.
+una que esté en uso, y antes copia cada una a `%LOCALAPPDATA%\NightkeeperPC\respaldos\Drivers
+quitados` (en tu PC, fuera de OneDrive): si no se pudo copiar, no se quita.
 
 *Kit sin internet*: para PCs que se quedan sin red después de formatear (Windows ya trae video,
 discos y USB; lo que suele faltar es el Wi-Fi o la Ethernet, y sin red no hay Windows Update).
@@ -170,7 +170,7 @@ organización* y no se toca.
   falten.
 - *Salud de los discos*: estado, temperatura, desgaste de los SSD, horas encendido y errores de
   cada disco, más los datos SMART de los discos SATA (sectores reasignados, pendientes,
-  irrecuperables, errores de cable). Guarda una revisión por día (también la limpieza automática)
+  irrecuperables, errores de cable). Guarda una revisión por día (también el mantenimiento automático)
   y **avisa cuando algo empeora**, aunque Windows siga diciendo «Sano»; el Panel muestra el aviso.
   *Buscar errores* revisa el sistema de archivos sin
   reiniciar (chkdsk en línea).
@@ -221,7 +221,7 @@ desinstalarlo.
   carpeta `Drivers de red` (Drivers → Kit sin internet). Al instalar, primero se instala la red,
   después la configuración y, al final, si dejas marcada la casilla, se abre NightkeeperPC para
   reinstalar los programas de la lista.
-- Al desinstalarlo quita la limpieza automática y devuelve al inicio normal los programas que
+- Al desinstalarlo quita el mantenimiento automático y devuelve al inicio normal los programas que
   estaban retrasados. Los datos en `Documentos\NightkeeperPC` se quedan.
 - Para generar un instalador nuevo: sube `__version__` en `nightkeeper\__init__.py` y ejecuta
   `construir_instalador.bat` (necesita Inno Setup 6: `winget install JRSoftware.InnoSetup`).
@@ -250,7 +250,9 @@ En `Documentos\NightkeeperPC` (tu carpeta Documentos real, aunque esté en otra 
 `perfiles.json` (tu configuración y lo que hay que deshacer al volver a Normal), `historial.jsonl`
 (limpiezas), `corridas_programadas.jsonl` (informes del mantenimiento automático), `conservar.json` (lo que decidiste conservar), `limpieza.json` (lo que dejas
 marcado), `Winapp2.ini` y `limpiadores.json` (si los usas), `privacidad.json` (cómo estaba cada ajuste antes de cambiarlo), `Respaldos del
-registro`, `Bitacoras de instalacion` y, si eliges esa carpeta, los respaldos de drivers.
+registro`, `Bitacoras de instalacion`, `registro.log` (errores con su detalle, para reportarlos) y,
+si eliges esa carpeta, los respaldos de drivers. Las versiones viejas de drivers que se quitan se
+respaldan en `%LOCALAPPDATA%\NightkeeperPC\respaldos` (pesan mucho: así no se suben a OneDrive).
 
 ## Pruebas
 

@@ -182,7 +182,9 @@ class BotonAnalisis(QWidget):
         super().__init__(padre)
         self.setFixedSize(tam, tam)
         self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)        # con Tab se llega; Enter o Espacio lo pulsan
         self.texto, self.subtexto = texto, "toca para empezar"
+        self.setAccessibleName(texto.capitalize())
         self.angulo = 0.0
         self.trabajando = False
         self.encima = False
@@ -213,6 +215,8 @@ class BotonAnalisis(QWidget):
 
     def poner(self, texto: str, subtexto: str = "", trabajando: bool | None = None):
         self.texto, self.subtexto = texto, subtexto
+        self.setAccessibleName(texto.capitalize())
+        self.setAccessibleDescription(subtexto)
         if trabajando is not None:
             self.trabajando = trabajando
             self.setCursor(Qt.WaitCursor if trabajando else Qt.PointingHandCursor)
@@ -251,6 +255,21 @@ class BotonAnalisis(QWidget):
         if e.button() == Qt.LeftButton and not self.trabajando and self.rect().contains(e.position().toPoint()):
             self.clicked.emit()
 
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and not e.isAutoRepeat():
+            if not self.trabajando:
+                self.clicked.emit()
+            return
+        super().keyPressEvent(e)
+
+    def focusInEvent(self, e):
+        super().focusInEvent(e)
+        self.update()
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        self.update()
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -264,6 +283,11 @@ class BotonAnalisis(QWidget):
         p.setPen(Qt.NoPen)
         p.setBrush(halo)
         p.drawEllipse(c, r, r)
+        if self.hasFocus():                  # foco del teclado: aro claro por fuera
+            p.setPen(QPen(QColor(tema.ACENTO_CLARO), 2, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(c, r + 2, r + 2)
+            p.setPen(Qt.NoPen)
         # anillo giratorio
         anillo = QConicalGradient(c, -self.angulo)
         anillo.setColorAt(0.0, QColor(tema.ACENTO))

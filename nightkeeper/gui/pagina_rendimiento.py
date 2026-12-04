@@ -8,12 +8,12 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxL
 from ..core import rendimiento as ren
 from ..core import sistema
 from . import efectos, tema
-from .comunes import Pagina, boton, en_fondo, informar
+from .comunes import Pagina, boton, en_fondo, informar, preguntar
 
 # icono y frase corta de cada perfil (la descripcion completa queda en el tooltip)
 _ICONO_PERFIL = {"normal": "escudo", "trabajo": "panel", "gamer": "cohete"}
 _FRASE_PERFIL = {"normal": "Todo como estaba", "trabajo": "Sin distracciones de juegos",
-                 "gamer": "Toda la potencia para jugar"}
+                 "gamer": "Cierra Teams y OneDrive"}   # corta: cabe a 1060 px
 # colores apagados para el mosaico de los perfiles que no estan activos
 _GRIS1, _GRIS2 = "#94A3B8", "#475569"
 
@@ -279,6 +279,7 @@ class PaginaRendimiento(Pagina):
         self.reloj.timeout.connect(self._medir)
         self.reloj.start(2000)
         self._ultimo_auto = 0
+        self._nivel_ram = None      # color del dato «RAM en uso»: solo se toca si cambia
         self._medir()
 
     # ------------------------------------------------------------ acomodo
@@ -303,22 +304,45 @@ class PaginaRendimiento(Pagina):
         self._acomodar(3 if self.width() >= 1000 else 2)
 
     # ------------------------------------------------------------ memoria
+    def _avisar_bandeja(self, titulo: str, texto: str) -> None:
+        """Si la ventana esta oculta (se uso el menu del reloj), el resultado sale en un globo."""
+        from PySide6.QtWidgets import QSystemTrayIcon
+        ventana = self.window()
+        if ventana.isVisible():
+            return
+        bandeja = ventana.findChild(QSystemTrayIcon)
+        if bandeja is not None and bandeja.isVisible():
+            bandeja.showMessage(titulo, texto, QSystemTrayIcon.Information, 5000)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._medir()           # al volver a la pagina, el dato al dia sin esperar el reloj
+
     def _medir(self):
         m = ren.memoria()
-        if abs(self.barra.valor - m.porcentaje) >= 1 or not self.barra.subtexto:
-            self.barra.poner(m.porcentaje, "", "en uso")
-        self.texto_ram.setText(f"{sistema.tamano_legible(m.en_uso)} de "
-                               f"{sistema.tamano_legible(m.total)} en uso")
-        self.cabecera.dato("ram", f"{m.porcentaje:.0f}%", "RAM en uso",
-                           color=tema.ROJO if m.porcentaje >= 85
-                           else tema.AMBAR if m.porcentaje >= 70 else tema.TEXTO,
-                           tooltip=f"{sistema.tamano_legible(m.en_uso)} de "
-                                   f"{sistema.tamano_legible(m.total)}")
+        if self._nivel_ram is None or self.isVisible():     # oculta: solo vigila el limite
+            self._pintar_ram(m)
         if self.ch_auto.isChecked() and not self.trabajando and m.porcentaje >= self.limite.value():
             import time
             if time.time() - self._ultimo_auto > 120:       # como mucho cada 2 minutos
                 self._ultimo_auto = time.time()
                 self.liberar(silencioso=True)
+
+    def _pintar_ram(self, m):
+        if abs(self.barra.valor - m.porcentaje) >= 1 or not self.barra.subtexto:
+            self.barra.poner(m.porcentaje, "", "en uso")
+        self.texto_ram.setText(f"{sistema.tamano_legible(m.en_uso)} de "
+                               f"{sistema.tamano_legible(m.total)} en uso")
+        nivel = (tema.ROJO if m.porcentaje >= 85
+                 else tema.AMBAR if m.porcentaje >= 70 else tema.TEXTO)
+        # el estilo y la etiqueta solo se ponen cuando cambia el nivel (si no, cada 2 s se
+        # recalculaba el estilo de la cabecera sin que nada cambiara)
+        nuevo = nivel != self._nivel_ram
+        self._nivel_ram = nivel
+        self.cabecera.dato("ram", f"{m.porcentaje:.0f}%", "RAM en uso" if nuevo else "",
+                           color=nivel if nuevo else None,
+                           tooltip=f"{sistema.tamano_legible(m.en_uso)} de "
+                                   f"{sistema.tamano_legible(m.total)}")
 
     def liberar(self, silencioso: bool = False):
         if self.trabajando:
@@ -335,12 +359,16 @@ class PaginaRendimiento(Pagina):
             if silencioso:
                 texto = "Liberación automática: " + texto[0].lower() + texto[1:]
             self.libre(texto + (f" {aviso}" if aviso else ""))
+            if not silencioso:
+                self._avisar_bandeja("Liberar RAM", texto + (f" {aviso}" if aviso else ""))
             self._medir()
 
         def mal(t):
             self.trabajando = False
             self.b_ram.setEnabled(True)
             self.mostrar_fallo(t)
+            if not silencioso:
+                self._avisar_bandeja("Liberar RAM", f"No se pudo liberar la RAM: {t}")
 
         en_fondo(lambda _: ren.liberar_ram(), fin, mal)
 
@@ -421,6 +449,18 @@ class PaginaRendimiento(Pagina):
                      error=True)
             self._marcar_activo()
             return
+        p = self._perfil(clave)
+        abiertos = ren.abiertos(self.cfg, clave) if clave != "normal" else []
+        if abiertos:
+            servicios = [ren.SERVICIOS.get(s, s) for s in p.pausar_servicios]
+            texto = ("Se cerrarán estos programas que tienes abiertos (guarda lo que estés haciendo; "
+                     "una llamada en curso se corta):\n\n" + "\n".join(f"•  {x}" for x in abiertos))
+            if servicios:
+                texto += "\n\nTambién se pausan: " + ", ".join(servicios) + "."
+            if not preguntar(self, f"Perfil {p.nombre}", texto + f"\n\n¿Activar {p.nombre}?",
+                             si=f"Activar {p.nombre}"):
+                self._marcar_activo()
+                return
         self.trabajando = True
         for b in self.b_perfiles.values():
             b.setEnabled(False)
@@ -433,6 +473,11 @@ class PaginaRendimiento(Pagina):
             self._marcar_activo()
             self.libre(f"Perfil {self._perfil(clave).nombre} activado.")
             self.perfil_cambiado.emit(clave)
+            if not self.window().isVisible():
+                self._avisar_bandeja(f"Perfil {self._perfil(clave).nombre} activado",
+                                     "; ".join(pasos)[:250])
+                self._medir()
+                return
             informar(self, f"Perfil {self._perfil(clave).nombre}",
                      "\n".join(f"•  {x}" for x in pasos))
             self._medir()
@@ -443,6 +488,7 @@ class PaginaRendimiento(Pagina):
                 b.setEnabled(True)
             self._marcar_activo()
             self.mostrar_fallo(t)
+            self._avisar_bandeja("Perfiles", f"No se pudo activar el perfil: {t}")
 
         en_fondo(lambda avisar: ren.aplicar_perfil(self.cfg, clave, avisar), fin, mal,
                  lambda t: self.estado.setText(t))

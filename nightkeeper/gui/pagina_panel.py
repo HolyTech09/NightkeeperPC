@@ -17,6 +17,9 @@ from .comunes import boton, en_fondo, informar, preguntar
 # cada tarjeta y cada paso del analisis lleva el color de la seccion a la que lleva
 DESTINO = {"basura": "limpieza", "ram": "rendimiento", "inicio": "inicio",
            "restos": "desinstalador", "drivers": "drivers"}
+ANTES = "Pulsa ANALIZAR primero."     # tooltip de los botones apagados antes de analizar
+PRIMER_USO = ("Para empezar: 1) pulsa ANALIZAR, 2) revisa lo que encuentra en las tarjetas y "
+              "3) pulsa «Arreglar todo». No se borra nada sin que lo pidas.")
 
 
 class Ficha(QFrame):
@@ -65,15 +68,17 @@ class Ficha(QFrame):
         self.boton = boton(accion)
         self.boton.setEnabled(False)
         self.boton.setCursor(Qt.PointingHandCursor)
-        if ayuda:
-            self.boton.setToolTip(ayuda)
+        self.ayuda = ayuda
+        self.boton.setToolTip(ANTES)
         self.boton.setStyleSheet(
             f"QPushButton {{ background: {tema.rgba(c1, 0.14)}; border: 1px solid {tema.rgba(c1, 0.45)};"
             f" color: {c1}; border-radius: 16px; padding: 0 18px; min-height: 32px; }}"
             f" QPushButton:hover {{ background: {tema.rgba(c1, 0.26)}; border-color: {c1}; color: #FFFFFF; }}"
             f" QPushButton:pressed {{ background: {tema.rgba(c2, 0.30)}; }}"
             " QPushButton:disabled { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.07);"
-            f" color: {tema.APAGADO}; }}")
+            f" color: {tema.APAGADO}; }}"
+            # esta hoja propia le gana a la global: el borde de foco del teclado va aqui tambien
+            f" QPushButton:focus {{ border-color: {tema.ACENTO_CLARO}; color: #FFFFFF; }}")
         c.addWidget(self.boton, 0, Qt.AlignLeft)
 
     def paintEvent(self, e):
@@ -116,12 +121,14 @@ class Ficha(QFrame):
         self.valor.setStyleSheet(f"color: {tema.APAGADO};")
         self.detalle.setText(self.inicial)
         self.boton.setEnabled(False)
+        self.boton.setToolTip(ANTES)
 
     def poner(self, valor: str, detalle: str, color: str = tema.TEXTO, activo: bool = True):
         self.valor.setText(valor)
         self.valor.setStyleSheet(f"color: {color};")
         self.detalle.setText(detalle)
         self.boton.setEnabled(activo)
+        self.boton.setToolTip(self.ayuda)
 
 
 PASOS = (("basura", "Archivos basura"), ("ram", "Memoria"), ("inicio", "Arranque"),
@@ -322,8 +329,9 @@ class PaginaPanel(QWidget):
         self.b_arreglar = boton("Arreglar todo", principal=True)
         self.b_arreglar.setMinimumWidth(200)
         self.b_arreglar.setEnabled(False)
+        self.b_arreglar.setToolTip(ANTES)
         efectos.brillo(self.b_arreglar)
-        self.estado = QLabel("")
+        self.estado = QLabel(PRIMER_USO)
         self.estado.setObjectName("tenue")
         self.estado.setWordWrap(True)
         fila.addWidget(self.b_arreglar)
@@ -353,7 +361,7 @@ class PaginaPanel(QWidget):
         self.aviso_disco.setStyleSheet(f"color: {tema.ROJO}; font-weight: 600;")
         self.b_discos = boton("Ver salud de los discos")
         self.b_discos.setToolTip("Te lleva a Herramientas → Salud de los discos")
-        self.b_discos.clicked.connect(lambda: self.ir_a.emit("Herramientas"))
+        self.b_discos.clicked.connect(lambda: self.ir_a.emit("Salud de los discos"))
         fila_d.addWidget(self.aviso_disco, 1)
         fila_d.addSpacing(8)
         fila_d.addWidget(self.b_discos, 0, Qt.AlignVCenter)
@@ -404,6 +412,17 @@ class PaginaPanel(QWidget):
         self.f_restos.boton.clicked.connect(lambda: self.ir_a.emit("Desinstalador"))
         self.f_drivers.boton.clicked.connect(lambda: self.ir_a.emit("Drivers"))
         self.datos: dict = {}
+        self._auto = None           # frecuencia del mantenimiento automatico (se lee al mostrarse)
+        self.poner_resumen()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        # schtasks tarda un poco: en otro hilo, para no frenar la ventana
+        from ..core import programada
+        en_fondo(lambda _: programada.frecuencia(), self._poner_auto, lambda _t: None)
+
+    def _poner_auto(self, frec: str):
+        self._auto = frec
         self.poner_resumen()
 
     def poner_resumen(self):
@@ -426,11 +445,23 @@ class PaginaPanel(QWidget):
             c = informe.ultima()
         except Exception:     # noqa: BLE001
             c = None
+        lineas = []
+        if self._auto is not None:
+            from ..core import actualizador, programada
+            if self._auto:
+                incluye = "limpieza" + (" y actualizaciones"
+                                        if actualizador.politicas().get("automatico") else "")
+                lineas.append(f"Mantenimiento automático: {programada.NOMBRES[self._auto].lower()}. "
+                              f"Incluye {incluye}.")
+            else:
+                lineas.append("Mantenimiento automático apagado: lo enciendes en Limpieza, arriba a "
+                              "la derecha.")
         if c:
-            self.ultima_auto.setText(f"Mantenimiento automático del {c['inicio'].replace('T', ' ')[:16]}: "
-                                     f"{informe.resumen(c)}")
-            self.ultima_auto.setStyleSheet(f"color: {tema.AMBAR};" if informe.problemas(c) else "")
-        self.ultima_auto.setVisible(bool(c))
+            lineas.append(f"Último mantenimiento automático, del {c['inicio'].replace('T', ' ')[:16]}: "
+                          f"{informe.resumen(c)}")
+        self.ultima_auto.setText(" ".join(lineas))
+        self.ultima_auto.setStyleSheet(f"color: {tema.AMBAR};" if c and informe.problemas(c) else "")
+        self.ultima_auto.setVisible(bool(lineas))
         QTimer.singleShot(0, self._ajustar_textos)
 
     def resizeEvent(self, e):
@@ -614,6 +645,7 @@ class PaginaPanel(QWidget):
                          "porque ahí conviene que elijas tú.")
         self._estilo_titulo(color)
         self.b_arreglar.setEnabled(basura > 0 or ram.porcentaje >= 50)
+        self.b_arreglar.setToolTip("" if self.b_arreglar.isEnabled() else "No hay nada que arreglar aquí.")
         self.estado.setText(getattr(self, "mensaje", ""))
         self.mensaje = ""
 
@@ -631,17 +663,17 @@ class PaginaPanel(QWidget):
         informar(self, "No se pudo", texto, error=True)
 
     # ------------------------------------------------------------ arreglar
-    def _limpiar(self, avisar) -> int:
+    def _limpiar(self, avisar, cats: list, analisis: dict) -> int:
+        """Corre en otro hilo: recibe copias y no toca `self` (el analisis se vacia en `_hecho`)."""
         total = 0
         antes = historial.libre()
         hechas = []
-        for c in self.cats:
-            a = self.analisis.get(c.clave)
+        for c in cats:
+            a = analisis.get(c.clave)
             if a and (a.bytes or a.elementos):
                 avisar(f"Limpiando: {c.nombre}…")
                 total += c.limpiar(a).liberado
                 hechas.append(c.nombre)
-        self.analisis = {}
         if hechas:
             historial.registrar("Panel", total, antes, hechas)
         return total
@@ -665,7 +697,8 @@ class PaginaPanel(QWidget):
                 si="Limpiar"):
             return
         self._empezar("LIMPIANDO")
-        en_fondo(lambda avisar: self._limpiar(avisar),
+        cats, analisis = list(self.cats), dict(self.analisis)
+        en_fondo(lambda avisar: self._limpiar(avisar, cats, analisis),
                  lambda t: self._hecho(f"Se liberaron {sistema.tamano_legible(t)} de disco."),
                  self._fallo, lambda t: self.boton.poner("LIMPIANDO", t))
 
@@ -686,9 +719,10 @@ class PaginaPanel(QWidget):
         if not preguntar(self, "Arreglar todo", texto, si="Arreglar"):
             return
         self._empezar("ARREGLANDO")
+        cats, analisis = list(self.cats), dict(self.analisis)
 
         def trabajo(avisar):
-            disco = self._limpiar(avisar) if self.analisis else 0
+            disco = self._limpiar(avisar, cats, analisis) if analisis else 0
             avisar("Liberando RAM…")
             ram, _ = rendimiento.liberar_ram()
             return disco, ram
@@ -699,6 +733,7 @@ class PaginaPanel(QWidget):
 
     def _hecho(self, texto: str):
         self._arreglando = False
+        self.analisis = {}            # ya se limpio: lo que habia se volvera a medir
         self.poner_resumen()
         self.boton.poner("ANALIZAR", "otra vez", trabajando=False)
         self.mensaje = texto

@@ -5,7 +5,7 @@ import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QFrame, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from ..core import actualizador, historial, perfil
 from . import efectos, tema
@@ -14,10 +14,10 @@ from .comunes import Pagina, boton, celda, en_fondo, informar, preguntar, tabla
 SECCION = "actualizar"
 
 
-def _mayor(v: str) -> str:
-    """Primer numero de la version («26.8.3.1» -> «26»), para avisar de los saltos grandes."""
-    m = (v or "").strip().lstrip("vV").split(".")[0]
-    return m if m.isdigit() else ""     # «Unknown», «< 1.2»... no cuentan
+def _salto_grande(a) -> bool:
+    """Cambia el primer numero de la version (de la 2.x a la 3.x): se propone desmarcado.
+    Es la misma regla que usa el mantenimiento automatico para no instalarlo solo."""
+    return actualizador.salto_grande(a)
 
 
 class PaginaActualizar(Pagina):
@@ -34,11 +34,12 @@ class PaginaActualizar(Pagina):
         self.b_buscar = boton("Buscar actualizaciones")
         self.b_buscar.setIcon(efectos.icono("actualizar", self.c1, 16))
         self.b_conservar = boton("Nunca actualizar")
-        self.b_conservar.setToolTip("No se volverán a proponer. Se devuelven desde Herramientas → "
-                                    "Lo que decidí conservar.")
+        self.b_conservar.setToolTip("Los programas seleccionados en la lista no se volverán a "
+                                    "proponer. Se devuelven desde Herramientas → Lo que decidí "
+                                    "conservar.")
         self.b_saltar = boton("Saltar versión")
-        self.b_saltar.setToolTip("Los desmarcados no se proponen hasta que salga una versión más "
-                                 "nueva que la de ahora.")
+        self.b_saltar.setToolTip("Los programas seleccionados en la lista no se proponen hasta que "
+                                 "salga una versión más nueva que la de ahora.")
         self.b_reglas = boton("Reglas…")
         self.b_reglas.setToolTip("Programas que nunca se actualizan, actualización automática en el "
                                  "mantenimiento y conexión medida.")
@@ -56,6 +57,8 @@ class PaginaActualizar(Pagina):
         self.pila = QStackedWidget()
         self.t = tabla(["Programa", "Tienes", "", "Nueva", "Resultado / aviso"], estirar=0)
         self.t.horizontalHeaderItem(2).setToolTip("Pasa de la versión que tienes a la nueva.")
+        # «Saltar versión» y «Nunca actualizar» van sobre las filas seleccionadas (Ctrl+clic: varias)
+        self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.pila.addWidget(self.t)
         self.pila.addWidget(self._vacio())
         self.capa.addWidget(self.pila, 1)
@@ -77,9 +80,9 @@ class PaginaActualizar(Pagina):
             self.libre("Este Windows no tiene winget: instala «Instalador de aplicación» desde la "
                        "Microsoft Store.")
         else:
-            self._mostrar_vacio("Aún no se busca", "Al abrir esta sección le preguntamos a winget qué "
-                                "programas tienen versión nueva.")
-        self.primera = True
+            self._mostrar_vacio("Aún no se busca", "Pulsa «Buscar actualizaciones» para preguntarle a "
+                                "winget qué programas tienen versión nueva. Al hacerlo se aceptan los "
+                                "acuerdos de los orígenes de winget (winget y Microsoft Store).")
 
     # ------------------------------------------------------------ piezas de la vista
     def _vacio(self) -> QWidget:
@@ -116,8 +119,9 @@ class PaginaActualizar(Pagina):
         ico.setFixedSize(20, 20)
         fila.addWidget(ico, 0, Qt.AlignTop)
         nota = QLabel("Algunos programas se cierran solos mientras se actualizan. Lo marcado con aviso "
-                      "viene desmarcado: léelo antes de actualizarlo. «Saltar versión» y «Nunca "
-                      "actualizar» se aplican a los desmarcados."
+                      "o con cambio grande de versión viene desmarcado: léelo antes de actualizarlo. "
+                      "«Saltar versión» y «Nunca actualizar» se aplican a las filas que selecciones "
+                      "(Ctrl+clic para varias)."
                       + ("\nNightkeeperPC se abrió con otra cuenta de administrador: winget solo ve los "
                          "programas instalados para todos los usuarios." if perfil.USUARIO_REAL else ""))
         nota.setObjectName("tenue")
@@ -151,12 +155,6 @@ class PaginaActualizar(Pagina):
                  tooltip="Hora de la última vez que se le preguntó a winget.")
 
     # ------------------------------------------------------------ logica
-    def showEvent(self, e):
-        super().showEvent(e)
-        if self.primera and actualizador.disponible():
-            self.primera = False
-            self.buscar()
-
     def _bloquear(self, si: bool):
         self.b_buscar.setEnabled(not si)
         hay = any(id(a) not in self.hechos for a in self.lista) and not si     # quedan pendientes
@@ -171,9 +169,9 @@ class PaginaActualizar(Pagina):
                 if id(a) not in self.hechos and self.t.item(i, 0).checkState() == Qt.Checked]
 
     def _resto(self):
-        """Los desmarcados que faltan por actualizar: a ellos se aplica «Saltar» y «Nunca»."""
-        marcados = {id(a) for a in self._marcados()}
-        return [a for a in self.lista if id(a) not in marcados and id(a) not in self.hechos]
+        """Las filas seleccionadas que faltan por actualizar: a ellas se aplica «Saltar» y «Nunca»."""
+        filas = {i.row() for i in self.t.selectionModel().selectedRows()}
+        return [a for i, a in enumerate(self.lista) if i in filas and id(a) not in self.hechos]
 
     def _fijar_hecho(self, i: int):
         """Fila ya actualizada: sin marca y sin casilla, para que no se vuelva a mandar."""
@@ -206,11 +204,11 @@ class PaginaActualizar(Pagina):
         negrita = QFont()
         negrita.setBold(True)
         self.t.blockSignals(True)
+        self.t.clearSelection()     # la seleccion era por numero de fila: con otra lista no vale
         self.t.setRowCount(len(lista))
         for i, a in enumerate(lista):
-            m1, m2 = _mayor(a.version), _mayor(a.disponible)
-            grande = bool(m1 and m2) and m1 != m2
-            self.t.setItem(i, 0, celda(a.nombre, check=a.marcado, tooltip=a.id))
+            grande = _salto_grande(a)
+            self.t.setItem(i, 0, celda(a.nombre, check=a.marcado and not grande, tooltip=a.id))
             self.t.setItem(i, 1, celda(a.version, color=tema.TENUE))
             flecha = celda("→", color=self.c1)
             flecha.setTextAlignment(Qt.AlignCenter)
@@ -224,7 +222,9 @@ class PaginaActualizar(Pagina):
                 self.t.setItem(i, 4, celda("✓ Actualizado", color=tema.VERDE))
                 self._fijar_hecho(i)
             else:
-                self.t.setItem(i, 4, celda(a.aviso, tooltip=a.aviso, color=tema.AMBAR))
+                aviso = a.aviso or ("⚠ Cambio grande de versión: puede traer cambios visibles. Viene "
+                                    "desmarcado." if grande else "")
+                self.t.setItem(i, 4, celda(aviso, tooltip=aviso, color=tema.AMBAR))
         self.t.blockSignals(False)
         self._bloquear(False)
         self.b_actualizar.setText("Actualizar")
@@ -238,23 +238,48 @@ class PaginaActualizar(Pagina):
         self.libre("Todo está al día." if not lista else
                    f"{len(lista)} programas tienen versión nueva.")
 
+    def _elegir(self, titulo: str, pregunta: str, si: str) -> list:
+        """Las filas seleccionadas, tras confirmar con sus nombres. Vacio si no hay o se cancela."""
+        elegidos = self._resto()
+        if not elegidos:
+            informar(self, titulo, "Primero selecciona en la lista los programas (clic en la fila; "
+                     "Ctrl+clic para elegir varios).")
+            return []
+        nombres = "\n".join(f"•  {a.nombre}" for a in elegidos)
+        return elegidos if preguntar(self, titulo, f"{pregunta}\n\n{nombres}", si=si) else []
+
+    def _quitar(self, quitados: list):
+        """Rehace la lista sin los quitados, conservando las marcas de los demas."""
+        fuera = {id(a) for a in quitados}
+        marcas = {id(a): self.t.item(i, 0).checkState() for i, a in enumerate(self.lista)}
+        quedan = [a for a in self.lista if id(a) not in fuera]
+        self._llenar(quedan)
+        self.t.blockSignals(True)
+        for i, a in enumerate(quedan):
+            if id(a) not in self.hechos and id(a) in marcas:
+                self.t.item(i, 0).setCheckState(marcas[id(a)])
+        self.t.blockSignals(False)
+        self._contar()
+
     def conservar(self):
-        marcados = {id(a) for a in self._marcados()}
-        resto = self._resto()
-        if not resto:
+        elegidos = self._elegir("Nunca actualizar", "Estos programas no se volverán a proponer. "
+                                "Puedes devolverlos desde Herramientas → Lo que decidí conservar.",
+                                "Nunca actualizar")
+        if not elegidos:
             return
-        historial.conservar([(a.clave, f"No actualizar: {a.nombre}", "Actualizar programas") for a in resto])
-        self._llenar([a for a in self.lista if id(a) in marcados])
+        historial.conservar([(a.clave, f"No actualizar: {a.nombre}", "Actualizar programas")
+                             for a in elegidos])
+        self._quitar(elegidos)
+        self.libre(f"{len(elegidos)} programas no se volverán a proponer.")
 
     def saltar(self):
-        marcados = {id(a) for a in self._marcados()}
-        resto = self._resto()
-        if not resto:
-            informar(self, "Saltar esta versión", "Desmarca los programas cuya versión nueva quieras "
-                     "saltar.")
+        elegidos = self._elegir("Saltar versión", "No se propondrá la versión nueva de estos "
+                                "programas hasta que salga otra más nueva.", "Saltar versión")
+        if not elegidos:
             return
-        actualizador.saltar_version(resto)
-        self._llenar([a for a in self.lista if id(a) in marcados])
+        actualizador.saltar_version(elegidos)
+        self._quitar(elegidos)
+        self.libre(f"Se saltó la versión nueva de {len(elegidos)} programas.")
 
     def reglas(self):
         from .dialogos import DialogoReglasActualizar
@@ -265,7 +290,7 @@ class PaginaActualizar(Pagina):
                 from ..core import programada
                 if not programada.frecuencia():
                     informar(self, "Reglas", "Guardado. Para que se actualicen solos, enciende también "
-                             "la limpieza automática (Limpieza → arriba a la derecha).")
+                             "el mantenimiento automático (Limpieza → arriba a la derecha).")
 
     def actualizar(self):
         elegidos = self._marcados()
@@ -276,7 +301,7 @@ class PaginaActualizar(Pagina):
         self._bloquear(True)
         self.ocupado("Actualizando…")
         en_fondo(lambda avisar: actualizador.actualizar(elegidos, avisar), self._hecho, self._fallo,
-                 lambda t: self.estado.setText(t))
+                 lambda t: self.estado.setText(t), ocupado="Actualización de programas")
 
     def _hecho(self, resultados):
         filas = {id(a): i for i, a in enumerate(self.lista)}

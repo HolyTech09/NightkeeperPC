@@ -38,8 +38,9 @@ def _punto(color: str, tam: int) -> QIcon:
 class PaginaPrivacidad(Pagina):
     def __init__(self):
         super().__init__("Privacidad",
-                         "Apaga anuncios, sugerencias y envío de datos de Windows. Marca lo que quieras "
-                         "apagar y pulsa «Aplicar»; desmarcarlo después lo deja como estaba.", seccion=SECCION)
+                         "Apaga anuncios, sugerencias y envío de datos de Windows. Casilla marcada = "
+                         "protegido (apagado). Marca lo que quieras apagar y pulsa «Aplicar»; "
+                         "desmarcarlo después lo deja como estaba.", seccion=SECCION)
         self.c1, self.c2, _ = tema.seccion(SECCION)
 
         # banda de resumen: anillo de proteccion, frase y botones
@@ -75,7 +76,13 @@ class PaginaPrivacidad(Pagina):
         fila.addWidget(self.b_aplicar, 0, Qt.AlignVCenter)
         self.capa.addWidget(banda)
 
-        self.t = tabla(["Apagar", "Estado", "Qué hace"], estirar=2)
+        # la casilla dice como quieres que quede: marcada = protegido (eso queda apagado en Windows)
+        self.t = tabla(["Protegido  (✓ = apagado en Windows)", "Ahora en Windows", "Qué hace"],
+                       estirar=2)
+        self.t.horizontalHeaderItem(0).setToolTip(
+            "Marcado: NightkeeperPC lo apaga y tu privacidad queda protegida. Desmarcado: queda como "
+            "estaba. No cambia nada hasta que pulses «Aplicar».")
+        self.t.horizontalHeaderItem(1).setToolTip("Cómo está ahora mismo en Windows.")
         self.t.setWordWrap(True)
         self.t.setIconSize(QSize(15, 15))
         # alto segun el texto (minimo 46) para que la descripcion no se corte en ventana chica

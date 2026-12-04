@@ -26,7 +26,7 @@ def pagina(monkeypatch):
     from nightkeeper.gui.pagina_actualizar import PaginaActualizar
     monkeypatch.setattr(pagina_actualizar, "informar", lambda *a, **k: None)
     p = PaginaActualizar()
-    lista = [actualizador.Actualizacion(f"P{i}", f"id.{i}", "1.0", "2.0") for i in range(3)]
+    lista = [actualizador.Actualizacion(f"P{i}", f"id.{i}", "1.0", "1.1") for i in range(3)]
     p._llenar(lista)
     yield p, lista
     p.deleteLater()

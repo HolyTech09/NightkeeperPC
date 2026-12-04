@@ -242,6 +242,34 @@ def carpeta_datos() -> Path:
     return base
 
 
+def carpeta_respaldos_pesados(crear: bool = True) -> Path:
+    r"""Carpeta local para respaldos grandes (drivers de hasta 1.5 GB cada uno):
+    %LOCALAPPDATA%\NightkeeperPC\respaldos. No es Documentos, que con OneDrive se sube a la nube
+    y gasta su espacio. Los respaldos viejos se quedan donde estaban (carpeta_datos())."""
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    base = Path(local) / "NightkeeperPC" / "respaldos"
+    if crear:
+        base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+class _LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
+def segundos_inactivo() -> float:
+    """Segundos desde la ultima tecla o movimiento del raton (0 si no se puede saber)."""
+    try:
+        info = _LASTINPUTINFO()
+        info.cbSize = ctypes.sizeof(info)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return 0.0
+        ahora = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+        return ((ahora - info.dwTime) & 0xFFFFFFFF) / 1000
+    except Exception:     # noqa: BLE001
+        return 0.0
+
+
 def abrir_en_explorador(ruta: str | Path) -> None:
     ruta = Path(ruta)
     if ruta.is_file():

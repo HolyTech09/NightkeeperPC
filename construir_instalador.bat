@@ -4,6 +4,13 @@ rem Necesita una vez: python -m pip install pyinstaller   y   Inno Setup 6 (wing
 cd /d "%~dp0"
 for /f %%v in ('python -c "import nightkeeper; print(nightkeeper.__version__)"') do set VER=%%v
 
+rem Primero las pruebas: si alguna falla, no se genera el instalador
+python -m pytest tests -q
+if errorlevel 1 (
+  echo Fallaron las pruebas.
+  goto fallo
+)
+
 rem Version «carpeta» (onedir): abre mucho mas rapido que el .exe de un solo archivo en PCs viejas
 python -m PyInstaller --noconfirm --clean --onedir --windowed --uac-admin ^
   --name NightkeeperPC --icon "%~dp0recursos\nightkeeper.ico" --add-data "%~dp0recursos;recursos" ^

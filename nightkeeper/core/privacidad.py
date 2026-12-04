@@ -2,6 +2,13 @@
 
 Si un ajuste ya lo puso la empresa (politica de grupo o Intune), se muestra como «Lo controla tu
 organizacion» y no se toca: Windows lo regresaria de todos modos.
+
+Limite al desinstalar: lo que habia antes se guarda por usuario (Documentos\\NightkeeperPC\\
+privacidad.json) y los ajustes HKCU son de ese usuario. El desinstalador deshace solo los del
+usuario que tiene la sesion abierta al desinstalar (perfil.ajustar() apunta HKCU y Documentos a
+el). Si otro usuario de la PC aplico ajustes, siguen puestos: para quitarlos, que ese usuario los
+desmarque en Privacidad antes de desinstalar. Recorrer las colmenas de los demas usuarios (cargarlas
+con «reg load» cuando no tienen sesion) no se hace a proposito: es arriesgado en un desinstalador.
 """
 from __future__ import annotations
 
