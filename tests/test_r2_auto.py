@@ -118,7 +118,7 @@ def test_comando_con_cuenta_estandar_no_pide_administrador(monkeypatch):
         cmd = programada._comando()
         # conhost --headless re-escapa las comillas con \ (cmd.exe no lo entiende): sin «"» dentro
         assert '--headless powershell.exe -NoP -C "' in cmd and cmd.endswith('"')
-        dentro = cmd.split('-Command "', 1)[1][:-1]
+        dentro = cmd.split('-C "', 1)[1][:-1]
         assert '"' not in dentro and "$env:__COMPAT_LAYER='RunAsInvoker'" in dentro
         assert ("Start-Process 'C:\\Program Files\\NightkeeperPC\\NightkeeperPC.exe' "
                 "'--limpieza-programada'") in dentro
