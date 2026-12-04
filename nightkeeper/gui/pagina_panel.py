@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, Qt, QTimer, Signal
 import os
+import shutil
 
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QLabel,
@@ -18,6 +19,14 @@ from .comunes import boton, en_fondo, informar, preguntar
 DESTINO = {"basura": "limpieza", "ram": "rendimiento", "inicio": "inicio",
            "restos": "desinstalador", "drivers": "drivers"}
 ANTES = "Pulsa ANALIZAR primero."     # tooltip de los botones apagados antes de analizar
+POCO_LIBRE = 0.10      # menos de esto libre en el disco de Windows: se sugiere «Espacio en disco»
+
+
+def poco_espacio(libre: int, total: int) -> bool:
+    """True si el disco de Windows tiene menos del 10 % libre (o menos de 5 GB)."""
+    return total > 0 and (libre / total < POCO_LIBRE or libre < 5 * 1024 ** 3)
+
+
 PRIMER_USO = ("Para empezar: 1) pulsa ANALIZAR, 2) revisa lo que encuentra en las tarjetas y "
               "3) pulsa «Arreglar todo». No se borra nada sin que lo pidas.")
 
@@ -367,6 +376,21 @@ class PaginaPanel(QWidget):
         fila_d.addWidget(self.b_discos, 0, Qt.AlignVCenter)
         self.fila_disco.hide()
         texto.addWidget(self.fila_disco)
+        # poco espacio libre en el disco de Windows (sale del analisis): lleva a «Espacio en disco»
+        self.fila_espacio = QWidget()
+        fila_e = QHBoxLayout(self.fila_espacio)
+        fila_e.setContentsMargins(0, 0, 0, 0)
+        self.aviso_espacio = QLabel("")
+        self.aviso_espacio.setWordWrap(True)
+        self.aviso_espacio.setStyleSheet(f"color: {tema.AMBAR}; font-weight: 600;")
+        self.b_espacio = boton("Ver qué lo ocupa")
+        self.b_espacio.setToolTip("Te lleva a «Espacio en disco»")
+        self.b_espacio.clicked.connect(lambda: self.ir_a.emit("Espacio en disco"))
+        fila_e.addWidget(self.aviso_espacio, 1)
+        fila_e.addSpacing(8)
+        fila_e.addWidget(self.b_espacio, 0, Qt.AlignVCenter)
+        self.fila_espacio.hide()
+        texto.addWidget(self.fila_espacio)
         self.ultima_auto = QLabel("")
         self.ultima_auto.setObjectName("tenue")
         self.ultima_auto.setWordWrap(True)
@@ -391,7 +415,7 @@ class PaginaPanel(QWidget):
                            "Cuánta memoria está ocupada ahora mismo.")
         self.f_inicio = Ficha("inicio", "Arranque", "Revisar", DESTINO["inicio"],
                               "Te lleva a «Inicio de Windows» para elegir qué arranca solo",
-                              "Programas que se abren solos al prender la PC.")
+                              "Programas y tareas que se abren solos al prender la PC.")
         self.f_restos = Ficha("desinstalador", "Restos", "Revisar", DESTINO["restos"],
                               "Te lleva al Desinstalador para revisar los restos",
                               "Carpetas que dejaron programas que ya borraste.")
@@ -489,9 +513,9 @@ class PaginaPanel(QWidget):
 
     def _ajustar_textos(self):
         # los textos que se parten en varias lineas piden su alto real para no quedar cortados
-        for l in (self.titulo, self.sub, self.resumen, self.aviso_disco):
+        for l in (self.titulo, self.sub, self.resumen, self.aviso_disco, self.aviso_espacio):
             if l.width() > 50:
-                l.setMinimumHeight(l.heightForWidth(l.width()))
+                l.setMinimumHeight(max(0, l.heightForWidth(l.width())))   # vacia: -1
 
     def ver_historial(self):
         from .dialogos import DialogoHistorial
@@ -559,9 +583,10 @@ class PaginaPanel(QWidget):
             avisar(("paso", "inicio"))
             avisar(("ahora", "Leyendo lo que arranca con Windows…"))
             activos = 0
-            for e in inicio.listar():
+            for e in inicio.listar():         # incluye las tareas de otros programas al iniciar
                 activos += bool(e.activo)
-                avisar(("log", f"Arranque: {e.nombre:<32} {'arranca solo' if e.activo else 'desactivado'}",
+                tipo = "Tarea" if e.es_tarea else "Arranque"
+                avisar(("log", f"{tipo}: {e.nombre:<32} {'arranca solo' if e.activo else 'desactivado'}",
                         "" if e.activo else tema.APAGADO))
             d["inicio"] = activos
             avisar(("hecho", "inicio", f"{activos} activos", tema.AMBAR if activos > 8 else tema.VERDE))
@@ -591,6 +616,13 @@ class PaginaPanel(QWidget):
             except Exception:     # noqa: BLE001
                 d["drivers"] = 0
             avisar(("hecho", "drivers", f"{d['drivers']} con problema", tema.ROJO if d["drivers"] else tema.VERDE))
+            # --- espacio libre en el disco de Windows (rapido; solo se avisa si queda poco)
+            try:
+                letra = (os.environ.get("SystemDrive") or "C:")[:2]
+                uso = shutil.disk_usage(letra + "\\")
+                d["espacio"] = (letra, uso.free, uso.total)
+            except OSError:
+                d["espacio"] = None
             avisar(("ahora", "Análisis terminado."))
             return d
 
@@ -628,7 +660,7 @@ class PaginaPanel(QWidget):
                          f"{sistema.tamano_legible(ram.total)} en uso",
                          tema.ROJO if ram.porcentaje >= 85 else tema.AMBAR if ram.porcentaje >= 70
                          else tema.VERDE)
-        self.f_inicio.poner(str(d["inicio"]), "programas arrancan con Windows",
+        self.f_inicio.poner(str(d["inicio"]), "programas y tareas arrancan con Windows",
                             tema.AMBAR if d["inicio"] > 8 else tema.VERDE)
         self.f_restos.poner(str(d["restos"]), "restos seguros de programas ya borrados",
                             tema.AMBAR if d["restos"] else tema.VERDE)
@@ -644,6 +676,14 @@ class PaginaPanel(QWidget):
                          "(nunca la papelera) y libera la RAM. Lo demás se revisa en su sección, "
                          "porque ahí conviene que elijas tú.")
         self._estilo_titulo(color)
+        esp = d.get("espacio")
+        if esp and poco_espacio(esp[1], esp[2]):
+            letra, libre, total = esp
+            self.aviso_espacio.setText(f"Queda poco espacio en {letra}: {sistema.tamano_legible(libre)} "
+                                       f"libres de {sistema.tamano_legible(total)}.")
+            self.fila_espacio.show()
+        else:
+            self.fila_espacio.hide()
         self.b_arreglar.setEnabled(basura > 0 or ram.porcentaje >= 50)
         self.b_arreglar.setToolTip("" if self.b_arreglar.isEnabled() else "No hay nada que arreglar aquí.")
         self.estado.setText(getattr(self, "mensaje", ""))

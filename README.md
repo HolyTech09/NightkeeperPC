@@ -25,8 +25,9 @@ Después de cambiar el código, `construir_exe.bat` vuelve a generar `Nightkeepe
 
 ## Qué hace cada sección
 
-Cada sección tiene su color (Limpieza menta, Rendimiento ámbar, Desinstalador coral, Actualizar
-azul, Drivers violeta, Inicio cielo, Privacidad índigo, Herramientas acero) y una cabecera con sus
+Cada sección tiene su color (Limpieza menta, Espacio en disco lima, Rendimiento ámbar, Desinstalador
+coral, Actualizar azul, Drivers violeta, Inicio cielo, Privacidad índigo, Herramientas acero, Mi
+equipo fucsia) y una cabecera con sus
 datos clave, para ubicarte de un vistazo. El logo es un búho: el que cuida tu PC de noche.
 
 **Panel.** La pantalla de inicio. El botón grande *Analizar* revisa todo a la vez (basura, RAM,
@@ -35,7 +36,8 @@ calificación de salud de 0 a 100. Mientras analiza, una bitácora muestra cada 
 (cada carpeta de basura con lo que encontró, cada programa de arranque, cada resto, los drivers con
 problema) y los cinco pasos se van marcando. *Arreglar todo* borra la basura y libera la RAM; lo demás se
 revisa en su sección con el botón de cada tarjeta. *Ver historial* muestra cada limpieza con el
-espacio libre del disco antes y después, y cuánto has liberado en total.
+espacio libre del disco antes y después, y cuánto has liberado en total. Si al analizar queda
+poco espacio en el disco de Windows, te ofrece ir a *Espacio en disco*.
 
 **Limpieza.** Pulsa *Analizar* para ver cuánto ocupa cada cosa: temporales tuyos y de Windows,
 descargas viejas de Windows Update, caché de optimización de distribución, informes de errores,
@@ -67,6 +69,18 @@ contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo q
   muestra el último (en ámbar si hubo problemas); todos están en *Ver historial →
   Mantenimiento automático…*.
 
+- **Restos de Windows**: `Windows.old`, `$WINDOWS.~BT`, `$Windows.~WS`, `$WINDOWS.~Q` y `ESD`, que
+  dejan las actualizaciones grandes. Solo aparecen si existen, vienen siempre desmarcados, dicen
+  cuántos días te quedan para volver a la versión anterior y nunca se borran solos. Se borran sin
+  `takeown` ni `icacls`, para no tocar lo que hay al otro lado de sus enlaces ([docs/18](docs/18-funciones-nuevas.md)).
+
+**Espacio en disco.** ¿Qué te llena el disco? Elige un disco o una carpeta y pulsa *Analizar* (C:
+completo con medio millón de archivos tarda unos 15 segundos). Tres vistas: **Carpetas**, un árbol
+de la más grande a la más chica con su porcentaje; **Archivos grandes**, los 500 más pesados; y
+**Grandes y viejos**, los que llevan meses sin cambios (tú eliges cuántos meses y desde qué tamaño).
+Lo que elijas va a la papelera, después de preguntarte. Windows, Archivos de programa, tu carpeta de
+usuario completa y archivos como `pagefile.sys` no se pueden quitar desde aquí.
+
 **Rendimiento.**
 - *Liberar RAM*: vacía la memoria que los programas tienen apartada y no usan, igual que RAMMap
   de Microsoft. También se puede hacer en automático al pasar de cierto porcentaje. Mientras esté
@@ -79,6 +93,9 @@ contraseñas, historial ni sesiones), caché de gráficos y papelera. Marca lo q
   Además, un perfil puede **apagar WSL** (Docker, Podman y Linux, que se comen mucha RAM) y, al
   volver a *Normal*, **reabre** los programas que cerró. Antivirus, VPN, agentes de TI de la
   empresa, la terminal y WebView2 **nunca se cierran**; en *Nunca cerrar* puedes agregar otros.
+- *Archivo de hibernación*: cuánto ocupa `hiberfil.sys` y botones para **reducirlo** (pierdes
+  «Hibernar», conservas el Inicio rápido), **apagarlo** o volver a encenderlo. Siempre pregunta
+  antes y dice qué pierdes.
 
 **Desinstalador.** Lista los programas y las apps de la Tienda con su tamaño y fecha.
 - *Desinstalar* abre el desinstalador oficial y, al terminar, rastrea los restos. Con Ctrl+clic o
@@ -156,6 +173,9 @@ como estaba. *Escalonar automáticamente* abre y cierra cada programa para medir
 disco gasta al arrancar, revisa los núcleos y el tipo de disco de la PC y propone cuánto retrasar
 cada uno. En una PC sobrada propone no retrasar nada (solo harías esperar); en una vieja separa los
 pesados y deja los ligeros al entrar.
+También salen las **tareas programadas** de otros programas que corren al iniciar sesión o al prender
+la PC (actualizadores de Chrome, Edge, Brave, launchers…), con la etiqueta «Tarea» y quién las
+publica. Se activan o desactivan con la misma casilla; no se borran ni se retrasan.
 
 **Privacidad.** Interruptores para el ID de publicidad, anuncios y sugerencias de Windows,
 recomendaciones del menú Inicio, experiencias personalizadas, encuestas, Bing en la búsqueda,
@@ -164,6 +184,12 @@ estaba. Lo que ya controla tu empresa (políticas o Intune) aparece como *Lo con
 organización* y no se toca.
 
 **Herramientas.**
+- *Puntos de restauración*: la lista de puntos con su fecha, cuánto espacio ocupan y si la
+  Protección del sistema está encendida. *Crear uno ahora* (te avisa si Windows no lo creó porque ya
+  había uno de hoy), *Abrir Restaurar sistema*, *Encender la protección* si está apagada y *Borrar los
+  viejos*, que siempre conserva el más reciente. Aquí ves los puntos que NightkeeperPC crea antes de
+  tocar el registro o los drivers.
+- *¿Qué me llena el disco?*: te lleva a *Espacio en disco*.
 - *Reparaciones rápidas*: **Sin sonido** reinicia los servicios de audio. **Sin internet** limpia la
   caché DNS y restablece Winsock y TCP/IP (no borra redes Wi-Fi; hay que reiniciar). **DLL de
   juegos** revisa Visual C++ 2005–2022 (32 y 64 bits) y DirectX 9 e instala con winget los que
@@ -204,9 +230,17 @@ organización* y no se toca.
 - *Lo que decidí conservar*: lo que marcaste para que no se vuelva a proponer (restos, proyectos,
   actualizaciones). Desde ahí se devuelve a la lista.
 
+**Mi equipo.** La ficha de tu PC: Windows (edición, versión y compilación), procesador, RAM
+(tipo, velocidad y ranuras libres), gráfica con su driver, placa, BIOS y discos (SSD o disco duro).
+*Copiar ficha* la pasa al portapapeles, útil para pedir ayuda o vender la PC. En portátiles muestra
+la **salud de la batería** (cuánto le queda comparada con la de fábrica, y ciclos). En **Windows
+Update** dice si hay un reinicio pendiente, si las actualizaciones están en pausa (y hasta cuándo),
+cuándo se instaló algo por última vez y qué falta por instalar; *Buscar ahora* pregunta otra vez.
+Solo lee: no pausa, no reanuda y no instala nada.
+
 ## Instalar en otras computadoras
 
-`Instalar NightkeeperPC 1.8.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
+`Instalar NightkeeperPC 1.9.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
 nuevo) u 11 de 64 bits**; no necesita Python. Instala en Archivos de programa, crea los accesos
 del menú Inicio (y del escritorio, si se elige) y aparece en *Configuración → Aplicaciones* para
 desinstalarlo.
@@ -214,7 +248,7 @@ desinstalarlo.
 - **Mantenimiento automático**: viene marcado *cada semana*. La PC se limpia sola aunque nadie
   abra NightkeeperPC (si estaba apagada, al prenderla). Se puede cambiar a diario o mensual, o apagar.
 - Instalación sin preguntas (para varias PCs):
-  `"Instalar NightkeeperPC 1.8.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
+  `"Instalar NightkeeperPC 1.9.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
 - **Misma configuración en varias PCs**: exporta `nightkeeper.json` en una PC ya configurada y
   ponlo junto al instalador (por ejemplo en una USB): al instalar se aplica solo.
 - **USB de mantenimiento completa**: `Instalar NightkeeperPC.exe` + `nightkeeper.json` + la

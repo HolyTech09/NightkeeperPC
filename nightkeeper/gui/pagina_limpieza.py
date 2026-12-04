@@ -219,6 +219,7 @@ class PaginaLimpieza(Pagina):
         self.t.setRowCount(0)
         self.fila_de.clear()
         titulos = {"Windows": "WINDOWS", "Navegadores": "NAVEGADORES: HISTORIAL Y COOKIES",
+                   limpieza.GRUPO_RESTOS: "RESTOS DE ACTUALIZACIONES DE WINDOWS",
                    "Apps": "CACHÉ DE APPS",
                    "Programación": "PROGRAMACIÓN (CACHÉS DE PAQUETES Y HERRAMIENTAS)",
                    limpiadores.GRUPO: "OTROS PROGRAMAS (WINAPP2.INI, COMUNIDAD, CC BY-SA 4.0)",
@@ -236,7 +237,10 @@ class PaginaLimpieza(Pagina):
                 cab.setBackground(tema.con_alfa(C1, 0.06))
                 fuente = cab.font()
                 fuente.setBold(True)
-                fuente.setPointSizeF(fuente.pointSizeF() * 0.85)
+                if fuente.pixelSize() > 0:          # la app fija la letra en pixeles (tema.aplicar)
+                    fuente.setPixelSize(max(9, round(fuente.pixelSize() * 0.85)))
+                elif fuente.pointSizeF() > 0:
+                    fuente.setPointSizeF(fuente.pointSizeF() * 0.85)
                 cab.setFont(fuente)
                 self.t.setItem(f, COL_NOMBRE, cab)
                 self.t.setSpan(f, 0, 1, 4)
@@ -244,7 +248,8 @@ class PaginaLimpieza(Pagina):
             self.t.insertRow(f)
             self.fila_de[i] = f
             puede = self.admin or not c.requiere_admin
-            marcada = marcas.get(c.clave, c.marcada)
+            # lo que lleva advertencia y no se recuerda (Windows.old…) siempre empieza desmarcado
+            marcada = marcas.get(c.clave, c.marcada) if c.recordar_marca else c.marcada
             it = celda(c.nombre, tooltip=c.descripcion, check=marcada and puede)
             if not puede:
                 it.setFlags(Qt.NoItemFlags)
@@ -429,8 +434,16 @@ class PaginaLimpieza(Pagina):
         if not filas:
             return
         nombres = "\n".join(f"•  {self.categorias[i].nombre}" for i in filas)
-        if not preguntar(self, "Limpiar", f"Se va a borrar:\n\n{nombres}\n\n¿Continuar?",
-                         si="Limpiar"):
+        avisos = [self.categorias[i] for i in filas if self.categorias[i].advertencia]
+        if avisos:
+            # Windows.old y compañía: aviso propio, botón rojo y «Cancelar» por defecto
+            texto = (f"Se va a borrar:\n\n{nombres}\n\nAntes de seguir:\n\n"
+                     + "\n\n".join(f"•  {c.nombre}: {c.advertencia}" for c in avisos)
+                     + "\n\nEsto no va a la papelera. ¿Borrar de todos modos?")
+            if not preguntar(self, "Limpiar", texto, si="Borrar", peligro=True):
+                return
+        elif not preguntar(self, "Limpiar", f"Se va a borrar:\n\n{nombres}\n\n¿Continuar?",
+                           si="Limpiar"):
             return
         self._bloquear(True)
         self.ocupado("Limpiando…")
@@ -448,7 +461,9 @@ class PaginaLimpieza(Pagina):
                 f"{c.nombre}" for _, c, _ in trabajos])
             return total
 
-        en_fondo(trabajo, self._fin_limpieza, self._fallo, self._avance_limpieza)
+        # «ocupado»: si cierras la app a media limpieza (borrar Windows.old tarda), te avisa
+        en_fondo(trabajo, self._fin_limpieza, self._fallo, self._avance_limpieza,
+                 ocupado="Limpieza")
 
     def _avance_limpieza(self, dato):
         fase, i, r = dato

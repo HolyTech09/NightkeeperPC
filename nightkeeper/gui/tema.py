@@ -48,6 +48,8 @@ SECCIONES = {
     "inicio":        ("#38BDF8", "#0891B2", "#FFFFFF"),   # cielo
     "privacidad":    ("#818CF8", "#4338CA", "#FFFFFF"),   # indigo
     "herramientas":  ("#CBD5E1", "#64748B", "#0B1020"),   # acero
+    "espacio":       ("#A3E635", "#65A30D", "#0F1A03"),   # lima (lejos del VERDE esmeralda de «bien»)
+    "equipo":        ("#E879F9", "#C026D3", "#1A0420"),   # fucsia, entre el violeta y el coral
 }
 
 
@@ -124,7 +126,7 @@ QLabel#marca {{ font-family: "{titulos}"; font-size: 19px; font-weight: 700; }}
 QLabel#marcaSub {{ font-size: 10px; color: {ACENTO}; letter-spacing: 2px; }}
 QPushButton#nav {{
     background: transparent; border: 1px solid transparent; border-radius: 10px; text-align: left;
-    padding: 0 14px; min-height: 40px; color: {SUAVE}; font-size: 13px; font-weight: 500;
+    padding: 0 14px; min-height: 34px; color: {SUAVE}; font-size: 13px; font-weight: 500;
 }}
 QPushButton#nav:hover {{ background: {VIDRIO}; border-color: {BORDE_VIDRIO}; }}
 QPushButton#nav:checked {{

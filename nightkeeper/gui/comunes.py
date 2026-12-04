@@ -352,7 +352,8 @@ class Cabecera(QFrame):
 
 ICONOS = {"limpieza": "limpieza", "rendimiento": "rendimiento", "desinstalador": "desinstalador",
           "actualizar": "actualizar", "drivers": "drivers", "inicio": "inicio",
-          "privacidad": "privacidad", "herramientas": "herramientas", "panel": "panel"}
+          "privacidad": "privacidad", "herramientas": "herramientas", "panel": "panel",
+          "espacio": "espacio", "equipo": "equipo"}
 
 
 class Pagina(QWidget):

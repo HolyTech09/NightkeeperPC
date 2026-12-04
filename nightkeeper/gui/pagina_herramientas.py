@@ -2,15 +2,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtCore import QByteArray, QRectF, Qt, Signal
 from PySide6.QtGui import QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit,
-                               QVBoxLayout)
+                               QSizePolicy, QVBoxLayout)
 
 from ..core import arreglos, discos, historial, proyectos
 from ..core import herramientas as her
 from ..core import perfil, sistema
+from ..core import restauracion as rest
 from . import efectos, tema
 from .comunes import Pagina, boton, celda, en_fondo, informar, preguntar, tabla
 
@@ -31,6 +32,8 @@ _TRAZOS = {
     "comprimir": '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
     "exportar": '<path d="M12 15V3M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
     "marcador": '<path d="M6 4h12v17l-6-4-6 4z"/>',
+    "restaurar": '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5"/>'
+                 '<path d="M12 7.5V12l3 2"/>',
     "optimizar": '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/><path d="M7 17h.01M17 17h.01"/>',
     # respaldo por si efectos cambia sus nombres internos (llave de la seccion)
     "llave": '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 '
@@ -141,7 +144,303 @@ def texto_papelera(r, total: int, que: str = "accesos") -> str:
     return "Algunos no se pudieron mandar a la papelera."
 
 
+class TarjetaRestauracion(QFrame):
+    """Tarjeta «Puntos de restauración»: la lista de puntos, si la protección está encendida en C:,
+    cuánto ocupan, y crear / abrir Restaurar sistema / borrar los viejos / encender la protección.
+    Lee al abrir la sección (PaginaHerramientas.showEvent), en segundo plano."""
+
+    FILAS_VISIBLES = 5
+
+    def __init__(self, pagina: Pagina, admin: bool):
+        super().__init__()
+        self.pagina, self.admin = pagina, admin
+        self.datos: rest.Estado | None = None
+        self.trabajando = False
+        self.setObjectName("ficha")
+        self.setProperty("ancha", True)
+        c = QHBoxLayout(self)
+        c.setContentsMargins(14, 12, 14, 12)
+        c.setSpacing(12)
+        ico = QLabel()
+        ico.setPixmap(_mosaico("restaurar"))
+        ico.setFixedSize(36, 36)
+        c.addWidget(ico, 0, Qt.AlignTop)
+        izq = QVBoxLayout()
+        izq.setSpacing(4)
+        c.addLayout(izq, 1)
+
+        arriba = QHBoxLayout()
+        arriba.setSpacing(10)
+        t = QLabel("Puntos de restauración")
+        t.setObjectName("total")
+        arriba.addWidget(t)
+        self.pastilla = QLabel("")
+        self.pastilla.hide()
+        arriba.addWidget(self.pastilla, 0, Qt.AlignVCenter)
+        arriba.addStretch(1)
+        izq.addLayout(arriba)
+        d = QLabel("Fotos de Windows para volver atrás si algo falla después de instalar un driver, un "
+                   "programa o una actualización. NightkeeperPC crea uno antes de tocar drivers o el "
+                   "registro.")
+        d.setObjectName("tenue")
+        d.setWordWrap(True)
+        izq.addWidget(d)
+
+        self.espacio = QLabel("")
+        self.espacio.setObjectName("tenue")
+        self.espacio.setWordWrap(True)
+        self.espacio.hide()
+        izq.addWidget(self.espacio)
+
+        fila_estado = QHBoxLayout()
+        fila_estado.setSpacing(8)
+        self.estado = QLabel("")
+        self.estado.setWordWrap(True)
+        self.estado.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self.b_reintentar = boton("Reintentar")
+        self.b_reintentar.hide()
+        fila_estado.addWidget(self.estado, 1)
+        fila_estado.addWidget(self.b_reintentar, 0, Qt.AlignVCenter)
+        izq.addSpacing(2)
+        izq.addLayout(fila_estado)
+
+        self.t = tabla(["N.º", "Fecha", "Descripción", "Tipo"], estirar=2)
+        self.t.hide()
+        izq.addWidget(self.t)
+
+        acciones = QHBoxLayout()
+        acciones.setSpacing(6)
+        self.b_crear = boton("Crear uno ahora", principal=True)
+        self.b_abrir = boton("Abrir Restaurar sistema")
+        self.b_activar = boton("Encender la protección")
+        self.b_activar.hide()
+        self.b_borrar = boton("Borrar los viejos", peligro=True)
+        for b in (self.b_crear, self.b_abrir, self.b_activar):
+            acciones.addWidget(b)
+        acciones.addStretch(1)
+        acciones.addWidget(self.b_borrar)
+        izq.addSpacing(6)
+        izq.addLayout(acciones)
+
+        self.b_crear.clicked.connect(self.crear)
+        self.b_abrir.clicked.connect(self.abrir)
+        self.b_activar.clicked.connect(self.activar)
+        self.b_borrar.clicked.connect(self.borrar)
+        self.b_reintentar.clicked.connect(self.cargar)
+        self._poner_estado("Se leen al abrir esta sección.", tema.TENUE)
+        self._botones()
+
+    # ------------------------------------------------------------ estado visible
+    def _poner_estado(self, texto: str, color: str = "", reintentar: bool = False):
+        self.estado.setText(texto)
+        self.estado.setStyleSheet(f"color: {color or tema.SUAVE}; font-size: 12px;")
+        self.estado.setVisible(bool(texto))
+        self.b_reintentar.setVisible(reintentar)
+
+    def _pastilla(self, texto: str, color: str, ayuda: str = ""):
+        self.pastilla.setText(texto)
+        self.pastilla.setToolTip(ayuda)
+        self.pastilla.setStyleSheet(
+            f"color: {color}; background: {tema.rgba(color, 0.12)}; border: 1px solid "
+            f"{tema.rgba(color, 0.40)}; border-radius: 9px; padding: 1px 9px; font-size: 11px; "
+            "font-weight: 700;")
+        self.pastilla.show()
+
+    def _botones(self):
+        """Habilita cada botón según lo leído; con una tarea en curso, ninguno."""
+        e, libre = self.datos, not self.trabajando
+        apagada = e is not None and e.protegido is False
+        sin_admin = "Necesita abrir NightkeeperPC como administrador."
+        self.b_abrir.setEnabled(libre)
+        self.b_crear.setEnabled(libre and self.admin and e is not None and not apagada)
+        self.b_crear.setToolTip(sin_admin if not self.admin else
+                                "Primero enciende la protección del sistema." if apagada else
+                                "Windows deja crear uno cada 24 horas.")
+        self.b_activar.setVisible(apagada)
+        self.b_activar.setEnabled(libre and self.admin)
+        self.b_activar.setToolTip(sin_admin if not self.admin else "")
+        viejas = len(e.viejas) if e is not None and not e.error_puntos else 0
+        # con la protección apagada su lugar lo toma «Encender la protección» (y no hay qué borrar)
+        self.b_borrar.setVisible(not apagada or viejas > 0)
+        self.b_borrar.setEnabled(libre and self.admin and viejas > 0)
+        self.b_borrar.setText(f"Borrar los viejos ({viejas})" if viejas else "Borrar los viejos")
+        self.b_borrar.setToolTip(sin_admin if not self.admin else
+                                 "Borra todos menos el más reciente." if viejas else
+                                 "No hay puntos viejos: siempre se conserva el más reciente.")
+        self.b_reintentar.setEnabled(libre)
+
+    # ------------------------------------------------------------ leer
+    def cargar(self):
+        if self.trabajando:
+            return
+        self.trabajando = True
+        self._botones()
+        self._poner_estado("Leyendo puntos de restauración…", tema.TENUE)
+        en_fondo(lambda _: rest.leer(), self._leido, self._no_leido)
+
+    def _no_leido(self, texto: str):
+        self.trabajando = False
+        self.datos = None
+        self.t.hide()
+        self.espacio.hide()
+        self.pastilla.hide()
+        lineas = (texto or "").strip().splitlines()
+        primera = lineas[0][:160] if lineas else ""
+        self._poner_estado("No se pudieron leer los puntos de restauración." +
+                           (f" {primera}" if primera else ""), tema.ROJO, reintentar=True)
+        self.estado.setToolTip(texto)
+        self.pagina.cabecera.dato("restauracion", "Sin leer", "restauración", color=tema.TENUE,
+                                  tooltip="No se pudieron leer los puntos de restauración.")
+        self._botones()
+
+    def _leido(self, e: rest.Estado):
+        self.trabajando = False
+        self.datos = e
+        self.estado.setToolTip("")
+        if e.protegido is True:
+            self._pastilla("Protección encendida", tema.VERDE,
+                           "Windows guarda puntos de restauración del disco C:.")
+        elif e.protegido is False:
+            self._pastilla("Protección apagada", tema.AMBAR,
+                           "Windows no guarda puntos de restauración del disco C:.")
+        else:
+            self.pastilla.hide()
+        self.espacio.setText(rest.texto_espacio(e))
+        self.espacio.setVisible(e.protegido is not False or e.usado > 0)
+        if e.error_puntos:
+            self.t.hide()
+            if not self.admin:
+                texto = "Para ver los puntos hay que abrir NightkeeperPC como administrador."
+            else:
+                texto = f"Windows no dejó leer la lista. {e.error_puntos.splitlines()[0][:160]}"
+            self._poner_estado(texto, tema.AMBAR, reintentar=self.admin)
+            self.estado.setToolTip(e.error_puntos)
+        elif not e.puntos:
+            self.t.hide()
+            if e.protegido is False:
+                self._poner_estado("La protección del sistema está apagada en C:, así que Windows no "
+                                   "guarda puntos. Enciéndela para poder volver atrás si algo falla.",
+                                   tema.AMBAR)
+            else:
+                self._poner_estado("No hay puntos de restauración. Crea uno antes de cambios grandes.",
+                                   tema.SUAVE)
+        else:
+            self._llenar(e.puntos)
+            self._poner_estado("", "")
+        self._dato_cabecera(e)
+        self._botones()
+
+    def _llenar(self, puntos: list):
+        t = self.t
+        t.setRowCount(len(puntos))
+        c1 = tema.seccion("herramientas")[0]
+        for i, p in enumerate(puntos):
+            ayuda = "El más reciente: «Borrar los viejos» lo conserva." if i == 0 else ""
+            t.setItem(i, 0, celda(str(p.numero), orden=p.numero, derecha=True, tooltip=ayuda))
+            t.setItem(i, 1, celda(p.fecha_texto, tooltip=ayuda, color=c1 if i == 0 else ""))
+            t.setItem(i, 2, celda(p.descripcion, tooltip=p.descripcion))
+            t.setItem(i, 3, celda(p.tipo_texto, tooltip=p.tipo_texto))
+        filas = min(len(puntos), self.FILAS_VISIBLES)
+        alto = (t.horizontalHeader().sizeHint().height()
+                + filas * t.verticalHeader().defaultSectionSize() + 6)
+        t.setFixedHeight(alto)
+        t.show()
+
+    def _dato_cabecera(self, e: rest.Estado):
+        cab = self.pagina.cabecera
+        if e.protegido is False:
+            cab.dato("restauracion", "Apagada", "restauración", color=tema.AMBAR,
+                     tooltip="La protección del sistema está apagada en C:.")
+        elif e.error_puntos:
+            cab.dato("restauracion", "Sin leer", "restauración", color=tema.TENUE,
+                     tooltip="No se pudieron leer los puntos de restauración.")
+        elif not e.puntos:
+            cab.dato("restauracion", "Ninguno", "restauración", color=tema.AMBAR,
+                     tooltip="No hay puntos de restauración.")
+        else:
+            ult = e.puntos[0]
+            cab.dato("restauracion", rest.texto_cantidad(len(e.puntos)), "restauración", color="",
+                     tooltip=f"El más reciente: {ult.fecha_texto} · {ult.descripcion}\n"
+                             f"{rest.texto_espacio(e)}")
+
+    # ------------------------------------------------------------ acciones
+    def _empezar(self, texto: str):
+        self.trabajando = True
+        self._botones()
+        self._poner_estado(texto, tema.TENUE)
+
+    def _fallo(self, texto: str):
+        self.trabajando = False
+        if self.datos is not None:
+            self._leido(self.datos)            # vuelve a mostrar lo que había
+        else:
+            self._botones()
+        informar(self, "Puntos de restauración", texto, error=True)
+
+    def crear(self):
+        self._empezar("Creando un punto de restauración… Puede tardar un par de minutos.")
+
+        def fin(r):
+            ok, mensaje = r
+            self.trabajando = False
+            informar(self, "Puntos de restauración", mensaje, error=not ok)
+            self.cargar()
+
+        en_fondo(lambda _: rest.crear_ahora(), fin, self._fallo, ocupado="Crear punto de restauración")
+
+    def abrir(self):
+        try:
+            rest.abrir_restaurar_sistema()
+        except OSError as e:
+            informar(self, "Restaurar sistema", str(e), error=True)
+
+    def activar(self):
+        if not preguntar(self, "Protección del sistema",
+                         "Windows empezará a guardar puntos de restauración del disco C: (antes de "
+                         "actualizaciones, drivers y programas). Ocupan algo de espacio, y Windows "
+                         "borra los más viejos cuando hace falta.\n\n¿Encenderla?",
+                         si="Encender", no="No"):
+            return
+        self._empezar("Encendiendo la protección del sistema…")
+
+        def fin(r):
+            ok, mensaje = r
+            self.trabajando = False
+            if ok:
+                mensaje += "\n\nYa puedes crear un punto con «Crear uno ahora»."
+            informar(self, "Protección del sistema", mensaje, error=not ok)
+            self.cargar()
+
+        en_fondo(lambda _: rest.activar_proteccion(), fin, self._fallo)
+
+    def borrar(self):
+        e = self.datos
+        if e is None or e.error_puntos or not e.viejas or self.trabajando:
+            return
+        viejas = e.viejas
+        if not preguntar(self, "Borrar puntos de restauración", rest.texto_confirmar_borrado(e),
+                         si=f"Borrar {len(viejas)}", no="No", peligro=True):
+            return
+        ids = [i.id for i in viejas]
+        self._empezar("Borrando puntos viejos…")
+
+        def fin(r):
+            borradas, errores = r
+            self.trabajando = False
+            texto = ("Listo: se borraron los puntos viejos. Queda el más reciente."
+                     if borradas == len(ids) else f"Se borraron {borradas} de {len(ids)}.")
+            if errores:
+                texto += "\n\nNo se pudo con:\n" + "\n".join(errores[:10])
+            informar(self, "Puntos de restauración", texto, error=bool(errores) and not borradas)
+            self.cargar()
+
+        en_fondo(lambda avisar: rest.borrar_viejos(ids, avisar), fin, self._fallo,
+                 lambda t: self.estado.setText(str(t)), ocupado="Borrar puntos de restauración")
+
+
 class PaginaHerramientas(Pagina):
+    ir_a = Signal(str)          # nombre de otra seccion a la que llevar (p. ej. «Espacio en disco»)
+
     def __init__(self):
         super().__init__("Herramientas", "Arreglos que Windows ya trae escondidos en comandos, y "
                          "espacio que se queda atrapado en proyectos, discos virtuales y OneDrive.", seccion="herramientas")
@@ -167,8 +466,11 @@ class PaginaHerramientas(Pagina):
         self.b_firmas = boton("Revisar")
         self.b_duplicados = boton("Buscar")
         self.b_dup_otra = boton("Otra carpeta…")
+        self.b_espacio = boton("Abrir")
+        self.b_espacio.setToolTip("Te lleva a «Espacio en disco»")
 
         sin_admin = "" if self.admin else "Necesitan abrir NightkeeperPC como administrador."
+        self.restauracion = TarjetaRestauracion(self, self.admin)
         self.f_salud = _herramienta("disco", "Salud de los discos",
                                     "Estado, temperatura, desgaste y errores de cada disco, para cambiarlo "
                                     "antes de que falle. «Buscar errores» revisa el sistema de archivos sin "
@@ -192,6 +494,10 @@ class PaginaHerramientas(Pagina):
                              "existen.", self.b_accesos),
             ]),
             ("Recuperar espacio", "", [
+                _herramienta("espacio", "¿Qué me llena el disco?",
+                             "Un mapa de tus carpetas de la más grande a la más chica, los archivos más "
+                             "grandes y los que llevan meses sin usarse. Lo que quites va a la papelera.",
+                             self.b_espacio),
                 _herramienta("copias", "Archivos duplicados",
                              "Archivos de 1 MB o más con el mismo contenido en Documentos, Descargas, "
                              "Escritorio, Imágenes y Videos. Se conserva uno de cada grupo y el resto va a "
@@ -210,6 +516,7 @@ class PaginaHerramientas(Pagina):
                              "proyectos viejos. Se descarga sola al abrirla.", self.b_onedrive),
             ]),
             ("Windows a fondo", sin_admin, [
+                self.restauracion,
                 _herramienta("ventana", "Reparar Windows",
                              "Revisa y repara archivos del sistema dañados (DISM + SFC). Tarda de 15 a 45 "
                              "minutos y necesita internet.", self.b_reparar),
@@ -237,7 +544,10 @@ class PaginaHerramientas(Pagina):
         # con muchas tarjetas no caben en ventanas bajas: se desplazan en vez de aplastarse
         from PySide6.QtWidgets import QScrollArea, QWidget
         contenido = QWidget()
-        contenido.setStyleSheet("background: transparent;")
+        # con selector: «background: transparent» suelto se hereda a todos los hijos y les quita el
+        # fondo a los botones (los de peligro se veian sin rojo y los principales sin degradado)
+        contenido.setObjectName("cajaHerramientas")
+        contenido.setStyleSheet("QWidget#cajaHerramientas { background: transparent; }")
         caja = QVBoxLayout(contenido)
         caja.setContentsMargins(0, 0, 8, 4)
         caja.setSpacing(8)
@@ -267,7 +577,8 @@ class PaginaHerramientas(Pagina):
         self.desplazar.setFrameShape(QFrame.NoFrame)
         self.desplazar.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.desplazar.setStyleSheet("QScrollArea { background: transparent; }")
-        self.desplazar.viewport().setStyleSheet("background: transparent;")
+        self.desplazar.viewport().setObjectName("vistaHerramientas")
+        self.desplazar.viewport().setStyleSheet("QWidget#vistaHerramientas { background: transparent; }")
         self.desplazar.setWidget(contenido)
         self.capa.addWidget(self.desplazar, 2)
 
@@ -312,11 +623,26 @@ class PaginaHerramientas(Pagina):
         self.b_firmas.clicked.connect(self.ver_firmas)
         self.b_duplicados.clicked.connect(lambda: self.buscar_duplicados(None))
         self.b_dup_otra.clicked.connect(self.duplicados_otra)
+        self.b_espacio.clicked.connect(lambda: self.ir_a.emit("Espacio en disco"))
         self.b_accion.clicked.connect(self.accion)
         self.t.itemChanged.connect(lambda *_: self._contar())
         self._bloquear(False)
         self.cabecera.dato("herramientas", str(n_herramientas), "herramientas")
         self._dato_salud_guardada()
+        self.cabecera.dato("restauracion", "…", "restauración", color=tema.TENUE,
+                           tooltip="Leyendo los puntos de restauración…")
+        self._restauracion_leida = False
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not self._restauracion_leida:      # se lee al abrir la seccion, no al arrancar la app
+            self._restauracion_leida = True
+            self.restauracion.cargar()
+
+    def ir_a_restauracion(self):
+        """Lleva a la tarjeta «Puntos de restauración» (para enlazarla desde el Panel)."""
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: self.desplazar.ensureWidgetVisible(self.restauracion, 0, 40))
 
     # ------------------------------------------------------------ datos de la cabecera
     def _dato_salud_guardada(self):

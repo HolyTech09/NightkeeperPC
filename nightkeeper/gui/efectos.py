@@ -100,6 +100,9 @@ _TRAZOS = {
                   '<path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/>',
     "privacidad": '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/>'
                   '<path d="M9.5 12a2.5 2.5 0 0 1 5 0v0"/><rect x="9" y="12" width="6" height="4.5" rx="1"/>',
+    "espacio": '<path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 2.6A9 9 0 0 1 21.4 9H15z"/>',
+    "equipo": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'
+              '<rect x="9.5" y="7.5" width="5" height="5" rx="1"/>',
     "minimizar": '<path d="M6 12h12"/>',
     "maximizar": '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
     "restaurar": '<rect x="5" y="9" width="10" height="10" rx="1.5"/><path d="M9 9V6.5A1.5 1.5 0 0 1 '

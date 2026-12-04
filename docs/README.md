@@ -23,6 +23,7 @@ discusión, amenazas a la validez). Todo lo medido es reproducible con los scrip
 | 15 | [Informe del mantenimiento, firmas de lo que corre solo y archivos duplicados](15-informe-firmas-y-duplicados.md) | diseño + prueba |
 | 16 | [Drivers sin Windows Update y bitácora del análisis](16-drivers-sin-windows-update-y-bitacora.md) | diseño + prueba |
 | 17 | [Identidad por sección y logo nuevo](17-identidad-por-seccion-y-logo.md) | diseño + prueba |
+| 18 | [Funciones nuevas de la 1.9: espacio, mi equipo, restauración, restos de Windows, hibernación y tareas de inicio](18-funciones-nuevas.md) | diseño + prueba |
 
 **Cómo leerla.** Si vienes a usar el programa, basta el [README](../README.md). Si vienes a
 construir algo parecido, empieza por el 8. Si vienes por la parte de optimización, el 5 y el 6.

@@ -42,7 +42,8 @@ def candidatos(elementos: list[inicio.Elemento] | None = None) -> list[inicio.El
     salida = []
     windir = os.environ.get("WINDIR", r"C:\Windows").lower()
     for e in (inicio.listar() if elementos is None else elementos):
-        if not e.activo:
+        # las tareas de otros programas solo se activan o desactivan: no se miden ni se retrasan
+        if not e.activo or e.subclave == "Tarea":
             continue
         texto = (e.nombre + " " + e.comando).lower()
         exe = inicio.partir(e.comando)[0].lower()

@@ -17,6 +17,8 @@ from .comunes import en_fondo, preguntar, tareas_ocupadas, teclado
 from .pagina_actualizar import PaginaActualizar
 from .pagina_desinstalador import PaginaDesinstalador
 from .pagina_drivers import PaginaDrivers
+from .pagina_equipo import PaginaEquipo
+from .pagina_espacio import PaginaEspacio
 from .pagina_herramientas import PaginaHerramientas
 from .pagina_inicio import PaginaInicio
 from .pagina_limpieza import PaginaLimpieza
@@ -28,6 +30,11 @@ BORDE_REDIMENSION = 6
 # 1366x768 al 125 % deja unos 1092x566 utiles (sin la barra de tareas): la ventana minima cabe ahi
 MINIMO = (1060, 560)
 INACTIVO_MAX = 120          # segundos sin tocar la PC: despues no se avisa (nadie lo veria)
+
+
+def atajo(indice: int) -> str:
+    """Tecla del atajo Ctrl+N de la seccion `indice`: 1..9, luego 0; las demas no tienen."""
+    return str(indice + 1) if indice < 9 else "0" if indice == 9 else ""
 
 
 def aviso_de_corrida(c: dict | None, avisada: str, ahora: datetime) -> tuple[str, str, str] | None:
@@ -234,7 +241,7 @@ class VentanaPrincipal(QMainWindow):
         lateral.setFixedWidth(236)
         lc = QVBoxLayout(lateral)
         lc.setContentsMargins(16, 14, 16, 14)       # compacta: debe caber en 560 de alto (ver MINIMO)
-        lc.setSpacing(4)
+        lc.setSpacing(2)            # 11 secciones: el menu cabe en 560 de alto con botones de 34
         marca = QHBoxLayout()
         logo = QLabel()
         logo.setPixmap(efectos.pintar_logo(36))
@@ -250,29 +257,33 @@ class VentanaPrincipal(QMainWindow):
         marca.addSpacing(6)
         marca.addLayout(textos, 1)
         lc.addLayout(marca)
-        lc.addSpacing(14)
+        lc.addSpacing(10)
 
         self.rendimiento = PaginaRendimiento()
         self.desinstalador = PaginaDesinstalador()
         self.panel = PaginaPanel()
         self.herramientas = PaginaHerramientas()
+        self.espacio = PaginaEspacio()
         self.pilas = QStackedWidget()
         self.paginas = [("Panel", "panel", self.panel),
                         ("Limpieza", "limpieza", PaginaLimpieza()),
+                        ("Espacio en disco", "espacio", self.espacio),
                         ("Rendimiento", "rendimiento", self.rendimiento),
                         ("Desinstalador", "desinstalador", self.desinstalador),
                         ("Actualizar programas", "actualizar", PaginaActualizar()),
                         ("Drivers", "drivers", PaginaDrivers()),
                         ("Inicio de Windows", "inicio", PaginaInicio()),
                         ("Privacidad", "privacidad", PaginaPrivacidad()),
-                        ("Herramientas", "herramientas", self.herramientas)]
+                        ("Herramientas", "herramientas", self.herramientas),
+                        ("Mi equipo", "equipo", PaginaEquipo())]
         grupo = QButtonGroup(self)
         self.botones: list[QPushButton] = []
         for i, (nombre, ico, pagina) in enumerate(self.paginas):
             self.pilas.addWidget(Desplazable(pagina))
             b = teclado(QPushButton("  " + nombre))
             b.setObjectName("nav")
-            b.setToolTip(f"{nombre} (Ctrl+{i + 1})")
+            tecla = atajo(i)
+            b.setToolTip(f"{nombre} (Ctrl+{tecla})" if tecla else nombre)
             b.setAccessibleName(nombre)
             b.setCheckable(True)
             b.setProperty("seccion", ico)
@@ -283,13 +294,15 @@ class VentanaPrincipal(QMainWindow):
             grupo.addButton(b)
             lc.addWidget(b)
             self.botones.append(b)
-            QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self, lambda k=i: self.ir_a(k))
+            if tecla:
+                QShortcut(QKeySequence(f"Ctrl+{tecla}"), self, lambda k=i: self.ir_a(k))
         self.botones[0].setChecked(True)
         self.pilas.currentChanged.connect(self._color_de_seccion)
         lc.addStretch(1)
         if not sistema.es_admin():
-            aviso = QLabel("Sin permisos de administrador: algunas funciones están desactivadas. "
-                           "Ciérralo y ábrelo otra vez aceptando el aviso de Windows.")
+            # corto: con 11 secciones el menu debe seguir cabiendo en 560 de alto
+            aviso = QLabel("Sin administrador: algunas funciones están apagadas.")
+            aviso.setToolTip("Ciérralo y ábrelo otra vez aceptando el aviso de Windows.")
             aviso.setObjectName("avisoAdmin")
             aviso.setWordWrap(True)
             lc.addWidget(aviso)
@@ -317,6 +330,7 @@ class VentanaPrincipal(QMainWindow):
         raiz.setFocus(Qt.OtherFocusReason)
 
         self.panel.ir_a.connect(self.ir_a_nombre)
+        self.herramientas.ir_a.connect(self.ir_a_nombre)
         self._bandeja()
         self._vigilar_instalaciones()
         self.version_nueva: dict | None = None
@@ -346,9 +360,14 @@ class VentanaPrincipal(QMainWindow):
         self.pilas.setCurrentIndex(indice)
 
     def ir_a_nombre(self, nombre: str) -> None:
-        """Nombre de una pagina, o «Salud de los discos» (Herramientas, en esa tarjeta)."""
+        """Nombre de una pagina, o «Salud de los discos» / «Puntos de restauración» (Herramientas,
+        en esa tarjeta)."""
         if nombre == "Salud de los discos":
             self.ir_a_salud()
+            return
+        if nombre == "Puntos de restauración":
+            self.ir_a_nombre("Herramientas")
+            self.herramientas.ir_a_restauracion()
             return
         for i, (n, _, _) in enumerate(self.paginas):
             if n == nombre:

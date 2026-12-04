@@ -30,9 +30,17 @@ class Elemento:
     origen: str              # texto para el usuario
     activo: bool
     colmena: int             # donde vive su aprobacion
-    subclave: str            # «Run», «Run32» o «StartupFolder»
+    subclave: str            # «Run», «Run32», «StartupFolder», «Retrasado» o «Tarea»
     ruta_archivo: str = ""   # para los accesos de la carpeta Inicio
     retraso: int = 0         # segundos, solo los de «Retrasado»
+    tarea: str = ""          # ruta completa de la tarea («\Carpeta\Nombre»), solo las «Tarea»
+    disparo: str = ""        # «sesion» o «arranque», solo las «Tarea»
+    editor: str = ""         # quien firma el programa (o el autor de la tarea), solo las «Tarea»
+
+    @property
+    def es_tarea(self) -> bool:
+        """Tarea programada de otro programa (no las de inicio retrasado de NightkeeperPC)."""
+        return self.subclave == "Tarea"
 
     @property
     def ejecutable(self) -> str:
@@ -80,7 +88,10 @@ def _carpetas_inicio() -> list[tuple[Path, int, str]]:
              "Carpeta Inicio (todos los usuarios)")]
 
 
-def listar() -> list[Elemento]:
+def listar(tareas: bool = True, editores: bool = False) -> list[Elemento]:
+    """Todo lo que arranca solo. `tareas`: incluye las tareas programadas de otros programas que
+    corren al iniciar sesion o al arrancar. `editores`: verifica la firma de esas tareas para
+    decir quien las publica (lee los archivos: solo para la pagina, no para el Panel)."""
     elementos = []
     for colmena, ruta, sub, origen in ((HKCU, RUN, "Run", "Registro (tu usuario)"),
                                        (HKLM, RUN, "Run", "Registro (todos los usuarios)"),
@@ -100,6 +111,11 @@ def listar() -> list[Elemento]:
                 elementos.append(Elemento(f.stem, str(f), origen, aprob.get(f.name.lower(), True),
                                           colmena, "StartupFolder", str(f)))
     elementos += _retrasados()
+    if tareas:
+        try:
+            elementos += tareas_al_iniciar(editores)
+        except Exception:     # noqa: BLE001 - si no se pueden leer, el resto de la lista sirve igual
+            pass
     return sorted(elementos, key=lambda e: e.nombre.lower())
 
 
@@ -113,6 +129,9 @@ def cambiar(e: Elemento, activar: bool) -> None:
         accion = "Enable" if activar else "Disable"
         _ps(f"{accion}-ScheduledTask -TaskPath {_q(TAREAS)} -TaskName {_q(e.nombre)} | Out-Null")
         e.activo = activar
+        return
+    if e.es_tarea:
+        cambiar_tarea(e, activar)
         return
     nombre_valor = Path(e.ruta_archivo).name if e.ruta_archivo else e.nombre
     dato = (b"\x02" + b"\x00" * 11) if activar else (b"\x03" + b"\x00" * 3
@@ -278,6 +297,9 @@ def _ruta_run(e: Elemento) -> str:
 def retrasar(e: Elemento, segundos: int) -> None:
     """Saca `e` del inicio normal y lo abre una tarea `segundos` despues de entrar."""
     from . import sistema
+    if e.es_tarea:
+        raise ValueError(f"«{e.nombre}» es una tarea programada de otro programa: no se puede "
+                         "retrasar, solo activar o desactivar.")
     if e.subclave == "Retrasado":
         crear_retrasado(e.nombre, e.comando, segundos)            # solo cambia el tiempo
         return
@@ -308,6 +330,8 @@ def retrasar(e: Elemento, segundos: int) -> None:
 
 def quitar_retraso(e: Elemento) -> None:
     """Devuelve el programa al inicio normal y borra la tarea."""
+    if e.subclave != "Retrasado":
+        raise ValueError(f"«{e.nombre}» no tiene inicio retrasado.")   # nunca borrar tareas ajenas
     g = _guardados()
     o = g.get(e.nombre)
     if o and o.get("tipo") == "registro":
@@ -320,3 +344,201 @@ def quitar_retraso(e: Elemento) -> None:
         "-ErrorAction SilentlyContinue")
     g.pop(e.nombre, None)
     _guardar(g)
+
+
+# ---------------------------------------------------------------- tareas de otros programas
+# Muchos actualizadores (Google, Brave, Edge, Adobe) y launchers no usan «Run»: se instalan como
+# tareas programadas que corren al iniciar sesion o al arrancar Windows. Se muestran en la misma
+# lista y se desactivan con Disable-ScheduledTask, que es reversible y no borra nada.
+DISPAROS = {"LogonTrigger": "sesion", "BootTrigger": "arranque"}
+TEXTO_DISPARO = {"sesion": "al iniciar sesión", "arranque": "al arrancar Windows"}
+# las de Windows y las propias (inicio retrasado, limpieza programada) no se muestran aqui
+EXCLUIDAS = ("\\microsoft\\", "\\nightkeeperpc\\", "\\cleanpc\\")
+SISTEMA = ("s-1-5-18", "system", "nt authority\\system")
+_GUID = re.compile(r"[_ ]?\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-"
+                   r"[0-9A-Fa-f]{12}\}?")
+_SID = re.compile(r"[-_ ]?S-1-5-21(?:-\d+)+", re.I)
+_HEX = re.compile(r" [0-9A-F]{16}$")
+
+
+def excluida(ruta_tarea: str) -> bool:
+    """True para las tareas de Windows (\\Microsoft\\…) y las de NightkeeperPC."""
+    r = ruta_tarea.lower()
+    if not r.startswith("\\"):
+        r = "\\" + r
+    return r.startswith(EXCLUIDAS)
+
+
+def nombre_visible(ruta_tarea: str) -> str:
+    """«\\Google\\GoogleUpdaterTaskSystem{GUID}» -> «GoogleUpdaterTaskSystem». Quita GUID, SID y
+    sufijos hexadecimales, que solo sirven para que el nombre no se repita."""
+    hoja = ruta_tarea.rstrip("\\").rsplit("\\", 1)[-1]
+    limpio = _HEX.sub("", _SID.sub("", _GUID.sub("", hoja))).strip(" -_")
+    if limpio and " " not in limpio:          # «BraveSoftwareUpdate» -> «Brave Software Update»
+        limpio = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[a-z])(?=\d)", " ", limpio)
+    return limpio or hoja
+
+
+def partir_ruta(ruta_tarea: str) -> tuple[str, str]:
+    """«\\A\\B\\Nombre» -> («\\A\\B\\», «Nombre»), como lo piden -TaskPath y -TaskName."""
+    r = ruta_tarea if ruta_tarea.startswith("\\") else "\\" + ruta_tarea
+    carpeta, _, nombre = r.rpartition("\\")
+    return carpeta + "\\", nombre
+
+
+def _fin(nodo) -> str:
+    return nodo.tag.rsplit("}", 1)[-1]
+
+
+def _hijo(nodo, nombre: str):
+    if nodo is None:
+        return None
+    return next((h for h in nodo if _fin(h) == nombre), None)
+
+
+def _texto(nodo, nombre: str) -> str:
+    h = _hijo(nodo, nombre)
+    return (h.text or "").strip() if h is not None else ""
+
+
+def leer_tarea_xml(texto: str) -> dict | None:
+    """Lee el XML de una tarea. None si no corre al iniciar sesion ni al arrancar (o con ese
+    disparador apagado), o si no corre un programa (las tareas COM no tienen ejecutable).
+    Devuelve {disparo, activa, comando, argumentos, autor, descripcion, sistema}."""
+    import xml.etree.ElementTree as ET
+    try:
+        raiz = ET.fromstring(texto.lstrip("\ufeff"))
+    except ET.ParseError:
+        return None
+    disparadores = _hijo(raiz, "Triggers")
+    disparos = [DISPAROS[_fin(t)] for t in (disparadores if disparadores is not None else [])
+                if _fin(t) in DISPAROS and _texto(t, "Enabled").lower() != "false"]
+    if not disparos:
+        return None
+    acciones = _hijo(raiz, "Actions")
+    exe = next((a for a in (acciones if acciones is not None else []) if _fin(a) == "Exec"), None)
+    comando = _texto(exe, "Command").strip('"')
+    if not comando:
+        return None
+    principales = _hijo(raiz, "Principals")
+    principal = principales[0] if principales is not None and len(principales) else None
+    info = _hijo(raiz, "RegistrationInfo")
+    return {"disparo": "arranque" if "arranque" in disparos else "sesion",
+            "activa": _texto(_hijo(raiz, "Settings"), "Enabled").lower() != "false",
+            "comando": comando, "argumentos": _texto(exe, "Arguments"),
+            "autor": _texto(info, "Author"), "descripcion": _texto(info, "Description"),
+            "sistema": _texto(principal, "UserId").lower() in SISTEMA}
+
+
+def _decodificar(datos: bytes) -> str:
+    if datos[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return datos.decode("utf-16")
+    return datos.decode("utf-8", errors="replace")
+
+
+def _carpeta_tareas() -> Path:
+    return Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "Tasks"
+
+
+def _tareas_xml() -> list[tuple[str, dict]]:
+    """(ruta, datos) de las tareas de otros programas leyendo System32\\Tasks: rapido, pero pide
+    administrador (asi corre la app). PermissionError si no se puede leer la carpeta."""
+    raiz = _carpeta_tareas()
+    os.listdir(raiz)                     # sin permiso: lanza y lo intenta PowerShell
+    salida = []
+    for actual, carpetas, archivos in os.walk(raiz):
+        base = Path(actual)
+        rel = "" if base == raiz else "\\" + str(base.relative_to(raiz))
+        carpetas[:] = [c for c in carpetas if not excluida(f"{rel}\\{c}\\")]
+        for a in archivos:
+            ruta = f"{rel}\\{a}"
+            if excluida(ruta):
+                continue
+            try:
+                d = leer_tarea_xml(_decodificar((base / a).read_bytes()))
+            except (OSError, UnicodeDecodeError):
+                continue
+            if d:
+                salida.append((ruta, d))
+    return salida
+
+
+def _tareas_ps() -> list[tuple[str, dict]]:
+    """Lo mismo con Get-ScheduledTask, por si no se puede leer la carpeta (sin administrador)."""
+    from . import sistema
+    datos = sistema.powershell_json(
+        "Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike "
+        "'\\Microsoft\\*' } | ForEach-Object { $t = $_; "
+        "$d = @($t.Triggers | Where-Object { $_ -and $_.Enabled -ne $false } | ForEach-Object "
+        "{ $_.CimClass.CimClassName }); $x = @($t.Actions | Where-Object { $_.Execute })[0]; "
+        "if ($x -and ($d -match 'Logon|Boot')) { [pscustomobject]@{R=$t.TaskPath + $t.TaskName; "
+        "B=[bool]($d -match 'Boot'); E=$x.Execute; A=$x.Arguments; On=($t.State -ne 'Disabled'); "
+        "Au=$t.Author; De=$t.Description; U=[string]$t.Principal.UserId} } } | ConvertTo-Json -Compress",
+        tiempo=90)
+    salida = []
+    for d in datos:
+        ruta = d.get("R") or ""
+        if not ruta or excluida(ruta) or not d.get("E"):
+            continue
+        salida.append((ruta, {"disparo": "arranque" if d.get("B") else "sesion",
+                              "activa": bool(d.get("On")), "comando": d["E"].strip('"'),
+                              "argumentos": d.get("A") or "", "autor": d.get("Au") or "",
+                              "descripcion": d.get("De") or "",
+                              "sistema": (d.get("U") or "").lower() in SISTEMA}))
+    return salida
+
+
+def _editor(exe: str, autor: str) -> str:
+    """Quien firma el programa; si no tiene firma valida, lo que dice la tarea de su autor."""
+    try:
+        from . import firmas
+        f = firmas.firma(exe)
+    except Exception:     # noqa: BLE001
+        return autor
+    if f.estado == "valida" and f.firmante:
+        return f.firmante
+    if f.estado == "no existe":
+        return "el programa ya no existe"
+    if f.estado == "sin firma":
+        return "sin firma" + (f" · {autor}" if autor else "")
+    return autor
+
+
+def elemento_tarea(ruta: str, d: dict, editor: str = "") -> Elemento:
+    exe = os.path.expandvars(d["comando"])
+    args = d.get("argumentos") or ""
+    comando = (f'"{exe}" {args}' if " " in exe else f"{exe} {args}").strip()
+    quien = editor or d.get("autor") or ""
+    origen = f"Tarea {TEXTO_DISPARO[d['disparo']]}" + (f" · {quien}" if quien else "")
+    return Elemento(nombre_visible(ruta), comando, origen, bool(d["activa"]), HKLM, "Tarea",
+                    tarea=ruta, disparo=d["disparo"], editor=quien)
+
+
+def tareas_al_iniciar(editores: bool = False) -> list[Elemento]:
+    """Tareas de otros programas que corren al iniciar sesion o al arrancar Windows.
+    `editores`: verifica la firma de cada programa para decir quien lo publica."""
+    try:
+        crudas = _tareas_xml()
+    except OSError:
+        crudas = _tareas_ps()
+    quienes: dict[str, str] = {}
+    if editores and crudas:
+        from concurrent.futures import ThreadPoolExecutor
+        autor = {os.path.expandvars(d["comando"]): d.get("autor", "") for _, d in crudas}
+        with ThreadPoolExecutor(min(8, len(autor))) as ex:
+            quienes = dict(zip(autor, ex.map(lambda x: _editor(x, autor[x]), autor)))
+    return [elemento_tarea(r, d, quienes.get(os.path.expandvars(d["comando"]), ""))
+            for r, d in crudas]
+
+
+def cambiar_tarea(e: Elemento, activar: bool) -> None:
+    """Activa o desactiva una tarea de otro programa. No la borra: se puede volver a activar."""
+    carpeta, nombre = partir_ruta(e.tarea)
+    accion = "Enable" if activar else "Disable"
+    try:
+        _ps(f"{accion}-ScheduledTask -TaskPath {_q(carpeta)} -TaskName {_q(nombre)} | Out-Null")
+    except Exception as err:     # noqa: BLE001 - el texto de PowerShell es largo y en ingles
+        primera = next((ln.strip() for ln in str(err).splitlines() if ln.strip()), "")
+        raise OSError(f"Windows no dejó {'activar' if activar else 'desactivar'} la tarea."
+                      + (f" ({primera[:160]})" if primera else "")) from err
+    e.activo = activar

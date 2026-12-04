@@ -31,10 +31,17 @@ app.py                      punto de entrada: elevación, perfil real, modos sin
  │   limpieza     categorías declarativas (patrón glob + modo) con edad mínima y procesos
  │   historial    bitácora de limpiezas (JSONL), lista «conservar», marcas del usuario
  │   desinstalador / rastreo / monitor   desinstalación, índice de referencias, foto-diferencia (§3)
- │   inicio       StartupApproved + inicio retrasado por tareas (§5)
+ │   inicio       StartupApproved + inicio retrasado por tareas (§5) + tareas de otros programas
+ │                al iniciar sesión o al arrancar (Enable/Disable-ScheduledTask, reversible; §18)
  │   programada   mantenimiento desatendido por Task Scheduler (§6)
  │   actualizador winget;  drivers  WUA COM;  privacidad  DWORDs con respaldo
  │   arreglos     reparaciones, salud de discos, extensiones;  discos  VHDX/DISM/OneDrive
+ │   espacio      analizador de espacio: árbol de carpetas, archivos grandes, grandes y viejos
+ │                (solo lee; lo que se quita va a la papelera; §18)
+ │   equipo       ficha del PC, salud de la batería y estado de Windows Update (solo lee; §18)
+ │   restauracion puntos de restauración: Get-ComputerRestorePoint + Win32_ShadowCopy/ShadowStorage
+ │                (WMI, no vssadmin, que depende del idioma); protección vía SPP\Clients (§18)
+ │   rendimiento  RAM, perfiles y archivo de hibernación (powercfg /hibernate, /type; §18)
  └─ nightkeeper/gui/            PySide6; una página por módulo; trabajo pesado en hilos (en_fondo)
 ```
 

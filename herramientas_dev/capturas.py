@@ -1,8 +1,10 @@
 """Captura cada seccion de NightkeeperPC en PNG para revisar el diseño sin abrir la app a mano.
 
 Uso:  python herramientas_dev/capturas.py <carpeta_salida> [seccion ...]
-      (tamaño: variable NK_TAM, por defecto 1400x900; el mínimo de la ventana es 1060x560)
-      secciones: panel limpieza rendimiento desinstalador actualizar drivers inicio privacidad herramientas
+      (tamaño: variable NK_TAM, por defecto 1400x900; el mínimo de la ventana es 1060x560;
+       NK_ESPERA = ms de espera por sección, por defecto 3500: «equipo» necesita unos 6000)
+      secciones: panel limpieza espacio rendimiento desinstalador actualizar drivers inicio
+                 privacidad herramientas equipo
 Solo lee: no limpia, no instala y no cambia nada (no pulsa botones).
 """
 import sys
@@ -42,7 +44,7 @@ def siguiente():
     i = cola.pop(0)
     v.ir_a(i)
     # tiempo para que la pagina cargue lo que lee al abrirse (listas, medidores)
-    QTimer.singleShot(3500, lambda: (v.grab().save(str(salida / f"{claves[i]}.png")), siguiente()))
+    QTimer.singleShot(int(os.environ.get("NK_ESPERA", "3500")), lambda: (v.grab().save(str(salida / f"{claves[i]}.png")), siguiente()))
 
 
 QTimer.singleShot(1500, siguiente)

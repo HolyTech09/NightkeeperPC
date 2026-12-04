@@ -38,8 +38,11 @@ recorrer de nuevo— garantiza que no se borre lo que apareció entre el anális
 | Caché de apps Electron | desmarcado | nulo (requiere app cerrada) | medio (red) |
 | Cachés de programación | desmarcado | nulo | **alto** (GB de descargas) |
 | Prefetch | desmarcado | arranque de apps más lento unos días | medio |
+| Restos de Windows (Windows.old, $WINDOWS.~BT, ~WS, ~Q, C:\ESD; 1.9) | **desmarcado siempre** | ya no se puede volver a la versión anterior | — (no se regenera) |
 
-La política del modo desatendido es: categorías marcadas por el usuario − {papelera, cookies}.
+La política del modo desatendido es: categorías marcadas por el usuario − {papelera, cookies, todo
+lo que lleva advertencia}. Los restos de Windows llevan advertencia, así que nunca corren solos.
+Cómo se borran sin `takeown`/`icacls`: [cap. 18](18-funciones-nuevas.md).
 
 ## 2.4 Medición en la PC de desarrollo (sin borrar)
 

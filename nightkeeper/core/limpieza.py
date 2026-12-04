@@ -5,10 +5,13 @@ Lo que esta en uso se salta sin error: se cuenta como «en uso».
 """
 from __future__ import annotations
 
+import ctypes
 import glob
 import os
+import re
 import stat
 import time
+from ctypes import wintypes
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -52,6 +55,10 @@ class Categoria:
     grupo: str = "Windows"
     procesos: tuple[str, ...] = ()        # si alguno esta abierto, no se limpia
     opcional: bool = False                # se oculta si no existe en esta PC
+    # texto que se muestra antes de borrar. Con advertencia, la categoria nunca entra en el
+    # mantenimiento automatico ni en «Analizar» del Panel (programada.py, pagina_panel.py)
+    advertencia: str = ""
+    recordar_marca: bool = True           # False: siempre empieza desmarcada al abrir
 
     def existe(self) -> bool:
         if not self.opcional:
@@ -226,6 +233,369 @@ def _arrancar_windows_update() -> None:
     sistema.ejecutar(["net", "start", "wuauserv"], tiempo=120)
 
 
+# ---------------------------------------------------------------- restos de actualizaciones grandes
+# Windows.old y las carpetas del instalador de Windows son de TrustedInstaller y tienen enlaces
+# (junctions) que apuntan FUERA de ellas, p. ej. Windows.old\Users\x\Datos de programa ->
+# C:\ProgramData de la Windows de ahora. Por eso NO se usa «takeown /R» ni «icacls /T» (probado:
+# los dos siguen los enlaces y cambian el dueño y los permisos de lo que hay al otro lado) ni
+# «robocopy /MIR /XJ» (probado: borra a traves del enlace). Se borra con la API de Windows en
+# modo respaldo (SeBackup/SeRestore): no cambia dueños ni permisos y cada enlace se abre con
+# FILE_FLAG_OPEN_REPARSE_POINT, asi que se borra el enlace y nunca lo que hay detras.
+GRUPO_RESTOS = "Restos de Windows"
+_INSTALADOR = ("SetupHost", "SetupPrep", "SetupPlatform", "SetupDiag", "MediaCreationTool",
+               "Windows10UpgraderApp", "WindowsUpdateBox")
+_DIAS_PARA_VOLVER = 10          # Windows deja volver a la version anterior 10 dias (por defecto)
+
+# (clave, carpeta en la raiz del disco del sistema, nombre, descripcion, advertencia)
+_RESTOS = (
+    ("windows_old", "Windows.old", "Versión anterior de Windows (Windows.old)",
+     "Copia completa de la Windows que tenías antes de la última actualización grande. "
+     "Suele ocupar de 10 a 30 GB. Tus archivos y programas de ahora no se tocan.",
+     "Después de borrar Windows.old ya no podrás volver a la versión anterior de Windows "
+     "(Configuración › Sistema › Recuperación › Volver). Esto no se puede deshacer."),
+    ("windows_bt", "$WINDOWS.~BT", "Archivos de instalación de Windows ($WINDOWS.~BT)",
+     "Lo que deja el instalador de una actualización grande: copias de instalación, "
+     "registros y datos para volver atrás.",
+     "Si hay una actualización de Windows a medias, tendrá que volver a descargarse. Si la "
+     "última actualización fue hace poco, también pierdes la opción de volver a la versión "
+     "anterior."),
+    ("windows_ws", "$Windows.~WS", "Descarga de la actualización de Windows ($Windows.~WS)",
+     "Copia de instalación que bajaron el Asistente de actualización o la Herramienta de "
+     "creación de medios.",
+     "Si hay una actualización de Windows a medias, tendrá que volver a descargarse."),
+    ("windows_q", "$WINDOWS.~Q", "Restos de una actualización antigua ($WINDOWS.~Q)",
+     "Carpeta que dejaban las primeras actualizaciones de Windows 10. Hoy ya no se usa.",
+     "Se borra la carpeta completa y no va a la papelera."),
+    ("windows_esd", "ESD", r"Instaladores de Windows descargados (C:\ESD)",
+     "Archivos .esd que dejan la Herramienta de creación de medios o una reinstalación "
+     "de Windows.",
+     "Si después usas «Restablecer este PC», Windows tendrá que volver a descargar la "
+     "instalación. Se borra la carpeta completa y no va a la papelera."),
+)
+
+
+def _unidad_sistema() -> str:
+    u = os.environ.get("SystemDrive", "C:") or "C:"
+    return u if re.fullmatch(r"[A-Za-z]:", u) else "C:"
+
+
+def rutas_restos() -> dict[str, str]:
+    """clave -> ruta exacta de cada carpeta de restos. Son las UNICAS que se pueden borrar enteras."""
+    u = _unidad_sistema()
+    return {clave: u + "\\" + carpeta for clave, carpeta, *_ in _RESTOS}
+
+
+FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_DIRECTORY = 0x1, 0x10
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+
+
+def _normal(ruta: str) -> str:
+    return os.path.normcase(os.path.abspath(ruta))
+
+
+def comprobar_raiz(raiz: str, permitidas) -> str:
+    """Devuelve `raiz` normalizada si es EXACTAMENTE una de `permitidas`, es una carpeta de verdad
+    (no un enlace) y nada en su camino es un enlace. Si no, ValueError: no se borra nada."""
+    norm = _normal(raiz)
+    if norm not in {_normal(p) for p in permitidas}:
+        raise ValueError(f"Ruta no permitida para borrar: {raiz}")
+    if len(norm) <= 3 or norm == _normal(WINDIR) or _normal(WINDIR).startswith(norm + "\\"):
+        raise ValueError(f"Ruta no permitida para borrar: {raiz}")
+    try:
+        st = os.lstat(norm)
+    except OSError as e:
+        raise ValueError(f"No existe: {raiz}") from e
+    if not stat.S_ISDIR(st.st_mode) or getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError(f"No es una carpeta normal (¿es un enlace?): {raiz}")
+    if os.path.normcase(os.path.realpath(norm)) != norm:
+        raise ValueError(f"La ruta pasa por un enlace: {raiz}")
+    return os.path.abspath(raiz)
+
+
+# --- API de Windows (modo respaldo) ----------------------------------------------------------
+class _FILE_ID_BOTH_DIR_INFO(ctypes.Structure):
+    _fields_ = [("NextEntryOffset", wintypes.DWORD), ("FileIndex", wintypes.DWORD),
+                ("CreationTime", ctypes.c_longlong), ("LastAccessTime", ctypes.c_longlong),
+                ("LastWriteTime", ctypes.c_longlong), ("ChangeTime", ctypes.c_longlong),
+                ("EndOfFile", ctypes.c_longlong), ("AllocationSize", ctypes.c_longlong),
+                ("FileAttributes", wintypes.DWORD), ("FileNameLength", wintypes.DWORD),
+                ("EaSize", wintypes.DWORD), ("ShortNameLength", ctypes.c_byte),
+                ("ShortName", ctypes.c_wchar * 12), ("FileId", ctypes.c_longlong),
+                ("FileName", ctypes.c_wchar * 1)]
+
+
+class _FILE_BASIC_INFO(ctypes.Structure):
+    _fields_ = [("CreationTime", ctypes.c_longlong), ("LastAccessTime", ctypes.c_longlong),
+                ("LastWriteTime", ctypes.c_longlong), ("ChangeTime", ctypes.c_longlong),
+                ("FileAttributes", wintypes.DWORD)]
+
+
+_OFFSET_NOMBRE = _FILE_ID_BOTH_DIR_INFO.FileName.offset
+_FLAGS_ABRIR = 0x02000000 | 0x00200000     # FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+_INVALIDO = wintypes.HANDLE(-1).value
+_api = None
+
+
+def _k32():
+    global _api
+    if _api is None:
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                  wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k.CreateFileW.restype = wintypes.HANDLE
+        k.GetFileInformationByHandleEx.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                   wintypes.DWORD]
+        k.GetFileInformationByHandleEx.restype = wintypes.BOOL
+        k.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                 wintypes.DWORD]
+        k.SetFileInformationByHandle.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        _api = k
+    return _api
+
+
+def _abrir(ruta: str, acceso: int):
+    h = _k32().CreateFileW(ruta, acceso, 7, None, 3, _FLAGS_ABRIR, None)   # compartir todo, OPEN_EXISTING
+    if h is None or h == _INVALIDO:
+        raise OSError(ctypes.get_last_error(), "No se pudo abrir", ruta)
+    return h
+
+
+def _listar(carpeta: str) -> list[tuple[str, int, int, int, int]]:
+    """(nombre, atributos, bytes, id de archivo, creacion) de lo que hay dentro de `carpeta`,
+    leido en modo respaldo y sin seguir enlaces."""
+    k = _k32()
+    h = _abrir(carpeta, 0x0001 | 0x00100000)       # FILE_LIST_DIRECTORY | SYNCHRONIZE
+    salida = []
+    try:
+        buf = ctypes.create_string_buffer(64 * 1024)
+        base = ctypes.addressof(buf)
+        clase = 11                                  # FileIdBothDirectoryRestartInfo
+        while True:
+            if not k.GetFileInformationByHandleEx(h, clase, buf, len(buf)):
+                err = ctypes.get_last_error()
+                if err == 18:                       # ERROR_NO_MORE_FILES
+                    break
+                raise OSError(err, "No se pudo leer la carpeta", carpeta)
+            clase = 10                              # FileIdBothDirectoryInfo
+            pos = 0
+            while True:
+                info = _FILE_ID_BOTH_DIR_INFO.from_address(base + pos)
+                nombre = ctypes.wstring_at(base + pos + _OFFSET_NOMBRE, info.FileNameLength // 2)
+                if nombre not in (".", ".."):
+                    salida.append((nombre, info.FileAttributes, info.EndOfFile, info.FileId,
+                                   info.CreationTime))
+                if not info.NextEntryOffset:
+                    break
+                pos += info.NextEntryOffset
+    finally:
+        k.CloseHandle(h)
+    return salida
+
+
+def _borrar_uno(ruta: str, atributos: int) -> bool:
+    """Borra un archivo, una carpeta vacia o un ENLACE (el enlace, nunca su destino)."""
+    k = _k32()
+    try:
+        h = _abrir(ruta, 0x00010000 | 0x0100)       # DELETE | FILE_WRITE_ATTRIBUTES
+    except OSError:
+        return False
+    try:
+        # DELETE | POSIX_SEMANTICS | IGNORE_READONLY_ATTRIBUTE (Windows 10 1809+)
+        flags = wintypes.DWORD(0x1 | 0x2 | 0x10)
+        if k.SetFileInformationByHandle(h, 21, ctypes.byref(flags), ctypes.sizeof(flags)):
+            return True
+        if atributos & FILE_ATTRIBUTE_READONLY:     # plan B: quitar «solo lectura» y borrar
+            basica = _FILE_BASIC_INFO(0, 0, 0, 0, (atributos & ~FILE_ATTRIBUTE_READONLY) or 0x80)
+            k.SetFileInformationByHandle(h, 0, ctypes.byref(basica), ctypes.sizeof(basica))
+        borrar = ctypes.c_ubyte(1)
+        return bool(k.SetFileInformationByHandle(h, 4, ctypes.byref(borrar), 1))
+    finally:
+        k.CloseHandle(h)
+
+
+def _ajustar_privilegios(nombres: tuple[str, ...], activar: bool) -> bool:
+    """Activa (o vuelve a apagar) privilegios del proceso. True si se activaron todos."""
+    try:
+        from .rendimiento import _cambiar_privilegio
+    except Exception:      # noqa: BLE001
+        return False
+    return all([_cambiar_privilegio(n, activar) for n in nombres])
+
+
+_PRIV_LEER = ("SeBackupPrivilege",)
+_PRIV_BORRAR = ("SeBackupPrivilege", "SeRestorePrivilege")
+
+
+@dataclass
+class Borrado:
+    liberado: int = 0
+    borrados: int = 0
+    fallidos: int = 0
+    raiz_borrada: bool = False
+
+
+def _recorrer_protegido(raiz: str, al_archivo, al_carpeta_vacia) -> None:
+    """Recorre `raiz` de abajo hacia arriba sin entrar NUNCA en enlaces. Llama a
+    al_archivo(ruta, atributos, bytes, id) por cada archivo o enlace y a al_carpeta_vacia(ruta)
+    por cada carpeta despues de su contenido (la raiz al final)."""
+    pila = [(raiz, False)]
+    while pila:
+        carpeta, contenido_hecho = pila.pop()
+        if contenido_hecho:
+            al_carpeta_vacia(carpeta)
+            continue
+        pila.append((carpeta, True))
+        try:
+            hijos = _listar(carpeta)
+        except OSError:
+            continue
+        for nombre, attr, tam, fid, _ in hijos:
+            if "\\" in nombre or "/" in nombre or nombre in (".", ".."):
+                continue        # nunca deberia pasar: no salirse de la carpeta
+            ruta = carpeta + "\\" + nombre
+            if attr & FILE_ATTRIBUTE_DIRECTORY and not attr & FILE_ATTRIBUTE_REPARSE_POINT:
+                pila.append((ruta, False))
+            else:
+                al_archivo(ruta, attr, tam, fid)
+
+
+def _larga(ruta: str) -> str:
+    ruta = os.path.abspath(ruta)
+    return ruta if ruta.startswith("\\\\?\\") else "\\\\?\\" + ruta
+
+
+def medir_arbol(raiz: str) -> tuple[int, int]:
+    """(bytes, archivos) de una carpeta protegida, sin seguir enlaces. Los archivos con varios
+    nombres (enlaces duros, comunes en WinSxS) se cuentan una vez."""
+    vistos: set[int] = set()
+    total = [0, 0]
+
+    def archivo(_ruta, attr, tam, fid):
+        if attr & FILE_ATTRIBUTE_REPARSE_POINT:
+            return
+        total[1] += 1
+        if fid not in vistos:
+            vistos.add(fid)
+            total[0] += tam
+
+    _ajustar_privilegios(_PRIV_LEER, True)     # sin administrador no se activan: se lee lo que se pueda
+    try:
+        _recorrer_protegido(_larga(raiz), archivo, lambda _c: None)
+    finally:
+        _ajustar_privilegios(_PRIV_LEER, False)
+    return total[0], total[1]
+
+
+def borrar_arbol(raiz: str, permitidas) -> Borrado:
+    """Borra la carpeta `raiz` completa, solo si es exactamente una de `permitidas`
+    (ver comprobar_raiz). No va a la papelera: Windows.old no cabe y Windows tampoco lo hace."""
+    raiz = comprobar_raiz(raiz, permitidas)
+    larga = _larga(raiz)
+    r = Borrado()
+    vistos: set[int] = set()
+
+    def archivo(ruta, attr, tam, fid):
+        if _borrar_uno(ruta, attr):
+            r.borrados += 1
+            if not attr & FILE_ATTRIBUTE_REPARSE_POINT and fid not in vistos:
+                vistos.add(fid)
+                r.liberado += tam
+        else:
+            r.fallidos += 1
+
+    def carpeta(ruta):
+        if _borrar_uno(ruta, FILE_ATTRIBUTE_DIRECTORY):
+            if ruta == larga:
+                r.raiz_borrada = True
+        else:
+            r.fallidos += 1
+
+    _ajustar_privilegios(_PRIV_BORRAR, True)     # sin administrador no se activan: se lee lo que se pueda
+    try:
+        _recorrer_protegido(larga, archivo, carpeta)
+    finally:
+        _ajustar_privilegios(_PRIV_BORRAR, False)
+    return r
+
+
+_MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def _fecha_corta(t: float) -> str:
+    f = time.localtime(t)
+    return f"{f.tm_mday} {_MESES[f.tm_mon - 1]} {f.tm_year}"
+
+
+def aviso_antiguedad(clave: str, creada: float, ahora: float | None = None) -> str:
+    """Texto para la columna «Resultado»: de cuando es la carpeta y, para Windows.old, si todavia
+    se puede volver a la version anterior."""
+    if not creada:
+        return ""
+    dias = int(((ahora or time.time()) - creada) // 86400)
+    texto = f"Del {_fecha_corta(creada)}"
+    if clave == "windows_old":
+        quedan = _DIAS_PARA_VOLVER - dias
+        if quedan > 0:
+            texto += (f": aún puedes volver a la versión anterior "
+                      f"(queda{'n' if quedan != 1 else ''} {quedan} día{'s' if quedan != 1 else ''})")
+        else:
+            texto += " (ya pasaron los días para volver)"
+    return texto
+
+
+class RestoDeActualizacion(Categoria):
+    """Carpeta completa que deja una actualizacion grande de Windows. Nunca viene marcada, pide
+    administrador, avisa antes de borrar y no entra en el mantenimiento automatico."""
+
+    def __init__(self, clave: str, carpeta: str, nombre: str, descripcion: str, advertencia: str):
+        ruta = rutas_restos()[clave]
+        super().__init__(clave, nombre, f"{descripcion}\n\nCarpeta: {ruta}\n\n{advertencia}",
+                         [(ruta.replace("$", "$$"), "contenido")],     # $$: expandvars deja «$»
+                         marcada=False, requiere_admin=True, grupo=GRUPO_RESTOS, opcional=True,
+                         procesos=_INSTALADOR, advertencia=advertencia, recordar_marca=False)
+        self.ruta = ruta
+
+    def existe(self) -> bool:
+        try:
+            comprobar_raiz(self.ruta, [self.ruta])
+            return True
+        except ValueError:
+            return False
+
+    def analizar(self) -> Analisis:
+        if not self.existe():
+            return Analisis()
+        tam, n = medir_arbol(self.ruta)
+        try:
+            st = os.stat(self.ruta)
+            creada = getattr(st, "st_birthtime", st.st_ctime)
+        except OSError:
+            creada = 0
+        return Analisis(bytes=tam, elementos=n, aviso=aviso_antiguedad(self.clave, creada))
+
+    def limpiar(self, analisis: Analisis) -> Resultado:
+        abiertos_ = self.abiertos()
+        if abiertos_:
+            return Resultado(aviso="El instalador de Windows está trabajando "
+                                   f"({', '.join(abiertos_)}): espera a que termine.")
+        if not sistema.es_admin():
+            return Resultado(aviso="Necesita abrir NightkeeperPC como administrador.")
+        try:
+            b = borrar_arbol(self.ruta, [rutas_restos()[self.clave]])
+        except ValueError as e:
+            return Resultado(aviso=str(e))
+        r = Resultado(liberado=b.liberado, borrados=b.borrados, en_uso=b.fallidos)
+        if not b.raiz_borrada and b.fallidos:
+            r.aviso = (f"Quedaron {b.fallidos} elementos que Windows no dejó borrar (en uso). "
+                       "Reinicia y vuelve a limpiar.")
+        return r
+
+
+def categorias_restos() -> list[Categoria]:
+    return [RestoDeActualizacion(*datos) for datos in _RESTOS]
+
+
 def _navegadores() -> list[tuple[str, str]]:
     objetivos = []
     for perfiles in (r"%LOCALAPPDATA%\Google\Chrome\User Data\*",
@@ -365,10 +735,10 @@ def categorias_privacidad() -> list[Categoria]:
 
 
 def todas(declarativas: bool = True) -> list[Categoria]:
-    """Las de Windows, navegadores, apps y programacion que existen en esta PC, y despues las
-    declarativas (limpiadores.json y winapp2.ini, si el usuario lo bajo)."""
-    propias = [c for c in categorias() + categorias_privacidad() + categorias_apps()
-               + categorias_dev() if c.existe()]
+    """Las de Windows, restos de actualizaciones, navegadores, apps y programacion que existen en
+    esta PC, y despues las declarativas (limpiadores.json y winapp2.ini, si el usuario lo bajo)."""
+    propias = [c for c in categorias() + categorias_restos() + categorias_privacidad()
+               + categorias_apps() + categorias_dev() if c.existe()]
     if not declarativas:
         return propias
     from . import limpiadores

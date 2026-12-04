@@ -7,7 +7,7 @@ iguales. El usuario pidió «darle su toque a cada una de sus secciones» y redi
 ## 17.1 Base común (`tema.py`, `comunes.py`, `efectos.py`, `ventana.py`)
 
 - **`tema.SECCIONES`**: cada sección tiene un color principal, uno secundario y el color del texto
-  que va encima de ellos. El ámbar, la menta y el acero llevan texto oscuro por contraste.
+  que va encima de ellos. El ámbar, la menta, el acero, la lima y el fucsia llevan texto oscuro por contraste.
 
   | Sección | Colores |
   |---|---|
@@ -20,6 +20,8 @@ iguales. El usuario pidió «darle su toque a cada una de sus secciones» y redi
   | Inicio | cielo |
   | Privacidad | índigo |
   | Herramientas | acero |
+  | Espacio en disco (1.9) | lima |
+  | Mi equipo (1.9) | fucsia |
 
 - **Hoja de estilo por sección.** Cada página tiene la propiedad Qt `seccion="<clave>"`.
   `_qss_seccion` genera reglas `QWidget[seccion="x"] …` que recolorean lo de adentro:
@@ -47,13 +49,15 @@ llamadas lentas al abrirla.
 |---|---|---|
 | Panel | (su propio encabezado) | Las cinco tarjetas llevan el color de la sección a la que llevan; la bitácora pinta cada paso con ese color; las fichas explican qué revisan antes de analizar |
 | Limpieza | Por limpiar · marcadas · liberado en total | Barrita de tamaño por fila; títulos de grupo en menta |
-| Rendimiento | Perfil activo · RAM en uso | Los perfiles son tarjetas con icono y la etiqueta «ACTIVO»; medidor ámbar |
+| Rendimiento | Perfil activo · RAM en uso (· hibernación, solo si cabe) | Los perfiles son tarjetas con icono y la etiqueta «ACTIVO»; medidor ámbar |
 | Desinstalador | Programas · espacio en disco (· restos, con bitácora) | Tamaños grandes en coral con barrita |
 | Actualizar | Nuevas · marcadas · revisado | «Tienes → Nueva», con la nueva en azul |
 | Drivers | Dispositivos · problemas · nuevos · fuente | Estado vacío explicativo; el selector de fuente y el botón Buscar forman un solo control |
-| Inicio | Arrancan · desactivados · inicio retrasado | Pastillas de estado: Activo, Desactivado, «a los 70 s» |
+| Inicio | Arrancan · desactivados · inicio retrasado · tareas («2 de 4») | Pastillas de estado: Activo, Desactivado, «a los 70 s»; etiqueta «Tarea» en «Desde dónde arranca» |
 | Privacidad | Apagados · siguen encendidos | Medidor de «% protegido» y estados Apagado/Encendido con icono |
-| Herramientas | Herramientas · discos | Tarjetas de caja de herramientas con mosaico, agrupadas en «Reparar y revisar» y «Recuperar espacio» |
+| Herramientas | Herramientas · discos · restauración (N puntos / Apagada / Ninguno) | Tarjetas de caja de herramientas con mosaico, agrupadas en «Reparar y revisar» y «Recuperar espacio» |
+| Espacio en disco (1.9) | Analizado · archivos · libre en C: (ámbar con menos del 10 %) | Árbol con barrita de %, cifras en vivo con % real del disco |
+| Mi equipo (1.9) | Encendida · RAM · por instalar (· batería) | Ficha en dos columnas con «Copiar ficha»; anillo de salud de la batería; avisos de Windows Update |
 
 ## 17.3 Logo
 

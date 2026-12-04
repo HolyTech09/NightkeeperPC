@@ -54,6 +54,11 @@ class _TOKEN_PRIVILEGES(ctypes.Structure):
 
 
 def _activar_privilegio(nombre: str) -> bool:
+    return _cambiar_privilegio(nombre, True)
+
+
+def _cambiar_privilegio(nombre: str, activar: bool = True) -> bool:
+    """Activa o apaga un privilegio del proceso. False si la cuenta no lo tiene."""
     adv = ctypes.WinDLL("advapi32", use_last_error=True)
     k32 = ctypes.windll.kernel32
     adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
@@ -68,7 +73,7 @@ def _activar_privilegio(nombre: str) -> bool:
     try:
         tp = _TOKEN_PRIVILEGES()
         tp.PrivilegeCount = 1
-        tp.Attributes = SE_PRIVILEGE_ENABLED
+        tp.Attributes = SE_PRIVILEGE_ENABLED if activar else 0
         if not adv.LookupPrivilegeValueW(None, nombre, ctypes.byref(tp.Luid)):
             return False
         ctypes.set_last_error(0)
@@ -428,3 +433,124 @@ def aplicar_perfil(cfg: dict, clave: str, avisar=lambda _: None) -> list[str]:
     cfg["activo"] = clave
     guardar_config(cfg)
     return pasos
+
+
+# ---------------------------------------------------------------- hibernacion
+# hiberfil.sys guarda la RAM al hibernar y al apagar con «Inicio rápido». Completo ocupa ~40 %
+# de la RAM; reducido (~20 %) solo sirve para el Inicio rápido (quita «Hibernar» del menú);
+# apagado lo borra, pero se pierden la hibernación y el Inicio rápido. Todo se deshace con
+# powercfg. Nunca entra en «Arreglar todo» ni en el mantenimiento automático.
+_CLAVE_ENERGIA = r"SYSTEM\CurrentControlSet\Control\Power"
+_CLAVE_ARRANQUE = r"SYSTEM\CurrentControlSet\Control\Session Manager\Power"
+HIBER_COMPLETO, HIBER_REDUCIDO = 2, 1         # valores de HiberFileType
+
+# accion -> comandos (en orden). «reducir» la enciende primero por si estaba apagada.
+COMANDOS_HIBERNACION = {
+    "reducir": [["powercfg", "/hibernate", "on"], ["powercfg", "/hibernate", "/type", "reduced"]],
+    "completo": [["powercfg", "/hibernate", "on"], ["powercfg", "/hibernate", "/type", "full"]],
+    "apagar": [["powercfg", "/hibernate", "off"]],
+    "encender": [["powercfg", "/hibernate", "on"]],
+}
+
+
+@dataclass
+class Hibernacion:
+    encendida: bool
+    tipo: str               # "completo", "reducido" o "" (apagada)
+    tamano: int             # bytes de hiberfil.sys (0 si no existe)
+    ruta: str
+    inicio_rapido: bool     # el Inicio rapido esta activo de verdad (necesita hibernacion)
+    bateria: bool           # laptop o tableta: tiene bateria
+
+    @property
+    def texto(self) -> str:
+        if not self.encendida:
+            return "Apagada"
+        return "Reducida" if self.tipo == "reducido" else "Completa"
+
+
+def _leer_dword(ruta: str, valor: str) -> int | None:
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, ruta, 0,
+                            winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            return int(winreg.QueryValueEx(k, valor)[0])
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _tamano_en_raiz(nombre: str) -> tuple[int, str]:
+    """Tamano de un archivo de la raiz del disco del sistema leido del listado de la carpeta
+    (hiberfil.sys esta siempre abierto por Windows: no se puede abrir para medirlo)."""
+    unidad = os.environ.get("SystemDrive", "C:") or "C:"
+    if not re.fullmatch(r"[A-Za-z]:", unidad):
+        unidad = "C:"
+    ruta = unidad + "\\" + nombre
+    try:
+        with os.scandir(unidad + "\\") as it:
+            for e in it:
+                if e.name.lower() == nombre.lower():
+                    return e.stat(follow_symlinks=False).st_size, ruta
+    except OSError:
+        pass
+    return 0, ruta
+
+
+def tiene_bateria() -> bool:
+    class _Estado(ctypes.Structure):
+        _fields_ = [("ac", ctypes.c_ubyte), ("bandera", ctypes.c_ubyte), ("pct", ctypes.c_ubyte),
+                    ("ahorro", ctypes.c_ubyte), ("seg", wintypes.DWORD), ("total", wintypes.DWORD)]
+    e = _Estado()
+    try:
+        if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(e)):
+            return False
+    except Exception:     # noqa: BLE001
+        return False
+    return e.bandera not in (128, 255)      # 128 = sin bateria; 255 = desconocido
+
+
+def interpretar_hibernacion(habilitada: int | None, tipo: int | None, tamano: int,
+                            ram_total: int, hiberboot: int | None) -> tuple[bool, str, bool]:
+    """(encendida, tipo, inicio_rapido) a partir del registro y del tamano del archivo.
+    Si el registro no dice el tipo, se deduce del tamano (reducido ~20 % de la RAM)."""
+    encendida = bool(habilitada) if habilitada is not None else tamano > 0
+    if not encendida:
+        return False, "", False
+    if tipo == HIBER_REDUCIDO:
+        clase = "reducido"
+    elif tipo == HIBER_COMPLETO:
+        clase = "completo"
+    elif tamano and ram_total and tamano < ram_total * 0.3:
+        clase = "reducido"
+    else:
+        clase = "completo"
+    return True, clase, hiberboot != 0          # sin el valor, Windows lo trae encendido
+
+
+def hibernacion() -> Hibernacion:
+    """Estado actual. Solo lee (el registro y el listado de la raiz del disco)."""
+    tamano, ruta = _tamano_en_raiz("hiberfil.sys")
+    encendida, tipo, rapido = interpretar_hibernacion(
+        _leer_dword(_CLAVE_ENERGIA, "HibernateEnabled"), _leer_dword(_CLAVE_ENERGIA, "HiberFileType"),
+        tamano, memoria().total, _leer_dword(_CLAVE_ARRANQUE, "HiberbootEnabled"))
+    return Hibernacion(encendida, tipo, tamano if encendida else 0, ruta, rapido, tiene_bateria())
+
+
+def acciones_hibernacion(h: Hibernacion) -> list[str]:
+    """Que se puede hacer desde el estado actual, en el orden en que se muestran."""
+    if not h.encendida:
+        return ["encender", "reducir"]
+    if h.tipo == "reducido":
+        return ["completo", "apagar"]
+    return ["reducir", "apagar"]
+
+
+def cambiar_hibernacion(accion: str) -> Hibernacion:
+    """Corre powercfg para `accion` (ver COMANDOS_HIBERNACION). Necesita administrador."""
+    if accion not in COMANDOS_HIBERNACION:
+        raise ValueError(f"Acción desconocida: {accion}")
+    for comando in COMANDOS_HIBERNACION[accion]:
+        codigo, salida = sistema.ejecutar(comando, 60)
+        if codigo != 0:
+            detalle = salida.strip() or f"powercfg terminó con código {codigo}"
+            raise RuntimeError(f"Windows no dejó cambiar la hibernación.\n\n{detalle}")
+    return hibernacion()
