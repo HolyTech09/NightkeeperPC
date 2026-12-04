@@ -25,9 +25,15 @@ Después de cambiar el código, `construir_exe.bat` vuelve a generar `Nightkeepe
 
 ## Qué hace cada sección
 
+Cada sección tiene su color (Limpieza menta, Rendimiento ámbar, Desinstalador coral, Actualizar
+azul, Drivers violeta, Inicio cielo, Privacidad índigo, Herramientas acero) y una cabecera con sus
+datos clave, para ubicarte de un vistazo. El logo es un búho: el que cuida tu PC de noche.
+
 **Panel.** La pantalla de inicio. El botón grande *Analizar* revisa todo a la vez (basura, RAM,
 programas de arranque, restos de programas borrados y drivers con problemas) y da una
-calificación de salud de 0 a 100. *Arreglar todo* borra la basura y libera la RAM; lo demás se
+calificación de salud de 0 a 100. Mientras analiza, una bitácora muestra cada cosa que revisa
+(cada carpeta de basura con lo que encontró, cada programa de arranque, cada resto, los drivers con
+problema) y los cinco pasos se van marcando. *Arreglar todo* borra la basura y libera la RAM; lo demás se
 revisa en su sección con el botón de cada tarjeta. *Ver historial* muestra cada limpieza con el
 espacio libre del disco antes y después, y cuánto has liberado en total.
 
@@ -120,8 +126,12 @@ Si abres NightkeeperPC con otra cuenta de administrador, también busca (y actua
 usuario de la sesión instaló solo para él, corriendo winget con su cuenta; esos aparecen como
 «(de *usuario*)».
 
-**Drivers.** *Buscar actualizaciones* pregunta a Windows Update por drivers nuevos para tu equipo
-(la fuente oficial de los fabricantes); marca e instala. Antes se crea un punto de restauración.
+**Drivers.** *Buscar actualizaciones* busca drivers nuevos para tu equipo en una de dos fuentes,
+las dos oficiales de Microsoft: **Windows Update** (funciona aunque tengas las actualizaciones en
+pausa) o el **Catálogo de Microsoft** por internet, que no usa el servicio de Windows Update: busca
+cada dispositivo por su Hardware ID y ofrece lo que tenga fecha más nueva que lo tuyo. La tabla
+muestra la versión y fecha que **tienes** junto a la **nueva**. Marca e instala; antes se crea un
+punto de restauración, y un paquete del catálogo solo se instala si su `.inf` nombra tu dispositivo.
 *Drivers instalados* muestra todos, con los que tienen problemas hasta arriba. *Respaldar drivers*
 copia todos a una carpeta y *Restaurar respaldo* los reinstala (útil después de formatear).
 *Versiones viejas* lista las versiones anteriores que Windows guarda cada vez que se actualiza un
@@ -196,7 +206,7 @@ organización* y no se toca.
 
 ## Instalar en otras computadoras
 
-`Instalar NightkeeperPC 1.6.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
+`Instalar NightkeeperPC 1.8.0.exe` es el instalador para cualquier PC con **Windows 10 (1809 o más
 nuevo) u 11 de 64 bits**; no necesita Python. Instala en Archivos de programa, crea los accesos
 del menú Inicio (y del escritorio, si se elige) y aparece en *Configuración → Aplicaciones* para
 desinstalarlo.
@@ -204,7 +214,7 @@ desinstalarlo.
 - **Mantenimiento automático**: viene marcado *cada semana*. La PC se limpia sola aunque nadie
   abra NightkeeperPC (si estaba apagada, al prenderla). Se puede cambiar a diario o mensual, o apagar.
 - Instalación sin preguntas (para varias PCs):
-  `"Instalar NightkeeperPC 1.6.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
+  `"Instalar NightkeeperPC 1.8.0.exe" /VERYSILENT /TASKS="automatica\semanal,escritorio"`
 - **Misma configuración en varias PCs**: exporta `nightkeeper.json` en una PC ya configurada y
   ponlo junto al instalador (por ejemplo en una USB): al instalar se aplica solo.
 - **USB de mantenimiento completa**: `Instalar NightkeeperPC.exe` + `nightkeeper.json` + la
@@ -231,7 +241,8 @@ maximiza con doble clic ahí y se cambia de tamaño desde los bordes.
   Solo se borran claves de programas que desinstalas, con respaldo.
 - *Optimizador de internet* o *acelerador de juegos* milagrosos: lo que sí sirve (plan de energía,
   cerrar cosas en segundo plano, pausar servicios, modo de juego) está en el perfil Gamer.
-- Drivers de bases de datos de terceros: solo Windows Update.
+- Drivers de bases de datos de terceros (como la de IObit en Driver Booster): solo Windows Update y el
+  Catálogo de Microsoft Update.
 
 ## Dónde guarda cosas
 

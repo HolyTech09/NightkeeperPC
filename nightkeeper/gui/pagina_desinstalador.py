@@ -1,15 +1,60 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt
+import math
 import os
 
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFileDialog, QFrame,
-                               QHBoxLayout, QLabel, QLineEdit, QMenu, QVBoxLayout)
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
+                               QStyledItemDelegate, QVBoxLayout)
 
 from ..core import desinstalador as des
 from ..core import monitor, perfil, rastreo, sistema
 from . import tema
-from .comunes import Pagina, boton, celda, chip, en_fondo, informar, preguntar, tabla
+from .comunes import (ORDEN, Cabecera, Pagina, boton, celda, chip, en_fondo, informar, preguntar,
+                      tabla)
+
+SECCION = "desinstalador"
+C1, C2, _SOBRE = tema.seccion(SECCION)
+CORAL_CLARO = QColor(C1).lighter(118).name()
+GRANDE = 1024 ** 3          # desde 1 GB el tamano se resalta en coral
+
+
+class _BarraTamano(QStyledItemDelegate):
+    """Pinta debajo del tamano una rayita coral proporcional a lo que ocupa el programa."""
+
+    def __init__(self, padre=None):
+        super().__init__(padre)
+        self.maximo = 1
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        valor = index.data(ORDEN)
+        if not isinstance(valor, (int, float)) or valor <= 0 or self.maximo <= 0:
+            return
+        parte = max(0.04, math.sqrt(min(valor / self.maximo, 1.0)))   # raiz: los chicos tambien se ven
+        r = option.rect.adjusted(10, 0, -10, 0)
+        ancho = r.width() * parte
+        barra = QRectF(r.right() - ancho, r.bottom() - 6, ancho, 3)
+        g = QLinearGradient(barra.topLeft(), barra.topRight())
+        g.setColorAt(0, tema.con_alfa(C2, 0.35))
+        g.setColorAt(1, tema.con_alfa(C1, 0.95 if valor >= GRANDE else 0.6))
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(tema.con_alfa("#FFFFFF", 0.05))
+        painter.drawRoundedRect(QRectF(r.left(), barra.top(), r.width(), 3), 1.5, 1.5)
+        painter.setBrush(g)
+        painter.drawRoundedRect(barra, 1.5, 1.5)
+        painter.restore()
+
+def _titulo_derecha(t, columna: int):
+    """Alinea a la derecha el titulo de una columna de numeros, igual que sus valores."""
+    item = t.horizontalHeaderItem(columna)
+    if item is not None:
+        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
 
 TIPOS_RESTO = {"carpeta": "Carpeta", "archivo": "Archivo", "registro": "Clave del registro", "acceso": "Acceso directo",
                "valor": "Valor del registro", "servicio": "Servicio", "tarea": "Tarea programada",
@@ -28,19 +73,19 @@ class DialogoRestos(QDialog):
                  rechazar: str = "No borrar nada", peligro: bool = True, nombre: str | None = None,
                  conservar: bool = False):
         super().__init__(padre)
+        # ventana aparte: no hereda la seccion de la pagina, se pone antes de crear los widgets
+        self.setProperty("seccion", SECCION)
         self.setWindowTitle(titulo)
-        self.resize(1180, 620)
+        self.resize(1180, 640)
         self.restos = sorted(restos, key=lambda r: (r.programa.lower(), ORDEN_TIPO.get(r.tipo, 9)))
         self.elegidos: list[des.Resto] = []
         capa = QVBoxLayout(self)
         capa.setContentsMargins(20, 18, 20, 16)
-        t = QLabel(titulo)
-        t.setObjectName("total")
-        capa.addWidget(t)
-        n = QLabel(nota)
-        n.setWordWrap(True)
-        n.setObjectName("subtitulo")
-        capa.addWidget(n)
+        capa.setSpacing(12)
+        # cabecera con el mismo estilo que la pagina: basura para restos, escudo para la bitacora
+        self.cabecera = Cabecera(titulo, nota, SECCION, "basura" if peligro else "escudo")
+        capa.addWidget(self.cabecera)
+        self._etiqueta_peso = "se liberan" if peligro else "en disco"
         self.nombre = None
         if nombre is not None:
             fila = QHBoxLayout()
@@ -54,11 +99,21 @@ class DialogoRestos(QDialog):
         self.t = tabla(columnas, estirar=columnas.index("Qué es"))
         self.t.setRowCount(len(self.restos))
         self.col_check = 0
+        anterior = None
         for i, r in enumerate(self.restos):
             c = 0
             marcado = r.marcado if marcar is None else marcar
             if varios:
-                self.t.setItem(i, c, celda(r.programa, check=marcado))
+                # la primera fila de cada programa va en coral y negrita, como encabezado del grupo
+                nuevo = r.programa.lower() != anterior
+                anterior = r.programa.lower()
+                prog = celda(r.programa, check=marcado, tooltip=r.programa,
+                             color=CORAL_CLARO if nuevo else tema.TENUE)
+                if nuevo:
+                    f = QFont(prog.font())
+                    f.setBold(True)
+                    prog.setFont(f)
+                self.t.setItem(i, c, prog)
                 c += 1
             tipo = celda(TIPOS_RESTO.get(r.tipo, r.tipo), check=None if varios else marcado)
             self.t.setItem(i, c, tipo)
@@ -69,7 +124,7 @@ class DialogoRestos(QDialog):
                 tema.ROJO, tema.AMBAR, tema.VERDE, tema.VERDE)[r.confianza],
                 tooltip="Qué tan seguro es que sea de este programa. Solo viene marcado desde «Alta»."))
             self.t.setItem(i, c + 4, celda(r.motivo, tooltip=r.motivo))
-        from PySide6.QtWidgets import QHeaderView
+        _titulo_derecha(self.t, columnas.index("Tamaño"))
         cab = self.t.horizontalHeader()
         ultima = len(columnas) - 1
         cab.setSectionResizeMode(ultima, QHeaderView.Interactive)
@@ -109,7 +164,14 @@ class DialogoRestos(QDialog):
                 if self.t.item(i, self.col_check).checkState() == Qt.Checked]
 
     def _contar(self):
-        self.cuenta.setText(f"   {len(self._marcados())} de {len(self.restos)} marcados")
+        marcados = self._marcados()
+        self.cuenta.setText(f"   {len(marcados)} de {len(self.restos)} marcados")
+        peso = sum(r.tamano or 0 for r in marcados)
+        self.cabecera.dato("marcados", f"{len(marcados)}/{len(self.restos)}", "marcados",
+                           tooltip="Cuántos elementos se van a procesar de la lista")
+        self.cabecera.dato("peso", sistema.tamano_legible(peso) if peso else "—", self._etiqueta_peso,
+                           tooltip="Lo que ocupan en disco los elementos marcados (el registro casi "
+                                   "no pesa)")
 
     def _marcar(self, si: bool):
         for i in range(self.t.rowCount()):
@@ -121,12 +183,13 @@ class DialogoRestos(QDialog):
         resto = [r for r in self.restos if id(r) not in marcados]
         historial.conservar([(des.clave_resto(r), f"{TIPOS_RESTO.get(r.tipo, r.tipo)}: {r.texto}",
                               "Restos de programas ya borrados") for r in resto])
-        self.cuenta.setText(f"   {len(resto)} guardados en «conservar»")
         for i in reversed(range(len(self.restos))):
             if id(self.restos[i]) not in marcados:
                 self.t.removeRow(i)
                 del self.restos[i]
         self._contar()
+        # despues de recontar, para que el aviso no se borre al instante
+        self.cuenta.setText(f"   {len(resto)} guardados en «conservar»")
 
     def _aceptar(self):
         self.elegidos = self._marcados()
@@ -137,13 +200,20 @@ class DialogoRestos(QDialog):
 class PaginaDesinstalador(Pagina):
     def __init__(self):
         super().__init__("Desinstalador",
-                         "Quita programas con su propio desinstalador y rastrea lo que dejan: carpetas, "
-                         "accesos, claves del registro, servicios, tareas programadas, componentes, "
-                         "tipos de archivo y reglas del firewall.")
+                         "Quita programas con su propio desinstalador y rastrea todo lo que dejan "
+                         "atrás.", seccion=SECCION)
+        self.cabecera.subtitulo.setToolTip(
+            "Rastrea carpetas, accesos, claves del registro, servicios, tareas programadas, "
+            "componentes, tipos de archivo y reglas del firewall.")
         self.programas: list[des.Programa] = []
         self.apps: list[des.Programa] = []
         self.con_bitacora: set[str] = set()
         self.cargado = False
+        self._leido = False
+        # datos clave: se llenan al leer la lista; «restos» solo cuando ya se rastreo algo
+        self.cabecera.dato("cuantos", "…", "programas")
+        self.cabecera.dato("peso", "…", "en disco",
+                           tooltip="Lo que dicen ocupar los programas de la lista")
 
         barra = QHBoxLayout()
         self.c_prog, self.c_apps = chip("Programas"), chip("Apps de la Tienda")
@@ -154,6 +224,7 @@ class PaginaDesinstalador(Pagina):
         self.buscar = QLineEdit()
         self.buscar.setPlaceholderText("Buscar por nombre o editor…")
         self.buscar.setClearButtonEnabled(True)
+        self.buscar.setMinimumWidth(150)
         self.b_viejos = boton("Restos de programas ya borrados")
         self.b_viejos.setToolTip("Busca en toda la PC restos de programas que se desinstalaron mal "
                                  "o hace tiempo")
@@ -191,7 +262,18 @@ class PaginaDesinstalador(Pagina):
         self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t.setSortingEnabled(True)
         self.t.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.barra_tamano = _BarraTamano(self.t)
+        self.t.setItemDelegateForColumn(2, self.barra_tamano)
+        cab = self.t.horizontalHeader()
+        cab.setSectionResizeMode(2, QHeaderView.Interactive)
+        cab.resizeSection(2, 130)
+        cab.setSectionResizeMode(1, QHeaderView.Interactive)     # el editor no le gana al nombre
+        cab.resizeSection(1, 260)
+        _titulo_derecha(self.t, 2)
         self.capa.addWidget(self.t, 1)
+        self._restos_vistos = 0
+        self._restos_info = None      # (cuantos, "hallados"/"quedan", tooltip) del ultimo rastreo
+        self._estrecha = None
 
         acciones = QHBoxLayout()
         self.resumen = QLabel("")
@@ -224,6 +306,21 @@ class PaginaDesinstalador(Pagina):
         self.t.itemSelectionChanged.connect(self._seleccion)
         self._seleccion()
 
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        # en ventana chica los botones de arriba usan textos cortos para que quepa el buscador
+        estrecha = self.width() < 1050
+        if estrecha != self._estrecha:
+            self._estrecha = estrecha
+            self.c_apps.setText("Apps" if estrecha else "Apps de la Tienda")
+            self.c_apps.setToolTip("Apps de la Tienda de Microsoft" if estrecha else "")
+            self.b_viejos.setText("Restos viejos" if estrecha else "Restos de programas ya borrados")
+            self.b_monitor.setText("Monitor" if estrecha else "Instalar con monitor")
+            # la cabecera tambien se aprieta: menos datos y etiquetas cortas
+            self._datos_cabecera()
+            self._poner_restos()
+        self.t.horizontalHeader().resizeSection(1, max(150, min(300, int((self.width() - 70) * 0.25))))
+
     def showEvent(self, e):
         super().showEvent(e)
         if not self.cargado:
@@ -250,6 +347,7 @@ class PaginaDesinstalador(Pagina):
 
     def _cargado(self, datos):
         self.programas, self.apps, self.con_bitacora = datos
+        self._leido = True
         self.b_actualizar.setEnabled(True)
         self.libre("")
         self._llenar()
@@ -262,22 +360,94 @@ class PaginaDesinstalador(Pagina):
         self.t.setSortingEnabled(False)
         self.t.clearContents()
         self.t.setRowCount(len(lista))
+        self.barra_tamano.maximo = max((p.tamano for p in lista), default=0) or 1
         for i, p in enumerate(lista):
             con_bitacora = p.clave.lower() in self.con_bitacora or p.nombre.lower() in self.con_bitacora
             nombre = celda(("◉  " if con_bitacora else "") + p.nombre,
                            tooltip=("Instalado con el monitor: se sabe exactamente qué quitar\n"
-                                    if con_bitacora else "") + (p.ubicacion or p.nombre))
+                                    if con_bitacora else "") + (p.ubicacion or p.nombre),
+                           color=CORAL_CLARO if con_bitacora else "")
+            nombre.setData(ORDEN, p.nombre.lower())     # el ◉ no debe mandarlos al final al ordenar
             nombre.setData(Qt.UserRole, p)
             self.t.setItem(i, 0, nombre)
-            self.t.setItem(i, 1, celda(p.editor))
+            self.t.setItem(i, 1, celda(p.editor, tooltip=p.editor))
+            grande = p.tamano >= GRANDE
             self.t.setItem(i, 2, celda(sistema.tamano_legible(p.tamano) if p.tamano else "—",
-                                       orden=p.tamano, derecha=True))
+                                       orden=p.tamano, derecha=True,
+                                       color=CORAL_CLARO if grande else "",
+                                       tooltip="Ocupa más de 1 GB" if grande else ""))
             self.t.setItem(i, 3, celda(p.fecha or "—", orden=p.fecha or ""))
             self.t.setItem(i, 4, celda(p.version))
         self.t.setSortingEnabled(True)
         self.t.sortItems(0, Qt.AscendingOrder)
         self._filtrar(self.buscar.text())
         self._seleccion()
+        self._datos_cabecera()
+
+    def _dato(self, clave: str, valor: str, etiqueta: str, color: str = "", tooltip: str = ""):
+        """cabecera.dato que ademas reserva el ancho de la etiqueta, para que en ventana chica
+        no se corte por la izquierda."""
+        self.cabecera.dato(clave, valor, etiqueta, color=color, tooltip=tooltip)
+        self._ver_dato(clave, True)
+        e = self.cabecera.datos[clave][1]
+        e.ensurePolished()            # para medir con la letra de la hoja de estilo, no la default
+        e.setMinimumWidth(e.fontMetrics().horizontalAdvance(e.text()) + 4)
+
+    def _datos_cabecera(self):
+        if not self._leido:          # todavia se ve «…» mientras se lee la lista
+            return
+        lista = self._lista_actual()
+        total = sum(p.tamano for p in lista)
+        programas = self.c_prog.isChecked()
+        self._dato("cuantos", str(len(lista)), "programas" if programas else "apps",
+                   tooltip="Programas instalados en la PC" if programas
+                   else "Apps instaladas desde la Tienda de Microsoft")
+        self._dato("peso", sistema.tamano_legible(total) if total else "—", "en disco",
+                   tooltip="Lo que dicen ocupar los programas de la lista")
+        # en ventana chica no cabe: el ◉ de la lista ya lo dice
+        if programas and self.con_bitacora and not self._estrecha:
+            vigilados = sum(1 for p in lista if p.clave.lower() in self.con_bitacora
+                            or p.nombre.lower() in self.con_bitacora)
+            if vigilados:
+                self._dato("monitor", str(vigilados), "con bitácora", color=tema.TEXTO,
+                           tooltip="Instalados con el monitor (◉): se sabe exacto qué quitar")
+                return
+        self.cabecera.quitar_dato("monitor")
+        self._ver_dato("monitor", False)
+
+    def _poner_restos(self):
+        """Pinta el dato de restos del ultimo rastreo (si ya hubo alguno)."""
+        if self._restos_info is None:
+            return
+        n, palabra, tooltip = self._restos_info
+        self._dato("restos", str(n), "restos" if self._estrecha else f"restos {palabra}",
+                   color="" if n else tema.VERDE, tooltip=tooltip)
+
+    def _ver_dato(self, clave: str, visible: bool):
+        """Muestra u oculta un dato de la cabecera junto con su rayita separadora, para que no
+        quede un hueco en medio cuando ese dato no aplica."""
+        par = self.cabecera.datos.get(clave)
+        if not par:
+            return
+        zona = self.cabecera.zona_datos
+        for i in range(zona.count()):
+            caja = zona.itemAt(i).layout()
+            if caja is not None and caja.indexOf(par[0]) >= 0:
+                for w in par:
+                    w.setVisible(visible)
+                j = i - 1 if i > 0 else i + 1          # su separador (el primero no tiene antes)
+                sep = zona.itemAt(j).widget() if 0 <= j < zona.count() else None
+                if sep is not None:
+                    sep.setVisible(visible)
+                return
+
+    def _anotar_restos(self, restos):
+        """Pone en la cabecera cuántos restos dejó el ultimo rastreo."""
+        self._restos_vistos = len(restos)
+        peso = sum(r.tamano or 0 for r in restos)
+        self._restos_info = (len(restos), "hallados", "Hallados en el último rastreo" + (
+            f" · ocupan {sistema.tamano_legible(peso)}" if peso else ""))
+        self._poner_restos()
 
     def _filtrar(self, texto: str):
         texto = texto.lower().strip()
@@ -301,7 +471,8 @@ class PaginaDesinstalador(Pagina):
         tipo = "programas" if self.c_prog.isChecked() else "apps"
         texto = f"{len(lista)} {tipo}" + (f" · {sistema.tamano_legible(total)}" if total else "")
         if n > 1:
-            texto += f" · {n} seleccionados"
+            peso = sum(p.tamano for p in self._elegidos())
+            texto += f" · {n} seleccionados" + (f" ({sistema.tamano_legible(peso)})" if peso else "")
         else:
             texto += " · Ctrl+clic o Mayús+clic para elegir varios"
         self.resumen.setText(texto)
@@ -331,6 +502,9 @@ class PaginaDesinstalador(Pagina):
 
     def _fallo(self, texto):
         self._bloquear(False)
+        if not self._leido:           # no se pudo leer la lista: que no se quede en «…»
+            self.cabecera.dato("cuantos", "—", "programas")
+            self.cabecera.dato("peso", "—", "en disco")
         self.mostrar_fallo(texto)
 
     # ------------------------------------------------------------ desinstalar (uno o varios)
@@ -389,6 +563,7 @@ class PaginaDesinstalador(Pagina):
         nombres = ", ".join(p.nombre for p in quitados) or "ningún programa"
         if not restos:
             self.libre("No quedaron restos.")
+            self._anotar_restos([])
             informar(self, "Listo", f"Se desinstaló {nombres} y no quedaron restos.\n{aviso}".strip())
             self.cargar()
             return
@@ -411,6 +586,7 @@ class PaginaDesinstalador(Pagina):
         self._bloquear(False)
         if not restos:
             self.libre(f"No se encontraron restos de {p.nombre}.")
+            self._anotar_restos([])
             return
         if instalado:
             nota = ("Ojo: el programa sigue instalado. Si borras esto lo estarás quitando a la "
@@ -447,6 +623,7 @@ class PaginaDesinstalador(Pagina):
         self._bloquear(False)
         if not restos:
             self.libre(f"No se encontró nada de {p.nombre}.")
+            self._anotar_restos([])
             return
         nota = ("Desinstalación forzada: todo viene marcado. Los servicios se detienen y borran, las "
                 "carpetas van a la papelera y el registro se respalda antes.")
@@ -465,6 +642,7 @@ class PaginaDesinstalador(Pagina):
         self._bloquear(False)
         if not restos:
             self.libre("No se encontraron restos de programas ya borrados.")
+            self._anotar_restos([])
             informar(self, "Restos", "Todo limpio: no hay restos de programas ya borrados.")
             return
         nota = ("Cosas que apuntan a programas que ya no existen. Lo seguro viene marcado; lo "
@@ -474,6 +652,7 @@ class PaginaDesinstalador(Pagina):
 
     # ------------------------------------------------------------ borrar
     def _mostrar_restos(self, titulo, nota, restos, marcar, nombre_respaldo):
+        self._anotar_restos(restos)
         d = DialogoRestos(self, titulo, nota, restos, marcar,
                           conservar=nombre_respaldo == "restos antiguos")
         if d.exec() != QDialog.Accepted:
@@ -503,7 +682,14 @@ class PaginaDesinstalador(Pagina):
                     and not des.sigue_instalado(p):
                 monitor.borrar_bitacora(p)
         self.libre(f"Se borraron {r.borrados} restos.")
-        texto = f"Se borraron {r.borrados} restos."
+        # el dato de la cabecera ya no debe presumir restos que se acaban de borrar
+        quedan = max(0, self._restos_vistos - r.borrados)
+        self._restos_vistos = quedan
+        self._restos_info = (quedan, "quedan",
+                             f"Del último rastreo: se borraron {r.borrados} y quedan {quedan} "
+                             "(los que dejaste sin marcar o no se pudieron borrar)")
+        self._poner_restos()
+        texto =f"Se borraron {r.borrados} restos."
         if r.respaldo:
             texto += f"\n\nRespaldo del registro (doble clic para restaurarlo):\n{r.respaldo}"
         if r.fallidos:

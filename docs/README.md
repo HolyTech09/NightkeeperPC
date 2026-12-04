@@ -21,6 +21,8 @@ discusión, amenazas a la validez). Todo lo medido es reproducible con los scrip
 | 13 | [Limpiadores de la comunidad (winapp2.ini) y actualizar como el usuario de la sesión](13-winapp2-y-pasada-de-usuario.md) | diseño + prueba |
 | 14 | [Reinstalar los programas en otra PC y avisar de versiones nuevas](14-reinstalar-programas-y-version-nueva.md) | diseño + prueba |
 | 15 | [Informe del mantenimiento, firmas de lo que corre solo y archivos duplicados](15-informe-firmas-y-duplicados.md) | diseño + prueba |
+| 16 | [Drivers sin Windows Update y bitácora del análisis](16-drivers-sin-windows-update-y-bitacora.md) | diseño + prueba |
+| 17 | [Identidad por sección y logo nuevo](17-identidad-por-seccion-y-logo.md) | diseño + prueba |
 
 **Cómo leerla.** Si vienes a usar el programa, basta el [README](../README.md). Si vienes a
 construir algo parecido, empieza por el 8. Si vienes por la parte de optimización, el 5 y el 6.

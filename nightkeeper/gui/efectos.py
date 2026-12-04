@@ -6,7 +6,7 @@ import math
 from ctypes import wintypes
 
 from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QIcon, QLinearGradient,
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QFontMetrics, QIcon, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGraphicsDropShadowEffect, QWidget
@@ -45,7 +45,13 @@ class Fondo(QWidget):
     def __init__(self, padre=None):
         super().__init__(padre)
         self.vidrio = False
+        self.acento = (tema.ACENTO, tema.VIOLETA)      # cambia con la seccion abierta
         self.setAttribute(Qt.WA_StyledBackground, False)
+
+    def poner_acento(self, c1: str, c2: str) -> None:
+        if self.acento != (c1, c2):
+            self.acento = (c1, c2)
+            self.update()
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -60,8 +66,8 @@ class Fondo(QWidget):
             p.setCompositionMode(QPainter.CompositionMode_Source)
         p.fillRect(r, g)
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)
-        for cx, cy, radio, color, a in ((0.85, 0.05, 0.55, tema.ACENTO, 0.16),
-                                        (0.10, 0.95, 0.50, tema.VIOLETA, 0.14),
+        for cx, cy, radio, color, a in ((0.85, 0.05, 0.55, self.acento[0], 0.16),
+                                        (0.10, 0.95, 0.50, self.acento[1], 0.14),
                                         (0.55, 0.60, 0.35, tema.AZUL, 0.07)):
             rg = QRadialGradient(QPointF(r.width() * cx, r.height() * cy), max(r.width(), r.height()) * radio)
             rg.setColorAt(0, tema.con_alfa(color, a))
@@ -124,10 +130,34 @@ def icono(nombre: str, color: str = tema.TEXTO, tam: int = 20) -> QIcon:
     return ico
 
 
-def icono_doble(nombre: str, tam: int = 20) -> QIcon:
-    """Icono gris que se vuelve de acento al estar marcado (para la barra lateral)."""
+def mosaico(nombre: str, c1: str, c2: str, tam: int = 58) -> QPixmap:
+    """Icono de una seccion dentro de un cuadro redondeado con su degradado (para la cabecera)."""
+    escala = 2
+    pm = QPixmap(tam * escala, tam * escala)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    r = QRectF(1, 1, tam * escala - 2, tam * escala - 2)
+    g = QLinearGradient(r.topLeft(), r.bottomRight())
+    g.setColorAt(0, tema.con_alfa(c1, 0.30))
+    g.setColorAt(1, tema.con_alfa(c2, 0.22))
+    p.setBrush(g)
+    p.setPen(QPen(tema.con_alfa(c1, 0.65), 1.5 * escala))
+    p.drawRoundedRect(r, 16 * escala, 16 * escala)
+    lado = tam * escala * 0.52
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c1}" '
+           f'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{_TRAZOS[nombre]}</svg>')
+    QSvgRenderer(QByteArray(svg.encode())).render(
+        p, QRectF((tam * escala - lado) / 2, (tam * escala - lado) / 2, lado, lado))
+    p.end()
+    pm.setDevicePixelRatio(escala)
+    return pm
+
+
+def icono_doble(nombre: str, tam: int = 20, color: str = tema.ACENTO) -> QIcon:
+    """Icono gris que se vuelve del color de su seccion al estar marcado (barra lateral)."""
     ico = QIcon()
-    for estado, color in ((QIcon.Off, tema.TENUE), (QIcon.On, tema.ACENTO)):
+    for estado, color in ((QIcon.Off, tema.TENUE), (QIcon.On, color)):
         base = icono(nombre, color, tam)
         for pm_tam in (QSize(tam, tam), QSize(tam * 2, tam * 2)):
             ico.addPixmap(base.pixmap(pm_tam), QIcon.Normal, estado)
@@ -222,9 +252,14 @@ class BotonAnalisis(QWidget):
         p.drawEllipse(c, ri - 10, ri - 10)
         # texto
         f = QFont(tema.familia_titulos())
-        f.setPixelSize(int(self.width() * 0.105))
         f.setWeight(QFont.Bold)
         f.setLetterSpacing(QFont.PercentageSpacing, 108)
+        tam_letra = int(self.width() * 0.105)
+        while tam_letra > 10:              # «ANALIZANDO» y «ARREGLANDO» no deben salirse del disco
+            f.setPixelSize(tam_letra)
+            if QFontMetrics(f).horizontalAdvance(self.texto) <= (ri - 18) * 2:
+                break
+            tam_letra -= 1
         p.setFont(f)
         p.setPen(QColor(tema.TEXTO))
         caja = QRectF(0, c.y() - self.width() * 0.10, self.width(), self.width() * 0.14)
@@ -241,10 +276,15 @@ class BotonAnalisis(QWidget):
 class Medidor(QWidget):
     """Anillo con porcentaje en medio (RAM, puntuacion…)."""
 
-    def __init__(self, tam: int = 150, grosor: int = 11, padre=None):
+    def __init__(self, tam: int = 150, grosor: int = 11, padre=None,
+                 colores: tuple[str, str] | None = None, alto_es_bueno: bool = False):
         super().__init__(padre)
         self.setFixedSize(tam, tam)
         self.grosor = grosor
+        # colores del anillo cuando el valor es normal (los de la seccion); ambar y rojo avisan
+        self.colores = colores or (tema.ACENTO, tema.VIOLETA)
+        # RAM: alto = malo (ambar/rojo arriba). Salud o % protegido: alto = bueno (rojo abajo).
+        self.alto_es_bueno = alto_es_bueno
         self.valor = 0.0
         self.mostrado = 0.0
         self.texto = ""
@@ -267,7 +307,9 @@ class Medidor(QWidget):
         self.update()
 
     def color(self) -> str:
-        return tema.ROJO if self.valor >= 85 else tema.AMBAR if self.valor >= 70 else tema.ACENTO
+        if self.alto_es_bueno:
+            return tema.ROJO if self.valor < 40 else tema.AMBAR if self.valor < 70 else self.colores[0]
+        return tema.ROJO if self.valor >= 85 else tema.AMBAR if self.valor >= 70 else self.colores[0]
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -278,8 +320,9 @@ class Medidor(QWidget):
         p.drawArc(caja, 0, 360 * 16)
         g = QConicalGradient(caja.center(), 90)
         g.setColorAt(0, QColor(self.color()))
-        g.setColorAt(0.5, QColor(tema.AZUL if self.valor < 70 else self.color()))
-        g.setColorAt(1, QColor(tema.VIOLETA if self.valor < 70 else self.color()))
+        normal = self.color() == self.colores[0]
+        g.setColorAt(0.5, QColor(self.colores[1] if normal else self.color()))
+        g.setColorAt(1, QColor(self.colores[1] if normal else self.color()))
         p.setPen(QPen(QBrush(g), self.grosor, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(caja, 90 * 16, int(-self.mostrado / 100 * 360 * 16))
         f = QFont(tema.familia_titulos())
@@ -298,6 +341,27 @@ class Medidor(QWidget):
 
 # ---------------------------------------------------------------- logo
 def pintar_logo(tam: int = 34) -> QPixmap:
+    """El logo (recursos/nightkeeper.svg; el dibujo simplificado si es muy chico)."""
+    import sys
+    from pathlib import Path
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])) / "recursos"
+    svg = base / ("nightkeeper_chico.svg" if tam <= 24 and (base / "nightkeeper_chico.svg").exists()
+                  else "nightkeeper.svg")
+    if svg.exists():
+        r = QSvgRenderer(str(svg))
+        if r.isValid():
+            pm = QPixmap(tam * 2, tam * 2)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            r.render(p, QRectF(0, 0, tam * 2, tam * 2))
+            p.end()
+            pm.setDevicePixelRatio(2)
+            return pm
+    return _logo_viejo(tam)
+
+
+def _logo_viejo(tam: int) -> QPixmap:
     pm = QPixmap(tam * 2, tam * 2)
     pm.fill(Qt.transparent)
     pm.setDevicePixelRatio(2)

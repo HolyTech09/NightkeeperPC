@@ -1,24 +1,88 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPalette
+from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QHeaderView, QLabel,
+                               QSizePolicy, QStyle, QStyledItemDelegate, QStyleOptionViewItem)
 
 from ..core import historial, limpiadores, limpieza, programada, sistema
 from . import tema
 from .comunes import Pagina, boton, celda, en_fondo, preguntar, tabla
 
 COL_NOMBRE, COL_TAM, COL_ELEM, COL_RES = 0, 1, 2, 3
+BYTES = Qt.UserRole + 1
+C1, C2, _ = tema.seccion("limpieza")
+MB, GB = 1024 ** 2, 1024 ** 3
+
+
+def _color_tamano(n: int) -> str:
+    """Mas grande = mas visible: menta desde 1 GB, normal desde 100 MB, tenue lo chico."""
+    if n >= GB:
+        return C1
+    if n >= 100 * MB:
+        return tema.TEXTO
+    return tema.TENUE
+
+
+class _BarraTamano(QStyledItemDelegate):
+    """Pinta debajo del tamano una barrita proporcional al mas grande del analisis."""
+
+    def __init__(self, pagina):
+        super().__init__(pagina.t)
+        self.pagina = pagina
+
+    def paint(self, p, opcion, indice):
+        n = indice.data(BYTES)
+        maximo = self.pagina.mayor
+        if n is None or maximo <= 0:
+            super().paint(p, opcion, indice)
+            return
+        # fondo y seleccion normales, pero el numero se pinta un poco mas arriba para que no
+        # quede pegado a la barrita
+        opt = QStyleOptionViewItem(opcion)
+        self.initStyleOption(opt, indice)
+        texto, opt.text = opt.text, ""
+        estilo = opt.widget.style() if opt.widget else QApplication.style()
+        estilo.drawControl(QStyle.CE_ItemViewItem, opt, p, opt.widget)
+        r = opcion.rect
+        color = indice.data(Qt.ForegroundRole)
+        p.save()
+        p.setFont(opt.font)
+        p.setPen(color.color() if isinstance(color, QBrush) else
+                 color if isinstance(color, QColor) else opt.palette.color(QPalette.Text))
+        p.drawText(QRectF(r.left() + 8.0, r.top(), r.width() - 16.0, r.height() - 4.0),
+                   int(Qt.AlignRight | Qt.AlignVCenter), texto)
+        p.restore()
+        ancho = max(0.0, r.width() - 16.0)
+        y = r.bottom() - 7.0
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        fondo = QRectF(r.left() + 8.0, y, ancho, 3.0)
+        p.setBrush(tema.con_alfa(tema.TEXTO, 0.07))
+        p.drawRoundedRect(fondo, 1.5, 1.5)
+        parte = ancho * min(1.0, n / maximo)
+        if n > 0:
+            parte = max(parte, 3.0)
+            barra = QRectF(fondo.right() - parte, y, parte, 3.0)
+            g = QLinearGradient(barra.topLeft(), barra.topRight())
+            g.setColorAt(0, tema.con_alfa(C2, 0.85))
+            g.setColorAt(1, QColor(C1))
+            p.setBrush(QBrush(g))
+            p.drawRoundedRect(barra, 1.5, 1.5)
+        p.restore()
 
 
 class PaginaLimpieza(Pagina):
     def __init__(self):
         super().__init__("Limpieza",
-                         "Borra archivos que Windows y los programas vuelven a crear solos. "
-                         "Primero analiza para ver cuánto ocupa cada cosa; solo se borra lo marcado.")
+                         "Borra archivos que Windows y tus programas vuelven a crear solos. "
+                         "Solo se borra lo marcado.",
+                         seccion="limpieza")
         self.admin = sistema.es_admin()
         self.categorias = limpieza.todas()
         self.analisis: dict[str, limpieza.Analisis] = {}
+        self.mayor = 0      # bytes de la categoria mas grande, para las barritas de tamano
 
         barra = QHBoxLayout()
         self.b_analizar = boton("Analizar")
@@ -26,12 +90,15 @@ class PaginaLimpieza(Pagina):
         self.b_limpiar.setEnabled(False)
         self.total = QLabel("")
         self.total.setObjectName("total")
+        # si falta espacio se recorta este texto (el mismo dato esta arriba, en «Por limpiar»)
+        self.total.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.total.setMinimumWidth(0)
         barra.addWidget(self.b_analizar)
         barra.addWidget(self.b_limpiar)
         barra.addSpacing(12)
-        barra.addWidget(self.total)
-        barra.addStretch(1)
-        auto = QLabel("Limpieza automática:")
+        barra.addWidget(self.total, 1)     # se queda con el espacio libre de la barra
+        barra.addStretch(0)                # por si el total se oculta en ventana chica
+        auto = self.l_auto = QLabel("Limpieza automática:")
         auto.setObjectName("tenue")
         self.c_auto = QComboBox()
         for clave, nombre in programada.NOMBRES.items():
@@ -51,10 +118,17 @@ class PaginaLimpieza(Pagina):
             "También lee tus propios limpiadores de limpiadores.json en la carpeta de datos.")
         self.b_winapp2.clicked.connect(self._winapp2)
         barra.addWidget(self.b_winapp2)
+        for b in (self.b_analizar, self.b_limpiar, self.b_winapp2, self.c_auto):
+            b.setMinimumWidth(b.sizeHint().width())
         self.capa.addLayout(barra)
 
         self.t = tabla(["Qué se limpia", "Tamaño", "Archivos", "Resultado"], estirar=0)
         self.t.verticalHeader().setDefaultSectionSize(40)
+        self.t.horizontalHeader().setSectionResizeMode(COL_TAM, QHeaderView.Fixed)
+        self.t.horizontalHeader().resizeSection(COL_TAM, 116)
+        self.t.setItemDelegateForColumn(COL_TAM, _BarraTamano(self))
+        for col in (COL_TAM, COL_ELEM):   # titulo alineado con los numeros, que van a la derecha
+            self.t.horizontalHeaderItem(col).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.fila_de: dict[int, int] = {}
         self._llenar()
         self.t.itemChanged.connect(lambda *_: self._sumar())
@@ -67,9 +141,19 @@ class PaginaLimpieza(Pagina):
         nota.setWordWrap(True)
         self.capa.addWidget(nota)
         self.terminar_capa()
+        self._kpis()
+        self._historial()
 
         self.b_analizar.clicked.connect(self.analizar)
         self.b_limpiar.clicked.connect(self.limpiar)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        # en ventana chica se quitan la etiqueta (el combo ya lo explica en su ayuda) y el total
+        # de la barra (el mismo dato esta en la cabecera), para no cortar texto a la mitad
+        ancha = self.width() >= 960
+        self.l_auto.setVisible(ancha)
+        self.total.setVisible(ancha)
 
     # ------------------------------------------------------------
     def _llenar(self):
@@ -91,7 +175,8 @@ class PaginaLimpieza(Pagina):
                 self.t.insertRow(f)
                 cab = celda(titulos.get(grupo, grupo.upper()))
                 cab.setFlags(Qt.ItemIsEnabled)
-                cab.setForeground(QColor(tema.ACENTO))
+                cab.setForeground(QColor(C1))
+                cab.setBackground(tema.con_alfa(C1, 0.06))
                 fuente = cab.font()
                 fuente.setBold(True)
                 fuente.setPointSizeF(fuente.pointSizeF() * 0.85)
@@ -135,7 +220,9 @@ class PaginaLimpieza(Pagina):
             n, v, cats = res
             self.categorias = cats
             self.analisis.clear()
+            self.mayor = 0
             self._llenar()
+            self._kpis()
             self._bloquear(False)
             self.b_winapp2.setEnabled(True)
             aplican = sum(c.grupo == limpiadores.GRUPO for c in cats)
@@ -158,11 +245,44 @@ class PaginaLimpieza(Pagina):
         return [i for i, f in self.fila_de.items()
                 if self.t.item(f, COL_NOMBRE).checkState() == Qt.Checked]
 
+    def _por_limpiar(self) -> int:
+        return sum(self.analisis[self.categorias[i].clave].bytes for i in self._marcadas()
+                   if self.categorias[i].clave in self.analisis)
+
+    def _historial(self):
+        """Lo liberado con NightkeeperPC desde siempre (lectura local de historial.json)."""
+        try:
+            total, veces, fecha = historial.resumen()
+        except Exception:      # noqa: BLE001
+            total, veces, fecha = 0, 0, ""
+        ayuda = (f"{veces} limpieza{'s' if veces != 1 else ''} "
+                 f"registrada{'s' if veces != 1 else ''}"
+                 + (f"; la última: {fecha}" if fecha else "") if veces else "Aún no has limpiado.")
+        self.cabecera.dato("historial", sistema.tamano_legible(total) if veces else "—",
+                           "Liberado en total", color=tema.TEXTO, tooltip=ayuda)
+
+    def _kpis(self):
+        marcadas = len(self._marcadas())
+        posibles = sum(1 for i, c in enumerate(self.categorias)
+                       if i in self.fila_de and (self.admin or not c.requiere_admin))
+        if self.analisis:
+            self.cabecera.dato("por_limpiar", sistema.tamano_legible(self._por_limpiar()),
+                               "Por limpiar", tooltip="Lo que ocupa lo marcado según el último análisis.")
+        else:
+            self.cabecera.dato("por_limpiar", "—", "Por limpiar",
+                               tooltip="Pulsa «Analizar» para ver cuánto se puede liberar.")
+        self.cabecera.dato("marcadas", f"{marcadas}/{posibles}", "Marcadas", color=tema.TEXTO,
+                           tooltip="Cuántas cosas de la lista vas a limpiar.")
+
+    def _recalcular_mayor(self):
+        self.mayor = max((a.bytes for a in self.analisis.values()), default=0)
+        self.t.viewport().update()
+
     def _sumar(self):
+        self._kpis()
         if not self.analisis:
             return
-        total = sum(self.analisis[self.categorias[i].clave].bytes for i in self._marcadas()
-                    if self.categorias[i].clave in self.analisis)
+        total = self._por_limpiar()
         self.total.setText(f"Se pueden liberar {sistema.tamano_legible(total)}")
         self.b_limpiar.setEnabled(total > 0 or any(
             self.analisis.get(self.categorias[i].clave, limpieza.Analisis()).elementos
@@ -175,6 +295,7 @@ class PaginaLimpieza(Pagina):
 
     def analizar(self):
         self._bloquear(True)
+        self.mayor = 0
         self.ocupado("Analizando…")
         cats = list(enumerate(self.categorias))
 
@@ -197,12 +318,22 @@ class PaginaLimpieza(Pagina):
             self.estado.setText(f"Analizando: {self.categorias[i].nombre}…")
             return
         self.analisis[self.categorias[i].clave] = a
+        self.mayor = max(self.mayor, a.bytes)
         i = self.fila_de[i]
-        self.t.item(i, COL_TAM).setText(sistema.tamano_legible(a.bytes))
-        self.t.item(i, COL_TAM).setData(Qt.UserRole + 1, a.bytes)
+        # sin señales: si no, cada cambio de texto volveria a activar «Limpiar» a medio analisis
+        # y guardaria las marcas varias veces por fila
+        self.t.blockSignals(True)
+        tam = self.t.item(i, COL_TAM)
+        tam.setText(sistema.tamano_legible(a.bytes))
+        tam.setData(BYTES, a.bytes)
+        tam.setForeground(QColor(_color_tamano(a.bytes)))
+        self.t.viewport().update()
         self.t.item(i, COL_ELEM).setText(f"{a.elementos:,}".replace(",", " "))
         self.t.item(i, COL_RES).setText(a.aviso)
+        self.t.item(i, COL_RES).setToolTip(a.aviso)     # por si no cabe completo
         self.t.item(i, COL_RES).setForeground(QColor(tema.AMBAR))
+        self.t.blockSignals(False)
+        self._kpis()
 
     def _fin_analisis(self):
         self.libre("Análisis terminado. Marca lo que quieras borrar y pulsa «Limpiar lo marcado».")
@@ -247,20 +378,30 @@ class PaginaLimpieza(Pagina):
             texto = r.aviso
         clave = self.categorias[i].clave
         i = self.fila_de[i]
+        self.t.blockSignals(True)      # igual que en el analisis: que «Limpiar» siga apagado
         item = self.t.item(i, COL_RES)
         item.setText(texto)
         item.setForeground(QColor(tema.VERDE if not r.aviso else tema.AMBAR))
         if r.aviso:
             item.setToolTip(r.aviso)
         self.analisis.pop(clave, None)
-        self.t.item(i, COL_TAM).setText("—")
+        tam = self.t.item(i, COL_TAM)
+        tam.setText("—")
+        tam.setData(BYTES, None)
+        tam.setData(Qt.ForegroundRole, None)
         self.t.item(i, COL_ELEM).setText("—")
+        self.t.blockSignals(False)
+        self.t.viewport().update()
+        self._kpis()
 
     def _fin_limpieza(self, total):
         self.libre("Limpieza terminada.")
         self.total.setText(f"Se liberaron {sistema.tamano_legible(total)}")
         self._bloquear(False)
         self.b_limpiar.setEnabled(False)
+        self._recalcular_mayor()
+        self._historial()
+        self._kpis()
 
     def _fallo(self, texto):
         self._bloquear(False)

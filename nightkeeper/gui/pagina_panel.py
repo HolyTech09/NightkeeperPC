@@ -1,8 +1,12 @@
 """Panel principal: un boton grande que revisa toda la PC y la deja lista con un clic."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal
+import os
+
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                               QListWidget, QVBoxLayout, QWidget)
 
 from ..core import desinstalador as des
 from ..core import drivers, historial, inicio, limpieza, rendimiento, sistema
@@ -10,28 +14,49 @@ from . import efectos, tema
 from .comunes import boton, en_fondo, informar, preguntar
 
 
-class Ficha(QFrame):
-    """Tarjeta de resultado: icono, titulo, numero grande, explicacion y un boton."""
+# cada tarjeta y cada paso del analisis lleva el color de la seccion a la que lleva
+DESTINO = {"basura": "limpieza", "ram": "rendimiento", "inicio": "inicio",
+           "restos": "desinstalador", "drivers": "drivers"}
 
-    def __init__(self, icono: str, titulo: str, accion: str):
+
+class Ficha(QFrame):
+    """Tarjeta de resultado: icono, titulo, numero grande, explicacion y un boton. Es la puerta a
+    su seccion, asi que se viste con el color de esa seccion (el numero conserva el color de estado)."""
+
+    def __init__(self, icono: str, titulo: str, accion: str, seccion: str = "panel", ayuda: str = "",
+                 inicial: str = ""):
         super().__init__()
+        self.inicial = inicial or "Pulsa «Analizar»"
         self.setObjectName("ficha")
-        self.setMinimumHeight(170)
+        self.icono_nombre = icono
+        self.c1, self.c2, _ = tema.seccion(seccion)
+        c1, c2 = self.c1, self.c2
+        self._marca = None          # icono grande y tenue del fondo (se crea al pintar)
+        self.setStyleSheet(
+            "QFrame#ficha { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+            f"stop:0 {tema.rgba(c1, 0.11)}, stop:0.42 rgba(255,255,255,0.045), stop:1 rgba(255,255,255,0.02));"
+            f" border: 1px solid {tema.rgba(c1, 0.22)}; border-radius: 16px; }}"
+            f" QFrame#ficha:hover {{ border-color: {tema.rgba(c1, 0.6)}; }}")
         c = QVBoxLayout(self)
-        c.setContentsMargins(18, 16, 18, 16)
+        c.setContentsMargins(16, 16, 16, 16)
         c.setSpacing(6)
         arriba = QHBoxLayout()
+        arriba.setSpacing(10)
         ico = QLabel()
-        ico.setPixmap(efectos.icono(icono, tema.ACENTO, 22).pixmap(22, 22))
+        ico.setPixmap(efectos.mosaico(icono, c1, c2, 34))
+        ico.setFixedSize(34, 34)
         t = QLabel(titulo.upper())
         t.setObjectName("seccion")
-        arriba.addWidget(ico)
-        arriba.addSpacing(4)
-        arriba.addWidget(t, 1)
+        t.setStyleSheet(f"color: {c1};")
+        t.setWordWrap(True)
+        arriba.addWidget(ico, 0, Qt.AlignVCenter)
+        arriba.addWidget(t, 1, Qt.AlignVCenter)
         c.addLayout(arriba)
+        c.addSpacing(4)
         self.valor = QLabel("—")
         self.valor.setObjectName("grande")
-        self.detalle = QLabel("Pulsa «Analizar»")
+        self.valor.setStyleSheet(f"color: {tema.APAGADO};")
+        self.detalle = QLabel(self.inicial)
         self.detalle.setObjectName("tenue")
         self.detalle.setWordWrap(True)
         c.addWidget(self.valor)
@@ -39,7 +64,58 @@ class Ficha(QFrame):
         c.addStretch(1)
         self.boton = boton(accion)
         self.boton.setEnabled(False)
+        self.boton.setCursor(Qt.PointingHandCursor)
+        if ayuda:
+            self.boton.setToolTip(ayuda)
+        self.boton.setStyleSheet(
+            f"QPushButton {{ background: {tema.rgba(c1, 0.14)}; border: 1px solid {tema.rgba(c1, 0.45)};"
+            f" color: {c1}; border-radius: 16px; padding: 0 18px; min-height: 32px; }}"
+            f" QPushButton:hover {{ background: {tema.rgba(c1, 0.26)}; border-color: {c1}; color: #FFFFFF; }}"
+            f" QPushButton:pressed {{ background: {tema.rgba(c2, 0.30)}; }}"
+            " QPushButton:disabled { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.07);"
+            f" color: {tema.APAGADO}; }}")
         c.addWidget(self.boton, 0, Qt.AlignLeft)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        # linea de acento arriba, del color de la seccion, que se desvanece hacia la derecha
+        r = 16
+        g = QLinearGradient(r, 0, self.width() - r, 0)
+        g.setColorAt(0, tema.con_alfa(self.c1, 0.95))
+        g.setColorAt(0.55, tema.con_alfa(self.c2, 0.45))
+        g.setColorAt(1, tema.con_alfa(self.c2, 0.0))
+        p.setPen(QPen(QBrush(g), 2, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(r, 1.5), QPointF(self.width() - r, 1.5))
+        # icono grande y tenue de fondo, solo si sobra espacio (no tapa texto ni boton)
+        lado = 88
+        x = self.width() - lado - 12
+        y = self.boton.geometry().top() - lado - 6
+        if x > 60 and y > self.detalle.geometry().bottom() + 8:
+            if self._marca is None:
+                self._marca = efectos.icono(self.icono_nombre, self.c1, lado).pixmap(lado, lado)
+            p.setOpacity(0.07)
+            p.drawPixmap(int(x), int(y), self._marca)
+        p.end()
+
+    def compactar(self, bajo: bool):
+        m = 14 if bajo else 16
+        self.layout().setContentsMargins(m, m, m, 12 if bajo else 16)
+        self.layout().setSpacing(4 if bajo else 6)
+
+    def revisando(self):
+        self.valor.setText("…")
+        self.valor.setStyleSheet(f"color: {self.c1};")
+        self.detalle.setText("Revisando…")
+        self.boton.setEnabled(False)
+
+    def reiniciar(self):
+        """Vuelve al estado de antes de analizar (por ejemplo si el analisis fallo a medias)."""
+        self.valor.setText("—")
+        self.valor.setStyleSheet(f"color: {tema.APAGADO};")
+        self.detalle.setText(self.inicial)
+        self.boton.setEnabled(False)
 
     def poner(self, valor: str, detalle: str, color: str = tema.TEXTO, activo: bool = True):
         self.valor.setText(valor)
@@ -48,12 +124,162 @@ class Ficha(QFrame):
         self.boton.setEnabled(activo)
 
 
+PASOS = (("basura", "Archivos basura"), ("ram", "Memoria"), ("inicio", "Arranque"),
+         ("restos", "Restos"), ("drivers", "Drivers"))
+
+
+class Bitacora(QFrame):
+    """Lo que el analisis va revisando, en vivo: los pasos arriba, el elemento actual y la lista
+    de lo ya revisado con lo que se encontro."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("ficha")
+        c = QVBoxLayout(self)
+        c.setContentsMargins(16, 12, 16, 10)
+        c.setSpacing(6)
+        fila = QHBoxLayout()
+        fila.setSpacing(6)
+        self.pasos: dict[str, QLabel] = {}
+        for clave, titulo in PASOS:
+            l = QLabel()
+            l.setProperty("titulo", titulo)
+            l.setTextFormat(Qt.RichText)
+            l.setMinimumWidth(10)
+            self.pasos[clave] = l
+            fila.addWidget(l, 1)
+        c.addLayout(fila)
+        fila2 = QHBoxLayout()
+        self.ahora = QLabel("")
+        self.ahora.setStyleSheet(f"color: {tema.ACENTO_CLARO};")
+        self.ahora.setMinimumWidth(10)
+        self.cuenta = QLabel("")
+        self.cuenta.setObjectName("tenue")
+        fila2.addWidget(self.ahora, 1)
+        fila2.addWidget(self.cuenta)
+        c.addLayout(fila2)
+        self.lista = QListWidget()
+        self.lista.setObjectName("bitacora")
+        self.lista.setSelectionMode(QAbstractItemView.NoSelection)
+        self.lista.setFocusPolicy(Qt.NoFocus)
+        self.lista.setFixedHeight(118)
+        self.lista.setStyleSheet(
+            f"QListWidget#bitacora {{ background: rgba(0,0,0,0.18); border: 1px solid {tema.BORDE_VIDRIO};"
+            f" border-radius: 10px; padding: 4px 8px; color: {tema.TENUE};"
+            " font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; }"
+            " QListWidget#bitacora::item { padding: 1px 0; }")
+        c.addWidget(self.lista)
+        self.reiniciar()
+
+    def _pastilla(self, clave: str, marca: str, linea: str, texto: str, fondo: str, borde: str,
+                  negrita: bool = False):
+        l = self.pasos[clave]
+        peso = 700 if negrita else 600
+        l.setText(f"<span style='font-size:12px; font-weight:{peso}; color:{texto};'>{marca}&nbsp;"
+                  f"{l.property('titulo')}</span>"
+                  f"<br><span style='font-size:11px; color:{linea};'>{self._sub.get(clave, '')}</span>")
+        l.setStyleSheet(f"QLabel {{ background: {fondo}; border: 1px solid {borde}; border-radius: 10px;"
+                        " padding: 5px 9px; }")
+
+    def reiniciar(self):
+        self.lista.clear()
+        self.n = 0
+        self.cuenta.setText("")
+        self.ahora.setText("")
+        self.ahora.setStyleSheet(f"color: {tema.ACENTO_CLARO};")
+        self._sub = {clave: "en espera" for clave in self.pasos}
+        for clave in self.pasos:
+            self._pastilla(clave, "○", tema.TENUE, tema.TENUE, "rgba(255,255,255,0.03)",
+                           "rgba(255,255,255,0.09)")
+
+    def paso(self, clave: str):
+        c1, _, _ = tema.seccion(DESTINO.get(clave, "panel"))
+        self._sub[clave] = "revisando…"
+        self._pastilla(clave, "◉", c1, c1, tema.rgba(c1, 0.16), tema.rgba(c1, 0.60), negrita=True)
+        self.ahora.setStyleSheet(f"color: {c1};")
+
+    def hecho(self, clave: str, resumen: str, color: str = tema.VERDE):
+        c1, _, _ = tema.seccion(DESTINO.get(clave, "panel"))
+        self._sub[clave] = resumen
+        # el borde recuerda la seccion; el resultado lleva el color de estado
+        self._pastilla(clave, "✓", color, tema.TEXTO, tema.rgba(c1, 0.07), tema.rgba(c1, 0.30))
+        self.ahora.setStyleSheet(f"color: {tema.SUAVE};")
+
+    def fallo(self):
+        """El analisis se corto: los pasos que iban a la mitad quedan marcados en rojo.
+        Si no habia ningun paso a la mitad (fallo una limpieza, no el analisis) no cambia nada."""
+        if "revisando…" not in self._sub.values():
+            return
+        for clave in self.pasos:
+            if self._sub.get(clave) == "revisando…":
+                self._sub[clave] = "no se pudo"
+                self._pastilla(clave, "✕", tema.ROJO, tema.TEXTO, tema.rgba(tema.ROJO, 0.08),
+                               tema.rgba(tema.ROJO, 0.35))
+        self.ahora.setStyleSheet(f"color: {tema.ROJO};")
+        self.ahora.setText("El análisis no pudo terminar.")
+
+    def poner_ahora(self, texto: str):
+        m = self.ahora.fontMetrics()
+        self.ahora.setText(m.elidedText(texto, Qt.ElideMiddle, max(200, self.ahora.width())))
+
+    def anotar(self, texto: str, color: str = ""):
+        self.n += 1
+        self.lista.addItem(texto)
+        if color:
+            self.lista.item(self.lista.count() - 1).setForeground(QColor(color))
+        while self.lista.count() > 300:
+            self.lista.takeItem(0)
+        self.lista.scrollToBottom()
+        self.cuenta.setText(f"{self.n} revisados")
+
+    def recibir(self, m):
+        """Mensajes del hilo del analisis: ("paso", clave), ("ahora", texto),
+        ("log", texto[, color]) o ("hecho", clave, resumen[, color])."""
+        if not isinstance(m, tuple):
+            self.poner_ahora(str(m))
+            return
+        tipo = m[0]
+        if tipo == "paso":
+            self.paso(m[1])
+        elif tipo == "ahora":
+            self.poner_ahora(m[1])
+        elif tipo == "log":
+            self.anotar(m[1], m[2] if len(m) > 2 else "")
+        elif tipo == "hecho":
+            self.hecho(m[1], m[2], m[3] if len(m) > 3 else tema.VERDE)
+
+
+class MedidorSalud(efectos.Medidor):
+    """Medidor de la salud de la PC. Aqui un valor alto es bueno: el Medidor base piensa en la RAM
+    y pintaria de rojo una PC sana. Usa los mismos colores que el titulo (verde, ambar, rojo)."""
+
+    @staticmethod
+    def color_para(valor: float) -> str:
+        return tema.VERDE if valor >= 85 else tema.AMBAR if valor >= 60 else tema.ROJO
+
+    def poner(self, valor: float, texto: str = "", subtexto: str = ""):
+        col = self.color_para(valor)
+        self.colores = (col, QColor(col).darker(135).name())
+        super().poner(valor, texto, subtexto)
+
+    def color(self) -> str:
+        return self.color_para(self.valor) if self.valor else self.colores[0]
+
+
+def _ruta_de(c) -> str:
+    try:
+        return os.path.expandvars(c.objetivos[0][0]) if c.objetivos else ""
+    except Exception:     # noqa: BLE001
+        return ""
+
+
 class PaginaPanel(QWidget):
     ir_a = Signal(str)          # nombre de la pagina a la que llevar
 
     def __init__(self):
         super().__init__()
         self.setObjectName("raiz")
+        self.setProperty("seccion", "panel")
         self.analisis: dict[str, limpieza.Analisis] = {}
         self.cats = [c for c in limpieza.categorias()
                      if c.marcada and (sistema.es_admin() or not c.requiere_admin)]
@@ -71,12 +297,14 @@ class PaginaPanel(QWidget):
         self.titulo = QLabel("Revisa tu PC en un clic")
         self.titulo.setObjectName("titulo")
         self.titulo.setWordWrap(True)
+        self._bajo = False
+        self._color_titulo = ""
         self.titulo.setStyleSheet("font-size: 26px;")
         self.sub = QLabel("Busca archivos basura, memoria ocupada, programas que arrancan solos, "
                           "restos de programas borrados y drivers con problemas.")
         self.sub.setObjectName("subtitulo")
         self.sub.setWordWrap(True)
-        self.medidor = efectos.Medidor(120, 9)
+        self.medidor = MedidorSalud(120, 9)
         self.medidor.poner(0, "—", "salud")
         fila = QHBoxLayout()
         self.b_arreglar = boton("Arreglar todo", principal=True)
@@ -114,15 +342,31 @@ class PaginaPanel(QWidget):
         arriba.addWidget(self.medidor, 0, Qt.AlignVCenter)
         capa.addLayout(arriba)
 
+        self.bitacora = Bitacora()
+        self.bitacora.hide()
+        capa.addWidget(self.bitacora)
+
         rejilla = QGridLayout()
         rejilla.setSpacing(14)
-        self.f_basura = Ficha("basura", "Archivos basura", "Limpiar")
-        self.f_ram = Ficha("memoria", "Memoria RAM", "Liberar")
-        self.f_inicio = Ficha("inicio", "Arranque", "Revisar")
-        self.f_restos = Ficha("desinstalador", "Restos", "Revisar")
-        self.f_drivers = Ficha("drivers", "Drivers", "Revisar")
-        for i, f in enumerate((self.f_basura, self.f_ram, self.f_inicio, self.f_restos, self.f_drivers)):
+        self.f_basura = Ficha("basura", "Archivos basura", "Limpiar", DESTINO["basura"],
+                              "Borra aquí mismo los archivos basura encontrados",
+                              "Temporales, caché y papelera que solo ocupan espacio.")
+        self.f_ram = Ficha("memoria", "Memoria RAM", "Liberar", DESTINO["ram"],
+                           "Libera aquí mismo la memoria RAM que no se está usando",
+                           "Cuánta memoria está ocupada ahora mismo.")
+        self.f_inicio = Ficha("inicio", "Arranque", "Revisar", DESTINO["inicio"],
+                              "Te lleva a «Inicio de Windows» para elegir qué arranca solo",
+                              "Programas que se abren solos al prender la PC.")
+        self.f_restos = Ficha("desinstalador", "Restos", "Revisar", DESTINO["restos"],
+                              "Te lleva al Desinstalador para revisar los restos",
+                              "Carpetas que dejaron programas que ya borraste.")
+        self.f_drivers = Ficha("drivers", "Drivers", "Revisar", DESTINO["drivers"],
+                               "Te lleva a Drivers para ver qué dispositivo falla",
+                               "Dispositivos que Windows marca con problemas.")
+        self.fichas = (self.f_basura, self.f_ram, self.f_inicio, self.f_restos, self.f_drivers)
+        for i, f in enumerate(self.fichas):
             rejilla.addWidget(f, 0, i)
+            rejilla.setColumnStretch(i, 1)      # las cinco del mismo ancho
         capa.addLayout(rejilla, 1)
 
         self.boton.clicked.connect(self.analizar)
@@ -161,6 +405,35 @@ class PaginaPanel(QWidget):
             self.ultima_auto.setStyleSheet(f"color: {tema.AMBAR};" if informe.problemas(c) else "")
         self.ultima_auto.setVisible(bool(c))
 
+    def resizeEvent(self, e):
+        # en ventanas bajas se compacta el boton y la bitacora para que todo quepa sin cortarse
+        super().resizeEvent(e)
+        bajo = self.height() < 760
+        tam = 190 if bajo else 236
+        if self.boton.width() != tam:
+            self.boton.setFixedSize(tam, tam)
+        self.bitacora.lista.setFixedHeight(56 if bajo else 118)
+        for f in self.fichas:
+            f.compactar(bajo)
+        if bajo != self._bajo:
+            self._bajo = bajo
+            self._estilo_titulo()
+        QTimer.singleShot(0, self._ajustar_textos)
+
+    def _estilo_titulo(self, color: str | None = None):
+        if color is not None:
+            self._color_titulo = color
+        tam = 22 if self._bajo else 26
+        self.titulo.setStyleSheet(f"font-size: {tam}px;"
+                                  + (f" color: {self._color_titulo};" if self._color_titulo else ""))
+        QTimer.singleShot(0, self._ajustar_textos)
+
+    def _ajustar_textos(self):
+        # los textos que se parten en varias lineas piden su alto real para no quedar cortados
+        for l in (self.titulo, self.sub):
+            if l.width() > 50:
+                l.setMinimumHeight(l.heightForWidth(l.width()))
+
     def ver_historial(self):
         from .dialogos import DialogoHistorial
         DialogoHistorial(self).exec()
@@ -171,27 +444,81 @@ class PaginaPanel(QWidget):
         self.b_arreglar.setEnabled(False)
         cats = self.cats
 
+        self.bitacora.reiniciar()
+        self.bitacora.show()
+        fichas = {"basura": self.f_basura, "ram": self.f_ram, "inicio": self.f_inicio,
+                  "restos": self.f_restos, "drivers": self.f_drivers}
+        tam = sistema.tamano_legible
+
         def trabajo(avisar):
             d = {}
-            avisar("Buscando archivos basura…")
-            d["basura"] = {c.clave: c.analizar() for c in cats}
-            d["ram"] = rendimiento.memoria()
-            avisar("Revisando el arranque…")
-            d["inicio"] = sum(1 for e in inicio.listar() if e.activo)
-            avisar("Buscando restos de programas…")
+            # --- basura: una linea por cada cosa revisada
+            avisar(("paso", "basura"))
+            d["basura"], total, archivos = {}, 0, 0
+            for n, c in enumerate(cats, 1):
+                avisar(("ahora", f"Archivos basura ({n}/{len(cats)}): {c.nombre}   {_ruta_de(c)}"))
+                a = c.analizar()
+                d["basura"][c.clave] = a
+                total += a.bytes
+                archivos += a.elementos
+                if a.bytes or a.elementos:
+                    avisar(("log", f"{c.nombre:<42} {a.elementos:>7} archivos  {tam(a.bytes):>10}",
+                            tema.SUAVE))
+                else:
+                    avisar(("log", f"{c.nombre:<42} limpio"))
+            avisar(("hecho", "basura", tam(total), tema.AMBAR if total > 500 * 1024 ** 2 else tema.VERDE))
+            # --- RAM
+            avisar(("paso", "ram"))
+            avisar(("ahora", "Midiendo la memoria RAM…"))
+            d["ram"] = ram = rendimiento.memoria()
+            avisar(("log", f"{'Memoria RAM':<42} {ram.porcentaje}% en uso ({tam(ram.en_uso)} de {tam(ram.total)})"))
+            avisar(("hecho", "ram", f"{ram.porcentaje}%", tema.AMBAR if ram.porcentaje >= 70 else tema.VERDE))
+            # --- arranque
+            avisar(("paso", "inicio"))
+            avisar(("ahora", "Leyendo lo que arranca con Windows…"))
+            activos = 0
+            for e in inicio.listar():
+                activos += bool(e.activo)
+                avisar(("log", f"Arranque: {e.nombre:<32} {'arranca solo' if e.activo else 'desactivado'}",
+                        "" if e.activo else tema.APAGADO))
+            d["inicio"] = activos
+            avisar(("hecho", "inicio", f"{activos} activos", tema.AMBAR if activos > 8 else tema.VERDE))
+            # --- restos
+            avisar(("paso", "restos"))
             try:
-                d["restos"] = sum(1 for r in des.buscar_restos_antiguos() if r.marcado)
-            except Exception:     # noqa: BLE001
+                restos = des.buscar_restos_antiguos(lambda t: avisar(("ahora", f"Restos: {t}")))
+                seguros = [r for r in restos if r.marcado]
+                for r in seguros[:40]:
+                    avisar(("log", f"Resto: {r.programa or os.path.basename(str(r.ruta)) or r.ruta}  ·  {r.motivo}",
+                            tema.AMBAR))
+                d["restos"] = len(seguros)
+            except Exception as e:     # noqa: BLE001
+                avisar(("log", f"Restos: no se pudo revisar ({e})", tema.ROJO))
                 d["restos"] = 0
-            avisar("Revisando drivers…")
+            avisar(("hecho", "restos", str(d["restos"]), tema.AMBAR if d["restos"] else tema.VERDE))
+            # --- drivers
+            avisar(("paso", "drivers"))
+            avisar(("ahora", "Revisando el estado de cada dispositivo…"))
             try:
-                d["drivers"] = sum(1 for x in drivers.listar_drivers() if x.problema)
+                lista = drivers.listar_drivers()
+                malos = [x for x in lista if x.problema]
+                avisar(("log", f"{'Dispositivos revisados':<42} {len(lista)}"))
+                for x in malos:
+                    avisar(("log", f"Driver: {x.dispositivo}  ·  {x.problema}", tema.ROJO))
+                d["drivers"] = len(malos)
             except Exception:     # noqa: BLE001
                 d["drivers"] = 0
+            avisar(("hecho", "drivers", f"{d['drivers']} con problema", tema.ROJO if d["drivers"] else tema.VERDE))
+            avisar(("ahora", "Análisis terminado."))
             return d
 
-        en_fondo(trabajo, self._resultado, self._fallo,
-                 lambda t: self.boton.poner("ANALIZANDO", t))
+        def avance(m):
+            self.bitacora.recibir(m)
+            if isinstance(m, tuple) and m[0] == "paso":
+                fichas[m[1]].revisando()
+                self.boton.poner("ANALIZANDO", dict(PASOS)[m[1]].lower())
+
+        en_fondo(trabajo, self._resultado, self._fallo, avance)
 
     def _resultado(self, d):
         self.datos = d
@@ -229,15 +556,20 @@ class PaginaPanel(QWidget):
             self.titulo.setText("Tu PC está bien, pero se puede mejorar")
         else:
             self.titulo.setText("Tu PC necesita una limpieza")
-        self.titulo.setStyleSheet(f"font-size: 26px; color: {color};")
         self.sub.setText("«Arreglar todo» borra los archivos basura y libera la RAM. Lo demás se "
                          "revisa en su sección, porque ahí conviene que elijas tú.")
+        self._estilo_titulo(color)
         self.b_arreglar.setEnabled(basura > 0 or ram.porcentaje >= 50)
         self.estado.setText(getattr(self, "mensaje", ""))
         self.mensaje = ""
 
     def _fallo(self, texto):
         self.boton.poner("ANALIZAR", "toca para empezar", trabajando=False)
+        # si fallo el analisis, las fichas que se quedaron en «Revisando…» vuelven a su estado inicial
+        for f in self.fichas:
+            if f.valor.text() == "…":
+                f.reiniciar()
+        self.bitacora.fallo()
         informar(self, "No se pudo", texto, error=True)
 
     # ------------------------------------------------------------ arreglar

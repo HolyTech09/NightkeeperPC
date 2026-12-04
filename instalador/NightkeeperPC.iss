@@ -19,6 +19,9 @@ DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#Exe}
 UninstallDisplayName={#Nombre}
 SetupIconFile=..\recursos\nightkeeper.ico
+; el buho del logo en el asistente (varios tamaños para pantallas con escala)
+WizardImageFile=asistente_164.bmp,asistente_205.bmp,asistente_246.bmp,asistente_328.bmp
+WizardSmallImageFile=asistente_chico_55.bmp,asistente_chico_69.bmp,asistente_chico_83.bmp,asistente_chico_110.bmp
 OutputDir=..
 OutputBaseFilename=Instalar {#Nombre} {#Version}
 Compression=lzma2/max

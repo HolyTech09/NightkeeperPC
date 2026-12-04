@@ -2,53 +2,135 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtGui import QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit,
                                QVBoxLayout)
 
 from ..core import arreglos, discos, historial, proyectos
 from ..core import herramientas as her
 from ..core import perfil, sistema
+from . import efectos, tema
 from .comunes import Pagina, boton, celda, en_fondo, informar, preguntar, tabla
 
+# trazos propios (24x24) para que cada herramienta tenga un icono que se entienda
+_TRAZOS = {
+    "disco": '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13l2.5-8h9L19 13"/>'
+             '<path d="M7 16.5h.01M11 16.5h6"/>',
+    "pieza": '<path d="M10 4a2 2 0 0 1 4 0v2h4v4h-2a2 2 0 0 0 0 4h2v4h-4v-2a2 2 0 0 0-4 0v2H6v-4h2a2 2 '
+             '0 0 0 0-4H6V6h4z"/>',
+    "copias": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9'
+              'A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>',
+    "codigo": '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
+    "caja": '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+    "nube": '<path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 .5 9.5z"/>',
+    "enlace": '<path d="M9 15l-1.5 1.5a3 3 0 0 1-4.2-4.2L6 9.5"/><path d="M15 9l1.5-1.5a3 3 0 0 1 4.2 '
+              '4.2L18 14.5"/><path d="M8 3v2M3 8h2M16 21v-2M21 16h-2"/>',
+    "ventana": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18"/><path d="M9 14l2 2 4-4"/>',
+    "comprimir": '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+    "exportar": '<path d="M12 15V3M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+    "marcador": '<path d="M6 4h12v17l-6-4-6 4z"/>',
+    "optimizar": '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/><path d="M7 17h.01M17 17h.01"/>',
+    # respaldo por si efectos cambia sus nombres internos (llave de la seccion)
+    "llave": '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 '
+             '5.2-5.4l-2.4 2.4-2.1-.5-.5-2.1z"/>',
+}
 
-def _herramienta(titulo: str, texto: str, *botones) -> QFrame:
+
+def _mosaico(nombre: str, tam: int = 36) -> QPixmap:
+    """Cuadrito acero con el icono de la herramienta (como efectos.mosaico, pero chico)."""
+    c1, c2, _ = tema.seccion("herramientas")
+    trazos = _TRAZOS.get(nombre) or getattr(efectos, "_TRAZOS", {}).get(nombre) or _TRAZOS["llave"]
+    escala = 2
+    pm = QPixmap(tam * escala, tam * escala)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    r = QRectF(1, 1, tam * escala - 2, tam * escala - 2)
+    g = QLinearGradient(r.topLeft(), r.bottomRight())
+    g.setColorAt(0, tema.con_alfa(c1, 0.20))
+    g.setColorAt(1, tema.con_alfa(c2, 0.14))
+    p.setBrush(g)
+    p.setPen(QPen(tema.con_alfa(c1, 0.42), 1.2 * escala))
+    p.drawRoundedRect(r, 10 * escala, 10 * escala)
+    lado = tam * escala * 0.54
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c1}" '
+           f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{trazos}</svg>')
+    QSvgRenderer(QByteArray(svg.encode())).render(
+        p, QRectF((tam * escala - lado) / 2, (tam * escala - lado) / 2, lado, lado))
+    p.end()
+    pm.setDevicePixelRatio(escala)
+    return pm
+
+
+def _herramienta(icono: str, titulo: str, texto: str, *botones) -> QFrame:
+    """Tarjeta de la caja de herramientas: icono, titulo, una explicacion y sus botones."""
     f = QFrame()
-    f.setObjectName("tarjeta")
+    f.setObjectName("ficha")
     c = QHBoxLayout(f)
-    c.setContentsMargins(16, 12, 16, 12)
+    c.setContentsMargins(14, 12, 14, 12)
+    c.setSpacing(12)
+    ico = QLabel()
+    ico.setPixmap(_mosaico(icono))
+    ico.setFixedSize(36, 36)
+    c.addWidget(ico, 0, Qt.AlignTop)
     izq = QVBoxLayout()
     izq.setSpacing(3)
     t = QLabel(titulo)
     t.setObjectName("total")
+    t.setWordWrap(True)               # en ventanas angostas el titulo baja de renglon
     d = QLabel(texto)
     d.setObjectName("tenue")
     d.setWordWrap(True)
     izq.addWidget(t)
     izq.addWidget(d)
     c.addLayout(izq, 1)
-    if len(botones) > 2:              # muchos botones: en fila, debajo del texto
+    izq.addStretch(1)
+    if len(botones) > 2:              # muchos botones: tarjeta a todo lo ancho, botones a la derecha
+        f.setProperty("ancha", True)
         fila = QHBoxLayout()
         fila.setSpacing(6)
         for b in botones:
-            fila.addWidget(b)
-        fila.addStretch(1)
-        izq.addSpacing(4)
-        izq.addLayout(fila)
+            b.setMinimumWidth(110)
+            fila.addWidget(b, 0, Qt.AlignVCenter)
+        c.addLayout(fila)
         return f
-    der = QVBoxLayout()
-    der.setSpacing(6)
+    # acciones abajo del texto, alineadas al fondo de la tarjeta (asi las de una fila quedan parejas)
+    acciones = QHBoxLayout()
+    acciones.setSpacing(6)
     for b in botones:
-        der.addWidget(b)
-    der.addStretch(1)
-    c.addLayout(der)
+        b.setMinimumWidth(96)
+        acciones.addWidget(b)
+    acciones.addStretch(1)
+    izq.addSpacing(8)
+    izq.addLayout(acciones)
     return f
+
+
+def _grupo(titulo: str, nota: str = "") -> QHBoxLayout:
+    """Encabezado de un cajon de herramientas: nombre en el color de la seccion y una nota."""
+    fila = QHBoxLayout()
+    fila.setContentsMargins(2, 8, 6, 0)
+    fila.setSpacing(10)
+    t = QLabel(titulo.upper())
+    t.setObjectName("seccion")
+    fila.addWidget(t)
+    if nota:
+        n = QLabel(nota)
+        n.setObjectName("tenue")
+        fila.addWidget(n)
+    linea = QFrame()
+    linea.setFixedHeight(1)
+    linea.setStyleSheet(f"background: {tema.rgba(tema.seccion('herramientas')[0], 0.16)}; border: none;")
+    fila.addWidget(linea, 1, Qt.AlignVCenter)
+    return fila
 
 
 class PaginaHerramientas(Pagina):
     def __init__(self):
         super().__init__("Herramientas", "Arreglos que Windows ya trae escondidos en comandos, y "
-                         "espacio que se queda atrapado en proyectos, discos virtuales y OneDrive.")
+                         "espacio que se queda atrapado en proyectos, discos virtuales y OneDrive.", seccion="herramientas")
         self.admin = sistema.es_admin()
         self.b_reparar = boton("Reparar")
         self.b_componentes = boton("Limpiar")
@@ -72,76 +154,103 @@ class PaginaHerramientas(Pagina):
         self.b_duplicados = boton("Buscar")
         self.b_dup_otra = boton("Otra carpeta…")
 
-        rejilla = QGridLayout()
-        rejilla.setSpacing(10)
-        tarjetas = [
-            _herramienta("Reparaciones rápidas",
-                         "Arreglos de un clic para el sonido, la red y los juegos que piden "
-                         "Visual C++ o DirectX.",
-                         self.b_sonido, self.b_internet, self.b_juegos),
-            _herramienta("Salud de los discos",
-                         "Estado, temperatura, desgaste y errores de cada disco, para cambiarlo antes "
-                         "de que falle. «Buscar errores» revisa el sistema de archivos sin reiniciar.",
-                         self.b_salud, self.b_chkdsk),
-            _herramienta("Extensiones de navegadores",
-                         "Todas las extensiones de Chrome, Edge, Brave, Vivaldi y Firefox, y cuáles no "
-                         "vienen de la tienda oficial (las más sospechosas).", self.b_ext),
-            _herramienta("Firmas de lo que corre solo",
-                         "Servicios, drivers y tareas programadas sin firma digital, con la firma rota "
-                         "o que usan PowerShell o cmd para correr algo desde AppData o Temp (como lo "
-                         "hace el malware). Solo revisa: no cambia nada.", self.b_firmas),
-            _herramienta("Archivos duplicados",
-                         "Archivos de 1 MB o más con el mismo contenido en Documentos, Descargas, "
-                         "Escritorio, Imágenes y Videos. Se conserva uno de cada grupo y el resto va a "
-                         "la papelera. No entra en carpetas de programas ni juegos.",
-                         self.b_duplicados, self.b_dup_otra),
-            _herramienta("Proyectos y modelos de programación",
-                         "node_modules, entornos de Python, compilados, worktrees de git y modelos "
-                         "de Hugging Face. Se marca solo lo que se regenera, de proyectos sin tocar en "
-                         f"{proyectos.DIAS_VIEJO} días.",
-                         self.b_proyectos, self.b_otra),
-            _herramienta("Discos virtuales (WSL, Docker, Podman)",
-                         "Sus discos crecen y nunca se encogen solos. Los compacta para devolver el "
-                         "espacio. Apaga WSL mientras tanto.", self.b_vhdx),
-            _herramienta("Limpieza profunda de Windows",
-                         "Quita versiones viejas de componentes que dejan las actualizaciones (DISM). "
-                         "Tarda de 5 a 20 minutos.", self.b_componentes),
-            _herramienta("OneDrive: liberar espacio",
-                         "Deja una carpeta solo en la nube, sin borrarla. Ideal para semestres o "
-                         "proyectos viejos. Se descarga sola al abrirla.", self.b_onedrive),
-            _herramienta("Reparar Windows",
-                         "Revisa y repara archivos del sistema dañados (DISM + SFC). Tarda de 15 a 45 "
-                         "minutos y necesita internet.", self.b_reparar),
-            _herramienta("Optimizar discos",
-                         "TRIM en SSD y desfragmentar en discos duros, lo mismo que hace Windows cada "
-                         "semana.", self.b_discos),
-            _herramienta("Comprimir Windows (CompactOS)",
-                         "Libera de 2 a 4 GB comprimiendo los archivos de Windows. Para discos de "
-                         "32 o 64 GB. Se puede deshacer.", self.b_compact),
-            _herramienta("Accesos directos rotos",
-                         "Accesos del escritorio y el menú Inicio que apuntan a programas que ya no "
-                         "existen.", self.b_accesos),
-            _herramienta("Copiar la configuración a otras PCs",
-                         "Qué limpiar, perfiles, privacidad, reglas para actualizar y mantenimiento "
-                         "automático, y si quieres la lista de programas para reinstalarlos. Deja "
-                         "«nightkeeper.json» junto al instalador y se aplica solo.",
-                         self.b_exportar, self.b_importar),
-            _herramienta("Lo que decidí conservar",
-                         "Lo que marcaste para que NightkeeperPC no te lo vuelva a proponer. Desde aquí lo "
-                         "puedes devolver.", self.b_conservar),
+        sin_admin = "" if self.admin else "Necesitan abrir NightkeeperPC como administrador."
+        grupos = [
+            ("Reparar y revisar", "", [
+                _herramienta("herramientas", "Reparaciones rápidas",
+                             "Arreglos de un clic para el sonido, la red y los juegos que piden "
+                             "Visual C++ o DirectX.",
+                             self.b_sonido, self.b_internet, self.b_juegos),
+                _herramienta("disco", "Salud de los discos",
+                             "Estado, temperatura, desgaste y errores de cada disco, para cambiarlo antes "
+                             "de que falle. «Buscar errores» revisa el sistema de archivos sin reiniciar.",
+                             self.b_salud, self.b_chkdsk),
+                _herramienta("pieza", "Extensiones de navegadores",
+                             "Todas las extensiones de Chrome, Edge, Brave, Vivaldi y Firefox, y cuáles no "
+                             "vienen de la tienda oficial (las más sospechosas).", self.b_ext),
+                _herramienta("escudo", "Firmas de lo que corre solo",
+                             "Servicios, drivers y tareas programadas sin firma digital, con la firma rota "
+                             "o que usan PowerShell o cmd para correr algo desde AppData o Temp (como lo "
+                             "hace el malware). Solo revisa: no cambia nada.", self.b_firmas),
+                _herramienta("enlace", "Accesos directos rotos",
+                             "Accesos del escritorio y el menú Inicio que apuntan a programas que ya no "
+                             "existen.", self.b_accesos),
+            ]),
+            ("Recuperar espacio", "", [
+                _herramienta("copias", "Archivos duplicados",
+                             "Archivos de 1 MB o más con el mismo contenido en Documentos, Descargas, "
+                             "Escritorio, Imágenes y Videos. Se conserva uno de cada grupo y el resto va a "
+                             "la papelera. No entra en carpetas de programas ni juegos.",
+                             self.b_duplicados, self.b_dup_otra),
+                _herramienta("codigo", "Proyectos y modelos de programación",
+                             "node_modules, entornos de Python, compilados, worktrees de git y modelos "
+                             "de Hugging Face. Se marca solo lo que se regenera, de proyectos sin tocar en "
+                             f"{proyectos.DIAS_VIEJO} días.",
+                             self.b_proyectos, self.b_otra),
+                _herramienta("caja", "Discos virtuales (WSL, Docker, Podman)",
+                             "Sus discos crecen y nunca se encogen solos. Los compacta para devolver el "
+                             "espacio. Apaga WSL mientras tanto.", self.b_vhdx),
+                _herramienta("nube", "OneDrive: liberar espacio",
+                             "Deja una carpeta solo en la nube, sin borrarla. Ideal para semestres o "
+                             "proyectos viejos. Se descarga sola al abrirla.", self.b_onedrive),
+            ]),
+            ("Windows a fondo", sin_admin, [
+                _herramienta("ventana", "Reparar Windows",
+                             "Revisa y repara archivos del sistema dañados (DISM + SFC). Tarda de 15 a 45 "
+                             "minutos y necesita internet.", self.b_reparar),
+                _herramienta("basura", "Limpieza profunda de Windows",
+                             "Quita versiones viejas de componentes que dejan las actualizaciones (DISM). "
+                             "Tarda de 5 a 20 minutos.", self.b_componentes),
+                _herramienta("optimizar", "Optimizar discos",
+                             "TRIM en SSD y desfragmentar en discos duros, lo mismo que hace Windows cada "
+                             "semana.", self.b_discos),
+                _herramienta("comprimir", "Comprimir Windows (CompactOS)",
+                             "Libera de 2 a 4 GB comprimiendo los archivos de Windows. Para discos de "
+                             "32 o 64 GB. Se puede deshacer.", self.b_compact),
+            ]),
+            ("Tu configuración", "", [
+                _herramienta("exportar", "Copiar la configuración a otras PCs",
+                             "Qué limpiar, perfiles, privacidad, reglas para actualizar y mantenimiento "
+                             "automático, y si quieres la lista de programas para reinstalarlos. Deja "
+                             "«nightkeeper.json» junto al instalador y se aplica solo.",
+                             self.b_exportar, self.b_importar),
+                _herramienta("marcador", "Lo que decidí conservar",
+                             "Lo que marcaste para que NightkeeperPC no te lo vuelva a proponer. Desde aquí "
+                             "lo puedes devolver.", self.b_conservar),
+            ]),
         ]
-        for i, t in enumerate(tarjetas):
-            t.setMinimumHeight(max(t.minimumSizeHint().height(), 92))
-            rejilla.addWidget(t, i // 2, i % 2)
         # con muchas tarjetas no caben en ventanas bajas: se desplazan en vez de aplastarse
         from PySide6.QtWidgets import QScrollArea, QWidget
         contenido = QWidget()
         contenido.setStyleSheet("background: transparent;")
-        rejilla.setContentsMargins(0, 0, 6, 0)
-        contenido.setLayout(rejilla)
+        caja = QVBoxLayout(contenido)
+        caja.setContentsMargins(0, 0, 8, 4)
+        caja.setSpacing(8)
+        n_herramientas = 0
+        for titulo, nota, tarjetas in grupos:
+            caja.addLayout(_grupo(titulo, nota))
+            rejilla = QGridLayout()
+            rejilla.setSpacing(10)
+            rejilla.setColumnStretch(0, 1)
+            rejilla.setColumnStretch(1, 1)
+            fila_r = col = 0
+            for t in tarjetas:
+                t.setMinimumHeight(max(t.minimumSizeHint().height(), 84))
+                if t.property("ancha"):          # ocupa las dos columnas
+                    if col:
+                        fila_r, col = fila_r + 1, 0
+                    rejilla.addWidget(t, fila_r, 0, 1, 2)
+                    fila_r += 1
+                    continue
+                rejilla.addWidget(t, fila_r, col)
+                fila_r, col = (fila_r + 1, 0) if col else (fila_r, 1)
+            caja.addLayout(rejilla)
+            n_herramientas += len(tarjetas)
+        caja.addStretch(1)
         self.desplazar = QScrollArea()
         self.desplazar.setWidgetResizable(True)
         self.desplazar.setFrameShape(QFrame.NoFrame)
+        self.desplazar.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.desplazar.setStyleSheet("QScrollArea { background: transparent; }")
         self.desplazar.viewport().setStyleSheet("background: transparent;")
         self.desplazar.setWidget(contenido)
@@ -191,6 +300,32 @@ class PaginaHerramientas(Pagina):
         self.b_accion.clicked.connect(self.accion)
         self.t.itemChanged.connect(lambda *_: self._contar())
         self._bloquear(False)
+        self.cabecera.dato("herramientas", str(n_herramientas), "herramientas")
+        self._dato_salud_guardada()
+
+    # ------------------------------------------------------------ datos de la cabecera
+    def _dato_salud_guardada(self):
+        """Salud de los discos segun la ultima revision guardada (lectura local, sin PowerShell)."""
+        from ..core import salud
+        try:
+            h = salud.historial()
+            alertas = salud.ultima_alerta() if h else []
+        except Exception:     # noqa: BLE001
+            h, alertas = [], []
+        if not h or not h[-1].get("discos"):     # sin revision guardada (o sin discos en ella)
+            self.cabecera.dato("salud", "Sin revisar", "discos", color=tema.TENUE,
+                               tooltip="Todavía no se ha revisado la salud de los discos.")
+            return
+        fecha = str(h[-1].get("fecha", ""))[:10]
+        self._poner_salud(alertas, fecha)
+
+    def _poner_salud(self, alertas: list[str], fecha: str = ""):
+        cuando = f"Última revisión: {fecha}." if fecha else "Revisión de hace un momento."
+        if alertas:
+            self.cabecera.dato("salud", f"{len(alertas)} con aviso", "discos", color=tema.AMBAR,
+                               tooltip=f"{cuando}\nCon aviso: {', '.join(alertas)}")
+        else:
+            self.cabecera.dato("salud", "Sanos", "discos", color=tema.VERDE, tooltip=cuando)
 
     # ------------------------------------------------------------ comunes
     def _bloquear(self, si: bool):
@@ -627,6 +762,8 @@ class PaginaHerramientas(Pagina):
                           "muriendo aunque Windows diga «Sano».")
         self._ver_log("\n".join(lineas) or "Windows no reportó discos.")
         self.libre("")
+        if lista:
+            self._poner_salud([d.nombre for d in lista if d.alerta])
 
     def chkdsk(self):
         self._tarea_log("Buscando errores en los discos…", arreglos.revisar_volumenes)

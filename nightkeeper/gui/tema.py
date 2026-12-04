@@ -35,6 +35,31 @@ AMBAR = "#FBBF24"
 ROJO = "#FB7185"
 PELIGRO_TEXTO = "#FDA4AF"
 
+# ---- identidad de cada seccion: (color principal, color secundario, texto sobre el color)
+# Cada seccion pinta con su color los botones principales, chips, casillas, selecciones,
+# barras de avance, la cabecera, el boton del menu y los brillos del fondo.
+SECCIONES = {
+    "panel":         ("#22D3EE", "#8B5CF6", "#FFFFFF"),   # cian-violeta, la marca
+    "limpieza":      ("#34D399", "#0D9488", "#04140E"),   # menta
+    "rendimiento":   ("#FBBF24", "#F97316", "#1A0F00"),   # ambar-naranja
+    "desinstalador": ("#FB7185", "#E11D48", "#FFFFFF"),   # coral
+    "actualizar":    ("#60A5FA", "#2563EB", "#FFFFFF"),   # azul
+    "drivers":       ("#A78BFA", "#7C3AED", "#FFFFFF"),   # violeta
+    "inicio":        ("#38BDF8", "#0891B2", "#FFFFFF"),   # cielo
+    "privacidad":    ("#818CF8", "#4338CA", "#FFFFFF"),   # indigo
+    "herramientas":  ("#CBD5E1", "#64748B", "#0B1020"),   # acero
+}
+
+
+def seccion(clave: str) -> tuple[str, str, str]:
+    return SECCIONES.get(clave, SECCIONES["panel"])
+
+
+def rgba(color: str, alfa: float) -> str:
+    c = QColor(color)
+    return f"rgba({c.red()}, {c.green()}, {c.blue()}, {alfa})"
+
+
 # nombres que usan las paginas
 SUPERFICIE = "#121A33"
 ELEVADO = "#1A2444"
@@ -175,7 +200,8 @@ QCheckBox {{ spacing: 9px; }}
 QCheckBox::indicator {{ width: 17px; height: 17px; border: 1px solid {BORDE_VIDRIO_FUERTE};
     border-radius: 5px; background: rgba(0,0,0,0.25); }}
 QCheckBox::indicator:hover {{ border-color: {ACENTO}; }}
-QCheckBox::indicator:checked {{ background: {grad_principal}; border-color: {ACENTO}; }}
+QCheckBox::indicator:checked {{ background: {grad_principal}; border-color: {ACENTO};
+    image: url("{_recurso("palomita.svg")}"); }}
 QCheckBox:disabled {{ color: {APAGADO}; }}
 
 /* ---- tablas de vidrio */
@@ -188,7 +214,8 @@ QTableWidget::item {{ padding: 0 8px; border: none; }}
 QTableWidget::item:hover {{ background: rgba(255,255,255,0.04); }}
 QTableWidget::indicator {{ width: 16px; height: 16px; border: 1px solid {BORDE_VIDRIO_FUERTE};
     border-radius: 5px; background: rgba(0,0,0,0.3); }}
-QTableWidget::indicator:checked {{ background: {grad_principal}; border-color: {ACENTO}; }}
+QTableWidget::indicator:checked {{ background: {grad_principal}; border-color: {ACENTO};
+    image: url("{_recurso("palomita.svg")}"); }}
 QHeaderView {{ background: transparent; }}
 QHeaderView::section {{
     background: transparent; color: {TENUE}; border: none; border-bottom: 1px solid {BORDE_VIDRIO};
@@ -215,6 +242,57 @@ QMenu::item:selected {{ background: rgba(34,211,238,0.22); }}
 """
 
 
+def _recurso(nombre: str) -> str:
+    """Ruta (con / para la hoja de estilo) de un archivo de recursos/, tambien dentro del .exe."""
+    import sys
+    from pathlib import Path
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+    return (base / "recursos" / nombre).as_posix()
+
+
+def _qss_seccion(clave: str) -> str:
+    """Reglas que cambian el acento dentro de una seccion (y su boton del menu)."""
+    c1, c2, sobre = seccion(clave)
+    cl1, cl2 = QColor(c1).lighter(118).name(), QColor(c2).lighter(125).name()
+    s = f'QWidget[seccion="{clave}"]'
+    g = f"qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {c1}, stop:1 {c2})"
+    gh = f"qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {cl1}, stop:1 {cl2})"
+    return f"""
+{s} QPushButton:hover {{ border-color: {rgba(c1, 0.6)}; }}
+{s} QPushButton[principal="true"] {{ background: {g}; color: {sobre}; }}
+{s} QPushButton[principal="true"]:hover {{ background: {gh}; }}
+{s} QPushButton[principal="true"]:disabled {{ background: {rgba(c2, 0.16)}; color: #6B7EA8; }}
+{s} QPushButton[chip="true"]:checked {{ background: {rgba(c1, 0.18)}; border-color: {c1}; color: #FFFFFF; }}
+{s} QPushButton[perfil="true"]:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+    stop:0 {rgba(c1, 0.38)}, stop:1 {rgba(c2, 0.38)}); border-color: {c1}; }}
+{s} QCheckBox::indicator:checked, {s} QTableWidget::indicator:checked {{ background: {g}; border-color: {c1};
+    image: url("{_recurso("palomita_oscura.svg" if sobre != "#FFFFFF" else "palomita.svg")}"); }}
+{s} QCheckBox::indicator:hover {{ border-color: {c1}; }}
+{s} QTableWidget {{ selection-background-color: {rgba(c1, 0.20)}; }}
+{s} QProgressBar::chunk {{ background: {g}; }}
+{s} QLabel#seccion {{ color: {c1}; }}
+{s} QFrame#ficha:hover {{ border-color: {rgba(c1, 0.5)}; }}
+{s} QFrame#banda {{ background: {rgba(c1, 0.10)}; border-color: {rgba(c1, 0.45)}; }}
+{s} QLineEdit:focus, {s} QComboBox:focus, {s} QSpinBox:focus {{ border-color: {c1}; }}
+{s} QScrollBar::handle:vertical:hover, {s} QScrollBar::handle:horizontal:hover {{ background: {rgba(c1, 0.5)}; }}
+{s} QFrame#cabecera {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {rgba(c1, 0.13)},
+    stop:0.6 {rgba(c2, 0.05)}, stop:1 rgba(255,255,255,0.02)); border: 1px solid {rgba(c1, 0.28)}; }}
+{s} QLabel#datoValor {{ color: {c1}; }}
+QPushButton#nav[seccion="{clave}"]:checked {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {rgba(c1, 0.24)}, stop:1 {rgba(c2, 0.05)});
+    border: 1px solid {rgba(c1, 0.40)}; }}
+"""
+
+
+def _qss_cabecera(titulos: str) -> str:
+    return f"""
+QFrame#cabecera {{ border-radius: 18px; }}
+QLabel#datoValor {{ font-family: "{titulos}"; font-size: 22px; font-weight: 700; }}
+QLabel#datoEtiqueta {{ font-size: 10px; font-weight: 700; color: {TENUE}; letter-spacing: 1.2px; }}
+QFrame#separadorDato {{ background: {BORDE_VIDRIO}; max-width: 1px; min-width: 1px; }}
+"""
+
+
 def aplicar(app: QApplication) -> None:
     app.setStyle("Fusion")
     paleta = QPalette()
@@ -230,4 +308,6 @@ def aplicar(app: QApplication) -> None:
     base = QFont(fam)
     base.setPixelSize(13)
     app.setFont(base)
-    app.setStyleSheet(_qss(fam, familia_titulos()))
+    titulos = familia_titulos()
+    app.setStyleSheet(_qss(fam, titulos) + _qss_cabecera(titulos)
+                      + "".join(_qss_seccion(c) for c in SECCIONES))

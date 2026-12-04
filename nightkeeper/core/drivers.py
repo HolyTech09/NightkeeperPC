@@ -1,5 +1,11 @@
-"""Drivers: lista los instalados, busca e instala actualizaciones de Windows Update (la fuente
-oficial; nada de bases de datos de terceros) y respalda o restaura todos los drivers."""
+"""Drivers: lista los instalados, busca e instala actualizaciones y respalda o restaura todos
+los drivers.
+
+Dos fuentes, las dos de Microsoft (nada de bases de datos de terceros):
+- Windows Update: funciona aunque las actualizaciones automaticas esten en pausa.
+- El Catalogo de Microsoft Update por internet, sin el servicio de Windows Update: se busca cada
+  dispositivo por su Hardware ID y se ofrece lo que sea de fecha mas nueva que lo instalado.
+"""
 from __future__ import annotations
 
 import re
@@ -31,6 +37,12 @@ class Actualizacion:
     clase: str = ""
     fecha: str = ""
     tamano: int = 0
+    version: str = ""
+    hwid: str = ""
+    dispositivo: str = ""       # el dispositivo de esta PC al que le toca
+    tiene_version: str = ""     # lo instalado hoy
+    tiene_fecha: str = ""
+    origen: str = "wu"          # "wu" o "catalogo"
 
 
 @dataclass
@@ -78,8 +90,93 @@ $lista | ConvertTo-Json -Compress
     return drivers
 
 
-def buscar_actualizaciones() -> list[Actualizacion]:
-    """Pregunta a Windows Update por drivers nuevos para este equipo. Tarda de 30 s a 3 min."""
+# ---------------------------------------------------------------- lo instalado, por Hardware ID
+@dataclass
+class Dispositivo:
+    nombre: str
+    clase: str
+    proveedor: str
+    version: str
+    fecha: str
+    inf: str
+    ids: list[str]              # hardware IDs (del mas especifico al mas general) + compatibles
+    problema: int = 0
+
+
+def dispositivos() -> list[Dispositivo]:
+    """Dispositivos presentes con su driver y todos sus Hardware ID."""
+    script = r"""
+$drv = @{}
+Get-CimInstance Win32_PnPSignedDriver | Where-Object DeviceID | ForEach-Object {
+  $f = ''; if ($_.DriverDate) { $f = $_.DriverDate.ToString('yyyy-MM-dd') }
+  $drv[$_.DeviceID] = @($_.DriverProviderName, $_.DriverVersion, $f, $_.InfName) }
+@(Get-CimInstance Win32_PnPEntity | Where-Object { $_.Present -ne $false -and $_.HardwareID } | ForEach-Object {
+  $d = $drv[$_.PNPDeviceID]; if (-not $d) { $d = @('', '', '', '') }
+  [pscustomobject]@{ N=[string]$_.Name; C=[string]$_.PNPClass; P=$d[0]; V=$d[1]; F=$d[2]; I=$d[3];
+    H=@($_.HardwareID) + @($_.CompatibleID | Where-Object { $_ }); E=[int]$_.ConfigManagerErrorCode }
+}) | ConvertTo-Json -Compress -Depth 3
+"""
+    salida = []
+    for d in sistema.powershell_json(script, tiempo=300):
+        ids = d.get("H") or []
+        if isinstance(ids, str):
+            ids = [ids]
+        salida.append(Dispositivo(str(d.get("N") or ""), str(d.get("C") or ""), str(d.get("P") or ""),
+                                  str(d.get("V") or ""), str(d.get("F") or ""), str(d.get("I") or ""),
+                                  [str(i).upper() for i in ids if i], int(d.get("E") or 0)))
+    return salida
+
+
+def version_del_titulo(titulo: str) -> str:
+    """«Realtek - AudioProcessingObject - 13.0.6000.1905» o «… Update (1.0.1026.0)»."""
+    v = re.findall(r"\d+(?:\.\d+){2,3}", titulo or "")
+    return v[-1] if v else ""
+
+
+def emparejar(a: Actualizacion, lista: list[Dispositivo]) -> None:
+    """Llena dispositivo/tiene_version/tiene_fecha de `a` con el dispositivo que tiene su HWID."""
+    h = (a.hwid or "").upper()
+    if not h:
+        return
+    for d in lista:
+        if h in d.ids:
+            a.dispositivo = d.nombre
+            a.tiene_version, a.tiene_fecha = d.version, d.fecha
+            return
+
+
+def _clase(c) -> str:
+    return str(c or "").lower().replace(" ", "")
+
+
+def _extensiones() -> dict[str, tuple[str, str]]:
+    """Extensiones y componentes de software en el almacen: proveedor|clase -> (version, fecha)
+    mas nueva. Windows no las muestra como dispositivo, asi que se comparan por fabricante."""
+    try:
+        datos = sistema.powershell_json(r"""
+@(Get-WindowsDriver -Online | Where-Object { $_.ClassName -in 'Extension','SoftwareComponent' } | ForEach-Object {
+  $f = ''; if ($_.Date) { $f = $_.Date.ToString('yyyy-MM-dd') }
+  [pscustomobject]@{ P=$_.ProviderName; C=$_.ClassName; V=$_.Version; F=$f } }) | ConvertTo-Json -Compress
+""", tiempo=300)
+    except Exception:     # noqa: BLE001
+        return {}
+    mejor: dict[str, tuple[str, str]] = {}
+    for d in datos:
+        clave = f"{_proveedor(d.get('P'))}|{_clase(d.get('C'))}"
+        val = (str(d.get("V") or ""), str(d.get("F") or ""))
+        if clave not in mejor or val[1] > mejor[clave][1]:
+            mejor[clave] = val
+    return mejor
+
+
+def _proveedor(p) -> str:
+    """«Realtek Semiconductor Corp.» y «Realtek» cuentan igual: la primera palabra."""
+    return (str(p or "").lower().replace(",", " ").split() or [""])[0]
+
+
+def buscar_actualizaciones(avisar=lambda _: None) -> list[Actualizacion]:
+    """Pregunta a Windows Update por drivers nuevos para este equipo. Tarda de 30 s a 3 min.
+    Funciona aunque las actualizaciones automaticas esten en pausa."""
     script = r"""
 $s = New-Object -ComObject Microsoft.Update.Session
 $s.ClientApplicationID = 'NightkeeperPC'
@@ -89,18 +186,193 @@ $r = $b.Search("IsInstalled=0 and IsHidden=0 and Type='Driver'")
 @($r.Updates | ForEach-Object {
   $f = ''; if ($_.DriverVerDate) { $f = ([datetime]$_.DriverVerDate).ToString('yyyy-MM-dd') }
   [pscustomobject]@{ I=$_.Identity.UpdateID; T=$_.Title; Mo=$_.DriverModel; Fa=$_.DriverManufacturer;
-    C=$_.DriverClass; F=$f; B=[int64]$_.MaxDownloadSize }
+    C=$_.DriverClass; F=$f; B=[int64]$_.MaxDownloadSize; H=$_.DriverHardwareID }
 }) | ConvertTo-Json -Compress
 """
+    avisar("Preguntando a Windows Update… (puede tardar unos minutos)")
     try:
         datos = sistema.powershell_json(script, tiempo=900)
     except sistema.ErrorPowerShell as e:
         raise RuntimeError("Windows Update no respondió. Revisa que tengas internet y que el "
-                           f"servicio «Windows Update» no esté desactivado.\n\nDetalle: {e}") from e
-    return [Actualizacion(id=str(d.get("I")), titulo=str(d.get("T") or ""),
-                          modelo=str(d.get("Mo") or ""), fabricante=str(d.get("Fa") or ""),
-                          clase=str(d.get("C") or ""), fecha=str(d.get("F") or ""),
-                          tamano=int(d.get("B") or 0)) for d in datos]
+                           "servicio «Windows Update» no esté desactivado, o busca en el «Catálogo "
+                           f"de Microsoft», que no lo usa.\n\nDetalle: {e}") from e
+    lista = [Actualizacion(id=str(d.get("I")), titulo=str(d.get("T") or ""),
+                           modelo=str(d.get("Mo") or ""), fabricante=str(d.get("Fa") or ""),
+                           clase=str(d.get("C") or ""), fecha=str(d.get("F") or ""),
+                           tamano=int(d.get("B") or 0), hwid=str(d.get("H") or ""),
+                           version=version_del_titulo(str(d.get("T") or ""))) for d in datos]
+    if lista:
+        avisar("Comparando con los drivers que tienes…")
+        completar(lista, dispositivos())
+    return lista
+
+
+def completar(lista: list[Actualizacion], disp: list[Dispositivo], ext: dict | None = None) -> None:
+    """Pone a cada actualizacion de Windows Update el dispositivo y lo que tiene instalado."""
+    for a in lista:
+        emparejar(a, disp)
+        if _clase(a.clase) == "extension":
+            # una extension se suma al driver del dispositivo: la version de ese driver no es
+            # la de la extension (el monitor LG tiene el generico de Microsoft de 2006)
+            a.tiene_version = a.tiene_fecha = ""
+        if not a.tiene_version and _clase(a.clase) in ("extension", "softwarecomponent"):
+            if ext is None:
+                ext = _extensiones()
+            v = ext.get(f"{_proveedor(a.fabricante)}|{_clase(a.clase)}")
+            if v:
+                a.tiene_version, a.tiene_fecha = v
+        if not a.dispositivo:
+            a.dispositivo = a.modelo or a.titulo
+
+
+# ---------------------------------------------------------------- Catalogo de Microsoft Update
+# Clases que vale la pena buscar aunque hoy tengan el driver generico de Microsoft.
+CLASES_GENERICAS = {"display", "net", "media", "bluetooth", "camera", "image"}
+BUSES = ("PCI\\", "USB\\", "HDAUDIO\\", "ACPI\\")
+
+
+def clave_busqueda(ids: list[str]) -> str:
+    """El Hardware ID que se busca en el catalogo: bus\\VEN&DEV sin SUBSYS ni REV (asi trae todas
+    las versiones; al instalar igual se exige que el .inf nombre a este equipo)."""
+    for h in ids:
+        m = re.match(r"^(PCI\\VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}|USB\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}|"
+                     r"HDAUDIO\\FUNC_\d+&VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}|ACPI\\(?:VEN_[A-Z0-9]{4}&DEV_[A-Z0-9]{4}|[A-Z0-9]{7,8}))",
+                     h, re.I)
+        if m:
+            return m.group(1).upper()
+    return ""
+
+
+def candidatos(lista: list[Dispositivo]) -> list[Dispositivo]:
+    """Dispositivos que se buscan en el catalogo: los de drivers de fabricante, los que tienen
+    problema y los de video, red, sonido, Bluetooth y camara aunque usen el generico."""
+    salida, vistos = [], set()
+    for d in lista:
+        if not d.ids or not d.ids[0].startswith(BUSES):
+            continue
+        tercero = d.proveedor and not d.proveedor.lower().startswith("microsoft")
+        if not (tercero or d.problema or _clase(d.clase) in CLASES_GENERICAS):
+            continue
+        clave = clave_busqueda(d.ids)
+        if clave and clave not in vistos:
+            vistos.add(clave)
+            salida.append(d)
+    return salida
+
+
+def _producto_ok(productos: str) -> bool:
+    p = productos.lower()
+    return "windows 10" in p or "windows 11" in p or "windows - client" in p
+
+
+def _version_paquete(p) -> str:
+    return p.version if p.version and p.version.lower() != "n/a" else version_del_titulo(p.titulo)
+
+
+def mejor_del_catalogo(d: Dispositivo, paquetes: list) -> Actualizacion | None:
+    """El paquete del catalogo mas nuevo (por fecha) para Windows 10/11, solo si es mas nuevo
+    que lo instalado. Se compara por fecha: un fabricante numera distinto en cada canal (Realtek
+    da 1168.x en su pagina y 10.x en Windows Update), asi que la version no es comparable."""
+    utiles = [p for p in paquetes if _producto_ok(p.productos) and p.fecha]
+    if not utiles:
+        return None
+    p = max(utiles, key=lambda p: (p.fecha, _version(_version_paquete(p))))
+    version = _version_paquete(p)
+    if d.fecha and p.fecha <= d.fecha:
+        return None
+    if d.version and version and _version(version) == _version(d.version):
+        return None
+    return Actualizacion(id=p.id, titulo=p.titulo, clase=p.clase.replace("Drivers (", "").rstrip(")"),
+                         fecha=p.fecha, tamano=p.tamano, version=version,
+                         hwid=clave_busqueda(d.ids), dispositivo=d.nombre,
+                         tiene_version=d.version, tiene_fecha=d.fecha, origen="catalogo")
+
+
+def buscar_en_catalogo(avisar=lambda _: None) -> list[Actualizacion]:
+    """Busca cada dispositivo en el Catalogo de Microsoft Update por internet. No usa el servicio
+    de Windows Update."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from . import kit_red
+    avisar("Leyendo los dispositivos de esta PC…")
+    lista = candidatos(dispositivos())
+    cuenta, candado, errores = [0], threading.Lock(), []
+
+    def uno(d: Dispositivo):
+        try:
+            # el catalogo devuelve 25 resultados por busqueda: se busca tambien el id completo
+            # (con SUBSYS), que trae los paquetes hechos para este modelo de tarjeta o placa
+            clave = clave_busqueda(d.ids)
+            paquetes = kit_red.buscar(clave)
+            exacto = re.sub(r"&REV_[0-9A-F]+.*$", "", d.ids[0])
+            if exacto != clave and "SUBSYS_" in exacto:
+                vistos = {p.id for p in paquetes}
+                paquetes += [p for p in kit_red.buscar(exacto) if p.id not in vistos]
+            r = mejor_del_catalogo(d, paquetes)
+        except Exception as e:     # noqa: BLE001 - sin red o el catalogo no respondio
+            errores.append(str(e))
+            r = None
+        with candado:
+            cuenta[0] += 1
+            avisar(f"Catálogo de Microsoft: {d.nombre} ({cuenta[0]} de {len(lista)})")
+        return r
+
+    with ThreadPoolExecutor(4) as ex:
+        res = list(ex.map(uno, lista))
+    if lista and len(errores) == len(lista):
+        raise RuntimeError("No se pudo entrar al Catálogo de Microsoft Update. ¿Hay internet?"
+                           f"\n\nDetalle: {errores[0][:300]}")
+    return [a for a in res if a]
+
+
+def instalar_de_catalogo(a: Actualizacion, avisar=lambda _: None) -> tuple[bool, str]:
+    """Baja el .cab del catalogo, revisa que su .inf nombre a este equipo y lo instala con pnputil
+    (Windows solo lo pone si es mejor que el que tiene)."""
+    import shutil
+    import tempfile
+    import urllib.request
+    from . import kit_red
+    trabajo = Path(tempfile.mkdtemp(prefix="nk_drv_"))
+    try:
+        avisar(f"Bajando {a.titulo}…")
+        url = kit_red.enlaces(kit_red.Paquete(a.id, a.titulo, "", a.clase, a.fecha, a.version, a.tamano))[0]
+        cab = trabajo / "paquete.cab"
+        with urllib.request.urlopen(urllib.request.Request(url, headers=kit_red.UA), timeout=900) as r, \
+                open(cab, "wb") as f:
+            shutil.copyfileobj(r, f)
+        carpeta = trabajo / "x"
+        carpeta.mkdir()
+        sistema.ejecutar(["expand", "-F:*", str(cab), str(carpeta)], 900)
+        if not kit_red._inf_nombra(carpeta, a.hwid):
+            return False, "el paquete no menciona este dispositivo; no se instaló"
+        avisar(f"Instalando {a.titulo}…")
+        codigo, salida = sistema.ejecutar(
+            ["pnputil", "/add-driver", str(carpeta / "*.inf"), "/subdirs", "/install"], 1800)
+        if codigo in (0, 3010):
+            return True, "reiniciar" if codigo == 3010 else ""
+        return False, ([l for l in salida.splitlines() if l.strip()] or [f"código {codigo}"])[-1]
+    except Exception as e:     # noqa: BLE001
+        return False, str(e)[:200]
+    finally:
+        shutil.rmtree(trabajo, ignore_errors=True)
+
+
+def instalar(lista: list[Actualizacion], avisar=lambda _: None) -> ResultadoInstalacion:
+    """Instala lo marcado de las dos fuentes."""
+    wu = [a for a in lista if a.origen == "wu"]
+    if wu:
+        avisar(f"Descargando e instalando {len(wu)} drivers de Windows Update…")
+    r = instalar_actualizaciones([a.id for a in wu]) if wu else ResultadoInstalacion([], [], False)
+    for a in lista:
+        if a.origen != "catalogo":
+            continue
+        ok, nota = instalar_de_catalogo(a, avisar)
+        if ok:
+            r.instaladas.append(a.titulo)
+            r.reiniciar = r.reiniciar or nota == "reiniciar"
+        else:
+            r.fallidas.append(f"{a.titulo}: {nota}")
+    return r
 
 
 def instalar_actualizaciones(ids: list[str]) -> ResultadoInstalacion:

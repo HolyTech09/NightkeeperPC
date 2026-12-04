@@ -389,3 +389,31 @@ def test_duplicados_agrupa_por_contenido_y_nunca_borra_todas_las_copias(tmp_path
     monkeypatch.setattr(sistema, "a_la_papelera", lambda rutas: mandadas.extend(rutas) or True)
     n, _, errores = du.a_la_papelera(grupos, g.archivos)
     assert mandadas == [str(tmp_path / "Downloads" / "a (1).jpg")] and errores
+
+
+def test_drivers_catalogo_compara_por_fecha_y_extensiones_sin_version_base():
+    from nightkeeper.core import drivers as d
+    from nightkeeper.core.kit_red import Paquete
+    disp = d.Dispositivo("Realtek(R) Audio", "MEDIA", "Realtek", "6.0.9980.1", "2026-04-20", "oem9.inf",
+                         ["HDAUDIO\\FUNC_01&VEN_10EC&DEV_0897&SUBSYS_14629C95&REV_1004",
+                          "HDAUDIO\\FUNC_01&VEN_10EC&DEV_0897&SUBSYS_14629C95"])
+    assert d.clave_busqueda(disp.ids) == "HDAUDIO\\FUNC_01&VEN_10EC&DEV_0897"
+    viejo = Paquete("a", "Realtek - MEDIA - 6.0.9492.1", "Windows 11 Client", "Drivers (Sound)",
+                    "2023-03-13", "n/a", 1)
+    nuevo = Paquete("b", "Realtek MEDIA Driver Update (6.0.10029.1)", "Windows 10, version 1903",
+                    "Drivers (Sound)", "2026-08-10", "6.0.10029.1", 2)
+    otro_so = Paquete("c", "x (9.9.9.9)", "Windows Server 2025", "Drivers (Sound)", "2027-01-01", "9.9.9.9", 3)
+    assert d.mejor_del_catalogo(disp, [viejo]) is None              # lo instalado es mas nuevo
+    a = d.mejor_del_catalogo(disp, [viejo, nuevo, otro_so])
+    assert a and a.id == "b" and a.tiene_version == "6.0.9980.1" and a.version == "6.0.10029.1"
+    # Realtek LAN: 1168.x (su pagina) vs 10.x (Windows Update): manda la fecha, no la version
+    lan = d.Dispositivo("GbE", "NET", "Realtek", "1168.31.603.2026", "2026-03-05", "", ["PCI\\VEN_10EC&DEV_8168"])
+    assert d.mejor_del_catalogo(lan, [Paquete("x", "t", "Windows 11", "Drivers (Networking)",
+                                              "2025-10-02", "10.79.50.1003", 1)]) is None
+    # extension: no se muestra la version del driver base del monitor
+    mon = d.Dispositivo("Monitor LG", "Monitor", "Microsoft", "10.0.26100.1", "2006-06-20", "", ["MONITOR\\GSM5C91"])
+    ext = d.Actualizacion("e", "LG - Extension - 1.1.2025.226", fabricante="LG Electronics Inc.",
+                          clase="Extension", hwid="monitor\\gsm5c91")
+    d.completar([ext], [mon], ext={})
+    assert ext.dispositivo == "Monitor LG" and ext.tiene_version == ""
+    assert d.version_del_titulo(ext.titulo) == "1.1.2025.226"

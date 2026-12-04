@@ -1,23 +1,93 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QInputDialog, QLabel
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QPainter, QPen
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, QStyle,
+                               QStyledItemDelegate, QStyleOptionViewItem)
 
 from ..core import inicio, sistema
 from . import tema
 from .comunes import Pagina, boton, celda, en_fondo, informar, tabla
 
 
+# rol con el tipo de estado de la fila: «activo», «retrasado» o «apagado»
+TIPO_ESTADO = Qt.UserRole + 1
+
+
+def _texto_retraso(e: inicio.Elemento) -> str:
+    if e.retraso >= 60 and e.retraso % 60 == 0:
+        return f"{e.retraso // 60} min"
+    return f"{e.retraso} s"
+
+
+class _PildoraEstado(QStyledItemDelegate):
+    """Pinta el estado como una pildora de color: cielo llena = arranca al entrar, cielo con
+    borde = arranca pero retrasado, gris = no arranca."""
+
+    def __init__(self, padre=None):
+        super().__init__(padre)
+        self.c1, self.c2, _ = tema.seccion("inicio")
+
+    def sizeHint(self, opcion, indice):
+        base = super().sizeHint(opcion, indice)
+        return QSize(base.width() + 34, max(base.height(), 26))
+
+    def paint(self, p: QPainter, opcion, indice):
+        tipo = indice.data(TIPO_ESTADO)
+        if not tipo:
+            return super().paint(p, opcion, indice)
+        op = QStyleOptionViewItem(opcion)
+        self.initStyleOption(op, indice)
+        texto = op.text
+        op.text = ""
+        estilo = op.widget.style() if op.widget else QApplication.style()
+        estilo.drawControl(QStyle.CE_ItemViewItem, op, p, op.widget)
+
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        # que la pildora nunca se salga de su celda si la columna queda angosta
+        p.setClipRect(op.rect)
+        fm = op.fontMetrics
+        alto = 22
+        disponible = max(0, op.rect.width() - 12 - 34)
+        texto = fm.elidedText(texto, Qt.ElideRight, disponible)
+        ancho = fm.horizontalAdvance(texto) + 34
+        r = QRectF(op.rect.left() + 6, op.rect.center().y() - alto / 2 + 1, ancho, alto)
+        if tipo == "activo":
+            fondo, borde, tinta = tema.con_alfa(self.c1, 0.16), tema.con_alfa(self.c1, 0.50), self.c1
+        elif tipo == "retrasado":
+            fondo, borde, tinta = tema.con_alfa(self.c1, 0.05), tema.con_alfa(self.c1, 0.55), self.c1
+        else:
+            fondo, borde = tema.con_alfa("#FFFFFF", 0.04), tema.con_alfa("#FFFFFF", 0.12)
+            tinta = tema.TENUE
+        p.setPen(QPen(borde, 1, Qt.DashLine if tipo == "retrasado" else Qt.SolidLine))
+        p.setBrush(fondo)
+        p.drawRoundedRect(r, alto / 2, alto / 2)
+        # puntito: lleno si arranca, aro si no
+        punto = QRectF(r.left() + 9, r.center().y() - 3.5, 7, 7)
+        if tipo == "apagado":
+            p.setPen(QPen(tema.con_alfa(tema.TENUE, 0.9), 1.4))
+            p.setBrush(Qt.NoBrush)
+        else:
+            p.setPen(Qt.NoPen)
+            p.setBrush(tema.con_alfa(self.c1, 1.0))
+        p.drawEllipse(punto)
+        p.setPen(tema.con_alfa(tinta, 1.0))
+        p.drawText(r.adjusted(22, 0, -8, 0), Qt.AlignVCenter | Qt.AlignLeft, texto)
+        p.restore()
+
+
 class PaginaInicio(Pagina):
     def __init__(self):
         super().__init__("Programas de inicio",
                          "Lo que arranca solo al prender la computadora. Desmarca lo que no necesites "
-                         "desde el principio: no se borra nada y lo puedes volver a activar cuando quieras.")
+                         "desde el principio: no se borra nada y lo puedes volver a activar cuando quieras.", seccion="inicio")
         self.elementos: list[inicio.Elemento] = []
         self.cargado = False
 
         self.t = tabla(["Programa", "Estado", "Desde dónde arranca", "Comando"], estirar=3)
         self.t.setSortingEnabled(True)
+        self.t.setItemDelegateForColumn(1, _PildoraEstado(self.t))
         self.t.itemChanged.connect(self._cambio)
         self.capa.addWidget(self.t, 1)
 
@@ -28,12 +98,13 @@ class PaginaInicio(Pagina):
         self.b_retrasar.setToolTip("Lo abre unos segundos después de entrar, para que Windows "
                                    "responda antes.")
         self.b_normal = boton("Quitar retraso")
+        self.b_normal.setToolTip("Vuelve a abrirlo en cuanto entras a Windows, sin esperar.")
         self.b_escalonar = boton("Escalonar automáticamente", principal=True)
         self.b_escalonar.setToolTip("Mide cuánto pesa cada programa al abrir y calcula cuánto "
                                     "retrasar cada uno para que la PC no se trabe al prender.")
         self.b_abrir = boton("Abrir ubicación")
         self.b_actualizar = boton("Actualizar lista")
-        acciones.addWidget(self.resumen, 1)
+        acciones.addStretch(1)
         acciones.addWidget(self.b_escalonar)
         acciones.addWidget(self.b_retrasar)
         acciones.addWidget(self.b_normal)
@@ -44,8 +115,22 @@ class PaginaInicio(Pagina):
                       "como administrador. Los cambios se notan al reiniciar.")
         nota.setObjectName("tenue")
         nota.setWordWrap(True)
-        self.capa.addWidget(nota)
+        # el resumen va junto a la nota para que los botones quepan en ventanas chicas
+        pie = QHBoxLayout()
+        pie.setSpacing(14)
+        pie.addWidget(self.resumen, 0, Qt.AlignTop)
+        pie.addWidget(nota, 1)
+        self.capa.addLayout(pie)
         self.terminar_capa()
+
+        c1, _, _ = tema.seccion("inicio")
+        self.cabecera.dato("activos", "–", "arrancan", color=c1,
+                           tooltip="Programas que se abren solos al entrar a Windows.")
+        self.cabecera.dato("apagados", "–", "desactivados", color=tema.SUAVE,
+                           tooltip="Programas que dejaste de abrir al prender. Siguen instalados.")
+        self.cabecera.dato("retrasados", "–", "inicio retrasado",
+                           tooltip="Arrancan unos segundos después de entrar, para que Windows "
+                                   "responda antes.")
 
         self.b_actualizar.clicked.connect(self.cargar)
         self.b_abrir.clicked.connect(self._abrir)
@@ -133,20 +218,44 @@ class PaginaInicio(Pagina):
             nombre = celda(e.nombre, check=e.activo, tooltip="Marcado = arranca con Windows")
             nombre.setData(Qt.UserRole, e)
             t.setItem(i, 0, nombre)
-            t.setItem(i, 1, self._celda_estado(e.activo))
+            t.setItem(i, 1, self._celda_estado(e))
             t.setItem(i, 2, celda(e.origen))
             t.setItem(i, 3, celda(e.comando, tooltip=e.comando))
+            self._atenuar(i, e.activo)
         t.setSortingEnabled(True)
         t.blockSignals(False)
         self._resumir()
 
-    def _celda_estado(self, activo: bool):
-        return celda("Activo" if activo else "Desactivado", orden=0 if activo else 1,
-                     color=tema.VERDE if activo else tema.APAGADO)
+    def _celda_estado(self, e: inicio.Elemento):
+        retrasado = e.activo and e.subclave == "Retrasado"
+        if retrasado:
+            texto, tipo, ayuda = (f"Activo · a los {_texto_retraso(e)}", "retrasado",
+                                  "Arranca con Windows, pero unos segundos después de entrar.")
+        elif e.activo:
+            texto, tipo, ayuda = "Activo", "activo", "Arranca en cuanto entras a Windows."
+        else:
+            texto, tipo, ayuda = "Desactivado", "apagado", "No arranca con Windows."
+        it = celda(texto, orden=(0, e.retraso) if e.activo else (1, 0), tooltip=ayuda)
+        it.setData(TIPO_ESTADO, tipo)
+        return it
+
+    def _atenuar(self, fila: int, activo: bool):
+        """Las filas que no arrancan se ven mas apagadas, para distinguirlas de un vistazo."""
+        from PySide6.QtGui import QColor
+        color = QColor(tema.TEXTO if activo else tema.TENUE)
+        for col in (0, 2, 3):
+            it = self.t.item(fila, col)
+            if it is not None:
+                it.setForeground(color)
 
     def _resumir(self):
         activos = sum(1 for e in self.elementos if e.activo)
+        apagados = len(self.elementos) - activos
+        retrasados = sum(1 for e in self.elementos if e.activo and e.subclave == "Retrasado")
         self.resumen.setText(f"{activos} de {len(self.elementos)} arrancan con Windows")
+        self.cabecera.dato("activos", str(activos), color=tema.seccion("inicio")[0])
+        self.cabecera.dato("apagados", str(apagados), color=tema.SUAVE)
+        self.cabecera.dato("retrasados", str(retrasados))
 
     def _cambio(self, item):
         if item.column() != 0:
@@ -167,7 +276,8 @@ class PaginaInicio(Pagina):
                      error=True)
             return
         self.t.blockSignals(True)
-        self.t.setItem(item.row(), 1, self._celda_estado(e.activo))
+        self.t.setItem(item.row(), 1, self._celda_estado(e))
+        self._atenuar(item.row(), e.activo)
         self.t.blockSignals(False)
         self.libre(f"«{e.nombre}» {'arrancará' if e.activo else 'ya no arrancará'} con Windows.")
         self._resumir()
@@ -203,7 +313,8 @@ class PaginaInicio(Pagina):
     def _quitar_retraso(self):
         e = self._seleccionado()
         if e is None or e.subclave != "Retrasado":
-            informar(self, "Quitar retraso", "Selecciona un programa que diga «Retrasado».")
+            informar(self, "Quitar retraso", "Selecciona un programa con inicio retrasado "
+                                                "(en Estado dice «Activo · a los …»).")
             return
         self.ocupado(f"Devolviendo «{e.nombre}» al inicio normal…")
         en_fondo(lambda _: inicio.quitar_retraso(e),

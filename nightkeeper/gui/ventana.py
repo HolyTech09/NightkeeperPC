@@ -189,7 +189,8 @@ class VentanaPrincipal(QMainWindow):
             b = QPushButton("  " + nombre)
             b.setObjectName("nav")
             b.setCheckable(True)
-            b.setIcon(efectos.icono_doble(ico))
+            b.setProperty("seccion", ico)
+            b.setIcon(efectos.icono_doble(ico, color=tema.seccion(ico)[0]))
             b.setIconSize(QSize(20, 20))
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=i: self.pilas.setCurrentIndex(k))
@@ -197,6 +198,7 @@ class VentanaPrincipal(QMainWindow):
             lc.addWidget(b)
             self.botones.append(b)
         self.botones[0].setChecked(True)
+        self.pilas.currentChanged.connect(self._color_de_seccion)
         lc.addStretch(1)
         if not sistema.es_admin():
             aviso = QLabel("Sin permisos de administrador: algunas funciones están desactivadas. "
@@ -241,6 +243,11 @@ class VentanaPrincipal(QMainWindow):
         super().changeEvent(e)
         if e.type() == e.Type.WindowStateChange:
             self.barra.actualizar()
+
+    def _color_de_seccion(self, indice: int) -> None:
+        """El fondo toma los colores de la seccion abierta."""
+        c1, c2, _ = tema.seccion(self.paginas[indice][1])
+        self.raiz.poner_acento(c1, c2)
 
     def ir_a(self, indice: int) -> None:
         self.botones[indice].setChecked(True)
