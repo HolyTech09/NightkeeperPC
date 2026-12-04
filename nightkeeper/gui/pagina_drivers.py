@@ -77,6 +77,7 @@ class PaginaDrivers(Pagina):
         self.buscado = False
         self._buscado_en = "wu"          # fuente de la ultima busqueda (la de la tabla)
         self._txt_buscar = "Buscar actualizaciones"
+        self._nota_punto = ""            # como salio el punto de restauracion (va al informe)
 
         barra = QHBoxLayout()
         self.c_act, self.c_inst = chip("Actualizaciones"), chip("Drivers instalados")
@@ -276,6 +277,11 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
                            tooltip=self.fuente.toolTip())
         # el nombre de la fuente es texto, no cifra: un poco mas chico para que quepa
         self.cabecera.datos["fuente"][0].setStyleSheet(f"color: {C1}; font-size: 16px;")
+        if getattr(self, "_es_compacto", None):
+            # dato() lo vuelve a mostrar: en la ventana chica sigue oculto
+            for w in (*self.cabecera.datos["fuente"], self._raya_fuente):
+                if w is not None:
+                    w.setVisible(False)
 
     def _cambio_fuente(self):
         self._dato_fuente()
@@ -470,8 +476,11 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
         negrita = QFont(t.font())
         negrita.setBold(True)
         for i, a in enumerate(lista):
-            t.setItem(i, 0, celda(a.dispositivo or a.titulo, check=True,
-                                  tooltip=f"{a.titulo}\n{a.hwid}".strip()))
+            # del Catalogo solo vienen marcados los que reemplazan un driver que ya tienes: los
+            # «no instalado» son complementos que no tenías
+            marcar = a.origen != "catalogo" or bool(a.tiene_version or a.tiene_fecha)
+            t.setItem(i, 0, celda(a.dispositivo or a.titulo, check=marcar,
+                                  tooltip=f"{a.titulo}\n{a.hwid_exacto or a.hwid}".strip()))
             if a.tiene_version or a.tiene_fecha:
                 t.setItem(i, 1, celda(f"{a.tiene_version or '?'}  ·  {a.tiene_fecha or '?'}",
                                       color=tema.TENUE))
@@ -519,27 +528,51 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
 
     def instalar(self):
         m = self._marcadas()
+        catalogo = ("\n\nDel Catálogo: puede reemplazar el driver que puso el fabricante de tu "
+                    "laptop o PC." if any(a.origen == "catalogo" for a in m) else "")
         if not m or not preguntar(
                 self, "Instalar drivers",
                 f"Se van a descargar e instalar {len(m)} drivers desde "
                 f"{self._nombre_fuente(self._buscado_en)}.\n\n"
                 "Antes se crea un punto de restauración. Puede que la pantalla parpadee o el "
-                "sonido o la red se corten unos segundos mientras se instalan.", si="Instalar"):
+                "sonido o la red se corten unos segundos mientras se instalan." + catalogo,
+                si="Instalar"):
             return
         self._bloquear(True)
+        self._nota_punto = ""
+        self.ocupado("Creando punto de restauración…")
+        en_fondo(lambda _: sistema.crear_punto_restauracion("NightkeeperPC: antes de actualizar drivers"),
+                 lambda r: self._punto_listo(r, m), self._fallo)
 
-        def trabajo(avisar):
-            avisar("Creando punto de restauración…")
-            sistema.crear_punto_restauracion("NightkeeperPC: antes de actualizar drivers")
-            return drivers.instalar(m, avisar)
-
+    def _punto_listo(self, r, m):
+        ok, mensaje = r
+        if not ok and not self._seguir_sin_punto(mensaje):
+            self._bloquear(False)
+            self.libre("No se instaló nada.")
+            return
+        self._nota_punto = mensaje if ok else "No se creó punto de restauración (elegiste seguir sin él)."
         self.ocupado("Preparando…")
-        en_fondo(trabajo, self._instaladas, self._fallo, lambda t: self.estado.setText(t))
+        en_fondo(lambda avisar: drivers.instalar(m, avisar), self._instaladas, self._fallo,
+                 lambda t: self.estado.setText(t))
+
+    def _seguir_sin_punto(self, mensaje: str) -> bool:
+        """Pregunta si se sigue sin punto de restauración. «No» es la opción por defecto."""
+        from PySide6.QtWidgets import QMessageBox
+        caja = QMessageBox(QMessageBox.Warning, "Punto de restauración",
+                           f"{mensaje}\n\n¿Seguir sin él?", parent=self)
+        si = caja.addButton("Sí, seguir", QMessageBox.AcceptRole)
+        no = caja.addButton("No", QMessageBox.RejectRole)
+        caja.setDefaultButton(no)
+        caja.setEscapeButton(no)
+        caja.exec()
+        return caja.clickedButton() is si
 
     def _instaladas(self, r: drivers.ResultadoInstalacion):
         self._bloquear(False)
         self.libre("Instalación terminada.")
         texto = f"Instalados: {len(r.instaladas)}"
+        if self._nota_punto:
+            texto += f"\n{self._nota_punto}"
         if r.fallidas:
             texto += "\n\nNo se pudieron instalar:\n" + "\n".join(f"•  {x}" for x in r.fallidas)
         if r.reiniciar:

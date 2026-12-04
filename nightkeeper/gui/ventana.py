@@ -340,6 +340,17 @@ class VentanaPrincipal(QMainWindow):
                  "actualizarse. Tu configuración se queda igual.")
         if not preguntar(self, "Versión nueva", texto, si="Actualizar"):
             return
+        if not version_nueva.se_puede_verificar(d):
+            # sin SHA-256 de GitHub no se ejecuta nada bajado: se abre la página del release
+            from .comunes import informar
+            pagina = d.get("pagina") or ""
+            if not pagina.startswith("https://github.com/HolyTech09/NightkeeperPC/"):
+                pagina = "https://github.com/HolyTech09/NightkeeperPC/releases/latest"
+            informar(self, "Versión nueva", "No se pudo revisar el instalador de forma automática. "
+                     "Se abre la página de GitHub para que lo bajes tú.")
+            import webbrowser
+            webbrowser.open(pagina)
+            return
         self.barra.b_version.setEnabled(False)
 
         def listo(ruta):

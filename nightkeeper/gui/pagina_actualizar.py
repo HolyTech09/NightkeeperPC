@@ -159,14 +159,27 @@ class PaginaActualizar(Pagina):
 
     def _bloquear(self, si: bool):
         self.b_buscar.setEnabled(not si)
-        hay = bool(self.lista) and not si
+        hay = any(id(a) not in self.hechos for a in self.lista) and not si     # quedan pendientes
         self.b_actualizar.setEnabled(hay)
         self.b_conservar.setEnabled(hay)
         self.b_saltar.setEnabled(hay)
         self.b_reglas.setEnabled(not si)
 
     def _marcados(self):
-        return [a for i, a in enumerate(self.lista) if self.t.item(i, 0).checkState() == Qt.Checked]
+        """Los marcados que faltan por actualizar (los ya actualizados no cuentan)."""
+        return [a for i, a in enumerate(self.lista)
+                if id(a) not in self.hechos and self.t.item(i, 0).checkState() == Qt.Checked]
+
+    def _resto(self):
+        """Los desmarcados que faltan por actualizar: a ellos se aplica «Saltar» y «Nunca»."""
+        marcados = {id(a) for a in self._marcados()}
+        return [a for a in self.lista if id(a) not in marcados and id(a) not in self.hechos]
+
+    def _fijar_hecho(self, i: int):
+        """Fila ya actualizada: sin marca y sin casilla, para que no se vuelva a mandar."""
+        it = self.t.item(i, 0)
+        it.setCheckState(Qt.Unchecked)
+        it.setFlags(it.flags() & ~Qt.ItemIsUserCheckable)
 
     def _contar(self):
         if self.lista:
@@ -207,7 +220,11 @@ class PaginaActualizar(Pagina):
                           + (" Cambio grande de versión: puede traer cambios visibles." if grande else ""))
             nueva.setFont(negrita)
             self.t.setItem(i, 3, nueva)
-            self.t.setItem(i, 4, celda(a.aviso, tooltip=a.aviso, color=tema.AMBAR))
+            if id(a) in self.hechos:
+                self.t.setItem(i, 4, celda("✓ Actualizado", color=tema.VERDE))
+                self._fijar_hecho(i)
+            else:
+                self.t.setItem(i, 4, celda(a.aviso, tooltip=a.aviso, color=tema.AMBAR))
         self.t.blockSignals(False)
         self._bloquear(False)
         self.b_actualizar.setText("Actualizar")
@@ -223,7 +240,7 @@ class PaginaActualizar(Pagina):
 
     def conservar(self):
         marcados = {id(a) for a in self._marcados()}
-        resto = [a for a in self.lista if id(a) not in marcados]
+        resto = self._resto()
         if not resto:
             return
         historial.conservar([(a.clave, f"No actualizar: {a.nombre}", "Actualizar programas") for a in resto])
@@ -231,7 +248,7 @@ class PaginaActualizar(Pagina):
 
     def saltar(self):
         marcados = {id(a) for a in self._marcados()}
-        resto = [a for a in self.lista if id(a) not in marcados]
+        resto = self._resto()
         if not resto:
             informar(self, "Saltar esta versión", "Desmarca los programas cuya versión nueva quieras "
                      "saltar.")
@@ -264,6 +281,7 @@ class PaginaActualizar(Pagina):
     def _hecho(self, resultados):
         filas = {id(a): i for i, a in enumerate(self.lista)}
         bien = 0
+        self.t.blockSignals(True)
         for a, ok, texto in resultados:
             bien += ok
             i = filas.get(id(a))
@@ -274,6 +292,9 @@ class PaginaActualizar(Pagina):
                 it.setText("✓ Actualizado" if ok else texto)
                 it.setToolTip(texto)
                 it.setForeground(QColor(tema.VERDE if ok else tema.ROJO))
+                if ok:
+                    self._fijar_hecho(i)
+        self.t.blockSignals(False)
         self._bloquear(False)
         self._datos()
         self._contar()

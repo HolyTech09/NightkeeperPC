@@ -84,19 +84,42 @@ def _abrir() -> int:
 
 
 def _al_desinstalar() -> int:
-    """Quita la limpieza automatica y devuelve los programas retrasados al inicio normal
-    (si no, dejarian de abrirse solos al quitar NightkeeperPC)."""
+    """Quita la limpieza automatica, devuelve los programas retrasados al inicio normal
+    (si no, dejarian de abrirse solos al quitar NightkeeperPC), deshace los ajustes de
+    privacidad que puso la app y el perfil de rendimiento activo."""
     from nightkeeper.core import inicio, programada
     try:
         programada.programar("")
     except Exception:     # noqa: BLE001
         pass
-    for e in inicio.listar():
-        if e.subclave == "Retrasado":
-            try:
-                inicio.quitar_retraso(e)
-            except Exception:     # noqa: BLE001
-                continue
+    try:
+        for e in inicio.listar():
+            if e.subclave == "Retrasado":
+                try:
+                    inicio.quitar_retraso(e)
+                except Exception:     # noqa: BLE001
+                    continue
+    except Exception:     # noqa: BLE001
+        pass
+    try:     # privacidad: vuelve cada ajuste a como estaba antes de NightkeeperPC
+        from nightkeeper.core import privacidad
+        conocidas = {a.clave for a in privacidad.AJUSTES}
+        puestas = [k for k in privacidad._guardados() if k in conocidas]
+        if puestas:
+            privacidad.aplicar({k: False for k in puestas})
+    except Exception:     # noqa: BLE001
+        pass
+    try:     # rendimiento: plan de energia, notificaciones, servicios y programas como estaban
+        from nightkeeper.core import rendimiento
+        cfg = rendimiento.cargar_config()
+        if cfg.get("estado"):
+            # no reabrir programas: el desinstalador corre como admin y los abriria elevados
+            cfg["estado"].pop("reabrir", None)
+            rendimiento._restaurar(cfg, [])
+            cfg["activo"] = "normal"
+            rendimiento.guardar_config(cfg)
+    except Exception:     # noqa: BLE001
+        pass
     return 0
 
 

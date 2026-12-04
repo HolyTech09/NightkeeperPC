@@ -40,9 +40,9 @@ PELIGRO_TEXTO = "#FDA4AF"
 # barras de avance, la cabecera, el boton del menu y los brillos del fondo.
 SECCIONES = {
     "panel":         ("#22D3EE", "#8B5CF6", "#FFFFFF"),   # cian-violeta, la marca
-    "limpieza":      ("#34D399", "#0D9488", "#04140E"),   # menta
+    "limpieza":      ("#2DD4BF", "#0D9488", "#04140E"),   # menta (distinto del VERDE de «bien»)
     "rendimiento":   ("#FBBF24", "#F97316", "#1A0F00"),   # ambar-naranja
-    "desinstalador": ("#FB7185", "#E11D48", "#FFFFFF"),   # coral
+    "desinstalador": ("#F472B6", "#E11D48", "#FFFFFF"),   # coral-rosa (distinto del ROJO de error)
     "actualizar":    ("#60A5FA", "#2563EB", "#FFFFFF"),   # azul
     "drivers":       ("#A78BFA", "#7C3AED", "#FFFFFF"),   # violeta
     "inicio":        ("#38BDF8", "#0891B2", "#FFFFFF"),   # cielo

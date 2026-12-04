@@ -73,7 +73,8 @@ def ejecutar(comando: list[str] | str, tiempo: float | None = None, shell: bool 
 def crear_punto_restauracion(descripcion: str) -> tuple[bool, str]:
     """Pide a Windows un punto de restauracion. Windows solo crea uno cada 24 h por defecto."""
     try:
-        powershell(f"Checkpoint-Computer -Description '{descripcion}' -RestorePointType MODIFY_SETTINGS",
+        texto = descripcion.replace("'", "''")      # comilla simple de PowerShell
+        powershell(f"Checkpoint-Computer -Description '{texto}' -RestorePointType MODIFY_SETTINGS",
                    tiempo=300)
         return True, "Punto de restauración creado (o ya había uno de hoy)."
     except Exception as e:     # noqa: BLE001
@@ -111,18 +112,117 @@ class _SHFILEOPSTRUCTW(ctypes.Structure):
                 ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
 
 
-def a_la_papelera(rutas: list[str | Path]) -> bool:
-    """Manda archivos o carpetas a la papelera (se pueden restaurar desde ahi)."""
-    rutas = [str(Path(r)) for r in rutas if Path(r).exists()]
-    if not rutas:
-        return True
+class ResultadoPapelera:
+    """Lo que devuelve `a_la_papelera`. Es verdadero solo si todo se mando a la papelera.
+
+    `sin_papelera`: rutas que NO se tocaron porque Windows las habria borrado para siempre
+    (la unidad no tiene papelera, esta configurada para borrar directo, o no caben en ella).
+    """
+
+    def __init__(self, ok: bool, sin_papelera: list[str] | None = None):
+        self.ok = ok
+        self.sin_papelera = sin_papelera or []
+
+    def __bool__(self) -> bool:
+        return self.ok and not self.sin_papelera
+
+    def __repr__(self) -> str:
+        return f"ResultadoPapelera(ok={self.ok}, sin_papelera={self.sin_papelera!r})"
+
+
+DRIVE_FIXED = 3
+
+
+def _cabe_en_papelera(tamano: int, tipo_unidad: int, borrar_directo: bool, capacidad: int) -> bool:
+    """¿Windows lo mandaria a la papelera? Solo los discos fijos tienen papelera segura; las USB,
+    las unidades de red y los discos en RAM la borran para siempre."""
+    return tipo_unidad == DRIVE_FIXED and not borrar_directo and 0 <= tamano <= capacidad
+
+
+def _tamano_total(ruta: str) -> int:
+    try:
+        if not os.path.isdir(ruta) or os.path.islink(ruta):
+            return os.path.getsize(ruta)
+    except OSError:
+        return 0
+    total = 0
+    for base, _, archivos in os.walk(ruta):
+        for a in archivos:
+            try:
+                total += os.path.getsize(os.path.join(base, a))
+            except OSError:
+                pass
+    return total
+
+
+def _papelera_de(ruta: str) -> tuple[int, bool, int]:
+    """(tipo de unidad, borra directo, capacidad de la papelera en bytes) del disco de `ruta`."""
+    k32 = ctypes.windll.kernel32
+    raiz = ctypes.create_unicode_buffer(1024)
+    if not k32.GetVolumePathNameW(ruta, raiz, len(raiz)):
+        return 0, True, 0
+    tipo = int(k32.GetDriveTypeW(raiz.value))
+    total = ctypes.c_ulonglong(0)
+    k32.GetDiskFreeSpaceExW(raiz.value, None, ctypes.byref(total), None)
+    capacidad, borrar_directo = total.value * 5 // 100, False      # lo que usa Windows si no hay ajuste
+    nombre = ctypes.create_unicode_buffer(1024)
+    if k32.GetVolumeNameForVolumeMountPointW(raiz.value, nombre, len(nombre)):
+        guid = nombre.value.rstrip("\\").rsplit("\\", 1)[-1].replace("Volume", "", 1)
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion"
+                                r"\Explorer\BitBucket\Volume" "\\" + guid) as k:
+                try:
+                    capacidad = int(winreg.QueryValueEx(k, "MaxCapacity")[0]) * 1024 * 1024   # en MB
+                except OSError:
+                    pass
+                try:
+                    borrar_directo = bool(winreg.QueryValueEx(k, "NukeOnDelete")[0])
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return tipo, borrar_directo, capacidad
+
+
+def _sin_papelera(rutas: list[str]) -> list[str]:
+    """Las rutas que Windows borraria para siempre en vez de mandarlas a la papelera."""
+    fuera = []
+    for r in rutas:
+        try:
+            tipo, directo, capacidad = _papelera_de(r)
+        except Exception:     # noqa: BLE001
+            tipo, directo, capacidad = 0, True, 0
+        if not _cabe_en_papelera(_tamano_total(r), tipo, directo, capacidad):
+            fuera.append(r)
+    return fuera
+
+
+def _shell_a_la_papelera(rutas: list[str]) -> bool:
     FO_DELETE = 3
     FOF_SILENT, FOF_NOCONFIRMATION, FOF_ALLOWUNDO, FOF_NOERRORUI = 0x4, 0x10, 0x40, 0x400
+    FOF_WANTNUKEWARNING = 0x4000      # si aun asi fuera a borrar para siempre, que pregunte
     op = _SHFILEOPSTRUCTW()
     op.wFunc = FO_DELETE
     op.pFrom = "\0".join(rutas) + "\0\0"
-    op.fFlags = FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI
-    return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0
+    op.fFlags = FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI | FOF_WANTNUKEWARNING
+    return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not op.fAnyOperationsAborted
+
+
+def a_la_papelera(rutas: list[str | Path]) -> ResultadoPapelera:
+    """Manda archivos o carpetas a la papelera (se pueden restaurar desde ahi).
+
+    Lo que no cabe en la papelera o esta en una unidad sin papelera NO se borra: queda en
+    `resultado.sin_papelera`. El resultado es verdadero solo si todo se mando.
+    """
+    rutas = [str(Path(r)) for r in rutas if Path(r).exists()]
+    if not rutas:
+        return ResultadoPapelera(True)
+    fuera = _sin_papelera(rutas)
+    apartadas = set(fuera)
+    mandar = [r for r in rutas if r not in apartadas]
+    ok = _shell_a_la_papelera(mandar) if mandar else True
+    return ResultadoPapelera(ok, fuera)
 
 
 def carpeta_datos() -> Path:

@@ -39,6 +39,7 @@ class Actualizacion:
     tamano: int = 0
     version: str = ""
     hwid: str = ""
+    hwid_exacto: str = ""       # catalogo: el id completo de esta PC (con SUBSYS, sin REV)
     dispositivo: str = ""       # el dispositivo de esta PC al que le toca
     tiene_version: str = ""     # lo instalado hoy
     tiene_fecha: str = ""
@@ -233,7 +234,7 @@ BUSES = ("PCI\\", "USB\\", "HDAUDIO\\", "ACPI\\")
 
 def clave_busqueda(ids: list[str]) -> str:
     """El Hardware ID que se busca en el catalogo: bus\\VEN&DEV sin SUBSYS ni REV (asi trae todas
-    las versiones; al instalar igual se exige que el .inf nombre a este equipo)."""
+    las versiones; al instalar se revisa el .inf con inf_acepta)."""
     for h in ids:
         m = re.match(r"^(PCI\\VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}|USB\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}|"
                      r"HDAUDIO\\FUNC_\d+&VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}|ACPI\\(?:VEN_[A-Z0-9]{4}&DEV_[A-Z0-9]{4}|[A-Z0-9]{7,8}))",
@@ -241,6 +242,42 @@ def clave_busqueda(ids: list[str]) -> str:
         if m:
             return m.group(1).upper()
     return ""
+
+
+def id_exacto(ids: list[str]) -> str:
+    """El Hardware ID mas especifico de este equipo (con SUBSYS si lo tiene), sin REV."""
+    return re.sub(r"&REV_[0-9A-F]+.*$", "", ids[0], flags=re.I).upper() if ids else ""
+
+
+def inf_acepta(textos: list[str], exacto: str, clave: str) -> bool:
+    """¿El paquete (texto de sus .inf) sirve para este equipo? Si nombra el id exacto (con
+    SUBSYS), si. Si nombra el chip solo con SUBSYS de otros equipos, es de otro fabricante
+    (Dell, HP, Lenovo…): no. Si solo trae el id generico del chip, si."""
+    texto = "\n".join(textos).lower()
+    if exacto and exacto.lower() in texto:
+        return True
+    chip = clave.split("\\", 1)[-1].lower()          # ven_10ec&dev_8168
+    if not chip:
+        return False
+    generico = de_otro = False
+    for m in re.finditer(re.escape(chip), texto):
+        if texto.startswith("&subsys_", m.end()):
+            de_otro = True
+        else:
+            generico = True
+    return generico and not de_otro
+
+
+def _textos_inf(carpeta: Path) -> list[str]:
+    textos = []
+    for inf in carpeta.rglob("*.inf"):
+        try:
+            datos = inf.read_bytes()
+        except OSError:
+            continue
+        textos.append(datos.decode("utf-16", "ignore") if datos[:2] in (b"\xff\xfe", b"\xfe\xff")
+                      else datos.decode("latin-1", "ignore"))
+    return textos
 
 
 def candidatos(lista: list[Dispositivo]) -> list[Dispositivo]:
@@ -269,11 +306,16 @@ def _version_paquete(p) -> str:
     return p.version if p.version and p.version.lower() != "n/a" else version_del_titulo(p.titulo)
 
 
-def mejor_del_catalogo(d: Dispositivo, paquetes: list) -> Actualizacion | None:
+def mejor_del_catalogo(d: Dispositivo, paquetes: list, exactos=frozenset()) -> Actualizacion | None:
     """El paquete del catalogo mas nuevo (por fecha) para Windows 10/11, solo si es mas nuevo
     que lo instalado. Se compara por fecha: un fabricante numera distinto en cada canal (Realtek
-    da 1168.x en su pagina y 10.x en Windows Update), asi que la version no es comparable."""
+    da 1168.x en su pagina y 10.x en Windows Update), asi que la version no es comparable.
+    `exactos`: ids de los paquetes que salieron al buscar el id con SUBSYS (hechos para este
+    modelo); si hay alguno, se elige solo entre ellos."""
     utiles = [p for p in paquetes if _producto_ok(p.productos) and p.fecha]
+    propios = [p for p in utiles if p.id in exactos]
+    if propios:
+        utiles = propios
     if not utiles:
         return None
     p = max(utiles, key=lambda p: (p.fecha, _version(_version_paquete(p))))
@@ -284,7 +326,7 @@ def mejor_del_catalogo(d: Dispositivo, paquetes: list) -> Actualizacion | None:
         return None
     return Actualizacion(id=p.id, titulo=p.titulo, clase=p.clase.replace("Drivers (", "").rstrip(")"),
                          fecha=p.fecha, tamano=p.tamano, version=version,
-                         hwid=clave_busqueda(d.ids), dispositivo=d.nombre,
+                         hwid=clave_busqueda(d.ids), hwid_exacto=id_exacto(d.ids), dispositivo=d.nombre,
                          tiene_version=d.version, tiene_fecha=d.fecha, origen="catalogo")
 
 
@@ -304,11 +346,13 @@ def buscar_en_catalogo(avisar=lambda _: None) -> list[Actualizacion]:
             # (con SUBSYS), que trae los paquetes hechos para este modelo de tarjeta o placa
             clave = clave_busqueda(d.ids)
             paquetes = kit_red.buscar(clave)
-            exacto = re.sub(r"&REV_[0-9A-F]+.*$", "", d.ids[0])
+            exacto, exactos = id_exacto(d.ids), set()
             if exacto != clave and "SUBSYS_" in exacto:
                 vistos = {p.id for p in paquetes}
-                paquetes += [p for p in kit_red.buscar(exacto) if p.id not in vistos]
-            r = mejor_del_catalogo(d, paquetes)
+                de_exacto = kit_red.buscar(exacto)
+                exactos = {p.id for p in de_exacto}
+                paquetes += [p for p in de_exacto if p.id not in vistos]
+            r = mejor_del_catalogo(d, paquetes, exactos)
         except Exception as e:     # noqa: BLE001 - sin red o el catalogo no respondio
             errores.append(str(e))
             r = None
@@ -326,8 +370,8 @@ def buscar_en_catalogo(avisar=lambda _: None) -> list[Actualizacion]:
 
 
 def instalar_de_catalogo(a: Actualizacion, avisar=lambda _: None) -> tuple[bool, str]:
-    """Baja el .cab del catalogo, revisa que su .inf nombre a este equipo y lo instala con pnputil
-    (Windows solo lo pone si es mejor que el que tiene)."""
+    """Baja el .cab del catalogo, revisa que su .inf sirva para este equipo (inf_acepta) y lo
+    instala con pnputil (Windows solo lo pone si es mejor que el que tiene)."""
     import shutil
     import tempfile
     import urllib.request
@@ -343,8 +387,8 @@ def instalar_de_catalogo(a: Actualizacion, avisar=lambda _: None) -> tuple[bool,
         carpeta = trabajo / "x"
         carpeta.mkdir()
         sistema.ejecutar(["expand", "-F:*", str(cab), str(carpeta)], 900)
-        if not kit_red._inf_nombra(carpeta, a.hwid):
-            return False, "el paquete no menciona este dispositivo; no se instaló"
+        if not inf_acepta(_textos_inf(carpeta), a.hwid_exacto, a.hwid):
+            return False, "el paquete no es para este equipo (puede ser de otro fabricante); no se instaló"
         avisar(f"Instalando {a.titulo}…")
         codigo, salida = sistema.ejecutar(
             ["pnputil", "/add-driver", str(carpeta / "*.inf"), "/subdirs", "/install"], 1800)
@@ -496,19 +540,28 @@ def quitar_viejos(paquetes: list[PaqueteViejo], avisar=lambda _: None) -> tuple[
 def respaldar(destino: Path) -> tuple[bool, str]:
     """Copia todos los drivers que no vienen con Windows a `destino` (se pueden reinstalar)."""
     destino.mkdir(parents=True, exist_ok=True)
+    antes = sum(1 for p in destino.rglob("*.inf"))      # de un respaldo anterior en la misma carpeta
     codigo, salida = sistema.ejecutar(["pnputil", "/export-driver", "*", str(destino)], tiempo=1800)
     paquetes = sum(1 for p in destino.rglob("*.inf"))
-    if codigo == 0 or paquetes:
+    if codigo == 0 or paquetes > antes:
         return True, f"Se respaldaron {paquetes} drivers en:\n{destino}"
     return False, salida.strip() or f"pnputil terminó con código {codigo}"
+
+
+def paquetes_agregados(salida: str) -> int | None:
+    """El numero del resumen de pnputil («Added driver packages: 3»); None si no viene."""
+    m = re.search(r"(?:added driver packages|driver packages added|paquetes de controladores? agregados"
+                  r"|paquetes agregados)\s*:\s*(\d+)", salida or "", re.I)
+    return int(m.group(1)) if m else None
 
 
 def restaurar(origen: Path) -> tuple[bool, str]:
     """Instala todos los drivers de una carpeta de respaldo."""
     codigo, salida = sistema.ejecutar(
         ["pnputil", "/add-driver", str(origen / "*.inf"), "/subdirs", "/install"], tiempo=3600)
-    # 3010 = instalado, falta reiniciar
-    ok = codigo in (0, 3010) or "added" in salida.lower() or "agregad" in salida.lower()
+    agregados = paquetes_agregados(salida)
+    # sin el numero en la salida, manda el codigo (3010 = instalado, falta reiniciar)
+    ok = agregados > 0 if agregados is not None else codigo in (0, 3010)
     lineas = [l for l in salida.splitlines() if l.strip()]
     resumen = "\n".join(lineas[-6:])
     if codigo == 3010:

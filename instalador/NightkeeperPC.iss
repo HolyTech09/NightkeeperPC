@@ -70,8 +70,11 @@ Filename: "{app}\{#Exe}"; Parameters: "--reinstalar-programas ""{src}\nightkeepe
 Filename: "{app}\{#Exe}"; Description: "Abrir {#Nombre}"; Flags: nowait postinstall skipifsilent; Check: not FileExists(ExpandConstant('{src}\nightkeeper.json'))
 
 [UninstallRun]
-; quita la limpieza automatica y devuelve al inicio normal los programas que NightkeeperPC retrasaba
+; quita la limpieza automatica, devuelve al inicio normal los programas que NightkeeperPC retrasaba,
+; deshace los ajustes de privacidad que puso y el perfil de rendimiento activo
 Filename: "{app}\{#Exe}"; Parameters: "--al-desinstalar"; Flags: runhidden waituntilterminated; RunOnceId: "AlDesinstalar"
 
 [Messages]
 es.WelcomeLabel2=Se instalará [name/ver] en esta computadora.%n%nLimpia, desinstala sin dejar restos, actualiza programas y drivers y puede mantener la PC sola cada semana.
+; al terminar de desinstalar: avisa que los respaldos se quedan
+es.UninstalledAll=%1 se quitó de esta computadora.%n%nTus respaldos (archivos .reg y copias de drivers) se quedan en Documentos\NightkeeperPC por si los necesitas. Si ya no te sirven, puedes borrar esa carpeta.

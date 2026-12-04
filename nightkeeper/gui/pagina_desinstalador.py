@@ -6,7 +6,7 @@ import os
 
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFileDialog, QFrame,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
                                QStyledItemDelegate, QVBoxLayout)
 
 from ..core import desinstalador as des
@@ -613,7 +613,9 @@ class PaginaDesinstalador(Pagina):
         def trabajo(avisar):
             restos = des.buscar_restos(p)
             avisar("Cerrando el programa…")
-            cerrados = des.cerrar_procesos(des.carpetas_de(restos))
+            # solo las carpetas seguras: el usuario aun no reviso la lista
+            seguros = [r for r in restos if r.confianza >= 2]
+            cerrados = des.cerrar_procesos(des.carpetas_de(seguros))
             return cerrados, restos
 
         en_fondo(trabajo, lambda r: self._forzado(p, *r), self._fallo,
@@ -661,12 +663,38 @@ class PaginaDesinstalador(Pagina):
             return
         elegidos = d.elegidos
         self._bloquear(True)
+        if not any(r.tipo not in ("carpeta", "acceso") for r in elegidos):
+            self._borrar_restos(elegidos, nombre_respaldo)
+            return
+        self.ocupado("Creando punto de restauración…")
+        # sin apóstrofos: PowerShell los toma como fin de la cadena
+        descripcion = f"NightkeeperPC: {nombre_respaldo}"[:60].replace("'", "").replace("’", "")
+        en_fondo(lambda _: sistema.crear_punto_restauracion(descripcion),
+                 lambda r: self._tras_punto(r, elegidos, nombre_respaldo), self._fallo)
+
+    def _tras_punto(self, resultado, elegidos, nombre_respaldo):
+        ok, mensaje = resultado
+        if not ok:
+            mensaje = mensaje.removeprefix("No se pudo crear el punto de restauración. ")
+            m = QMessageBox(QMessageBox.Warning, "Punto de restauración",
+                            f"No se pudo crear el punto de restauración: {mensaje}\n\n¿Seguir sin él?",
+                            parent=self)
+            si = m.addButton("Sí", QMessageBox.AcceptRole)
+            no = m.addButton("No", QMessageBox.RejectRole)
+            m.setDefaultButton(no)
+            m.setEscapeButton(no)
+            m.exec()
+            if m.clickedButton() is not si:
+                self._bloquear(False)
+                self.libre("No se borró ningún resto.")
+                self.cargar()
+                return
+        self._borrar_restos(elegidos, nombre_respaldo)
+
+    def _borrar_restos(self, elegidos, nombre_respaldo):
         self.ocupado("Borrando restos…")
 
         def trabajo(avisar):
-            if any(r.tipo not in ("carpeta", "acceso") for r in elegidos):
-                avisar("Creando punto de restauración…")
-                sistema.crear_punto_restauracion(f"NightkeeperPC: {nombre_respaldo}"[:60])
             if any(r.tipo == "servicio" for r in elegidos):
                 avisar("Cerrando programas que usan esas carpetas…")
                 des.cerrar_procesos(des.carpetas_de(elegidos))

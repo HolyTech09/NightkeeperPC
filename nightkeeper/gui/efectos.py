@@ -5,7 +5,7 @@ import ctypes
 import math
 from ctypes import wintypes
 
-from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QLineF, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QFontMetrics, QIcon, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtSvg import QSvgRenderer
@@ -187,13 +187,28 @@ class BotonAnalisis(QWidget):
         self.trabajando = False
         self.encima = False
         self.pulso = 0.0
+        self._marcas: tuple[float, list[QLineF]] | None = None     # radio y las 60 marcas (se calculan una vez)
+        self._letra: tuple[tuple[str, int], int] | None = None     # (texto, ancho) -> tamano de letra
+        self._ventana = None
+        # el reloj solo corre con el boton a la vista: 60 fps trabajando, 20 fps en reposo
         self.reloj = QTimer(self)
         self.reloj.timeout.connect(self._paso)
-        self.reloj.start(16)
+
+    def _intervalo(self) -> int:
+        return 16 if self.trabajando else 50
+
+    def _animar(self):
+        """Arranca o para el reloj segun si el boton se ve (no oculto ni con la ventana minimizada)."""
+        ventana = self.window()
+        if self.isVisible() and not (ventana and ventana.isMinimized()):
+            self.reloj.start(self._intervalo())
+        else:
+            self.reloj.stop()
 
     def _paso(self):
-        self.angulo = (self.angulo + (6 if self.trabajando else 0.6)) % 360
-        self.pulso = (self.pulso + 0.035) % (2 * math.pi)
+        paso = self.reloj.interval() / 16          # la velocidad no cambia con los fps
+        self.angulo = (self.angulo + (6 if self.trabajando else 0.6) * paso) % 360
+        self.pulso = (self.pulso + 0.035 * paso) % (2 * math.pi)
         self.update()
 
     def poner(self, texto: str, subtexto: str = "", trabajando: bool | None = None):
@@ -201,13 +216,36 @@ class BotonAnalisis(QWidget):
         if trabajando is not None:
             self.trabajando = trabajando
             self.setCursor(Qt.WaitCursor if trabajando else Qt.PointingHandCursor)
+            if self.reloj.isActive() and self.reloj.interval() != self._intervalo():
+                self.reloj.start(self._intervalo())
         self.update()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        ventana = self.window()
+        if ventana is not self._ventana:        # para enterarse de cuando se minimiza
+            if self._ventana is not None:
+                self._ventana.removeEventFilter(self)
+            self._ventana = ventana
+            ventana.installEventFilter(self)
+        self._animar()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self.reloj.stop()
+
+    def eventFilter(self, obj, e):
+        if obj is self._ventana and e.type() == QEvent.WindowStateChange:
+            self._animar()
+        return super().eventFilter(obj, e)
 
     def enterEvent(self, _):
         self.encima = True
+        self.update()
 
     def leaveEvent(self, _):
         self.encima = False
+        self.update()
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and not self.trabajando and self.rect().contains(e.position().toPoint()):
@@ -237,12 +275,20 @@ class BotonAnalisis(QWidget):
         ri = r - 18
         p.drawEllipse(c, ri, ri)
         # marcas finas alrededor
+        if self._marcas is None or self._marcas[0] != r:
+            lineas = []
+            for i in range(60):
+                a = math.radians(i * 6)
+                largo = 6 if i % 5 == 0 else 3
+                lineas.append(QLineF(math.cos(a) * (r - 4), math.sin(a) * (r - 4),
+                                     math.cos(a) * (r - 4 - largo), math.sin(a) * (r - 4 - largo)))
+            self._marcas = (r, lineas)
         p.setPen(QPen(tema.con_alfa("#FFFFFF", 0.18), 1.2))
-        for i in range(60):
-            a = math.radians(i * 6 + self.angulo * 0.25)
-            largo = 6 if i % 5 == 0 else 3
-            p.drawLine(QPointF(c.x() + math.cos(a) * (r - 4), c.y() + math.sin(a) * (r - 4)),
-                       QPointF(c.x() + math.cos(a) * (r - 4 - largo), c.y() + math.sin(a) * (r - 4 - largo)))
+        p.save()
+        p.translate(c)
+        p.rotate(self.angulo * 0.25)
+        p.drawLines(self._marcas[1])
+        p.restore()
         # disco de vidrio
         disco = QRadialGradient(QPointF(c.x(), c.y() - ri * 0.4), ri * 1.3)
         disco.setColorAt(0, QColor(40, 70, 120, 235 if self.encima else 215))
@@ -254,12 +300,16 @@ class BotonAnalisis(QWidget):
         f = QFont(tema.familia_titulos())
         f.setWeight(QFont.Bold)
         f.setLetterSpacing(QFont.PercentageSpacing, 108)
-        tam_letra = int(self.width() * 0.105)
-        while tam_letra > 10:              # «ANALIZANDO» y «ARREGLANDO» no deben salirse del disco
-            f.setPixelSize(tam_letra)
-            if QFontMetrics(f).horizontalAdvance(self.texto) <= (ri - 18) * 2:
-                break
-            tam_letra -= 1
+        clave = (self.texto, self.width())
+        if self._letra is None or self._letra[0] != clave:
+            tam_letra = int(self.width() * 0.105)
+            while tam_letra > 10:              # «ANALIZANDO» y «ARREGLANDO» no deben salirse del disco
+                f.setPixelSize(tam_letra)
+                if QFontMetrics(f).horizontalAdvance(self.texto) <= (ri - 18) * 2:
+                    break
+                tam_letra -= 1
+            self._letra = (clave, tam_letra)
+        f.setPixelSize(self._letra[1])
         p.setFont(f)
         p.setPen(QColor(tema.TEXTO))
         caja = QRectF(0, c.y() - self.width() * 0.10, self.width(), self.width() * 0.14)

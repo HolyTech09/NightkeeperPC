@@ -93,7 +93,8 @@ class PaginaRendimiento(Pagina):
         tarjeta, c = _tarjeta()
         fila = QHBoxLayout()
         fila.setSpacing(20)
-        self.barra = efectos.Medidor(120, 10, colores=(self.c1, self.c2))
+        # colores neutros: el ambar de la seccion es el mismo del aviso y no se notaria
+        self.barra = efectos.Medidor(120, 10, colores=(tema.ACENTO, tema.AZUL))
         fila.addWidget(self.barra, 0, Qt.AlignVCenter)
         der = QVBoxLayout()
         der.setSpacing(7)
@@ -309,7 +310,8 @@ class PaginaRendimiento(Pagina):
         self.texto_ram.setText(f"{sistema.tamano_legible(m.en_uso)} de "
                                f"{sistema.tamano_legible(m.total)} en uso")
         self.cabecera.dato("ram", f"{m.porcentaje:.0f}%", "RAM en uso",
-                           color=tema.ROJO if m.porcentaje >= 85 else "",
+                           color=tema.ROJO if m.porcentaje >= 85
+                           else tema.AMBAR if m.porcentaje >= 70 else tema.TEXTO,
                            tooltip=f"{sistema.tamano_legible(m.en_uso)} de "
                                    f"{sistema.tamano_legible(m.total)}")
         if self.ch_auto.isChecked() and not self.trabajando and m.porcentaje >= self.limite.value():

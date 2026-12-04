@@ -306,18 +306,49 @@ def _tamano_carpeta(p: Path, limite: int = 200_000) -> int:
     return total
 
 
+PERSONALES = ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos")
+
+
+def _carpetas_prohibidas() -> list[str]:
+    """Carpetas que nunca son «la carpeta del programa»: ni ellas ni sus ancestros."""
+    env = os.environ
+    perfil_usuario = env.get("USERPROFILE", "")
+    rutas = [str(b) for b in _bases_carpetas()]
+    rutas += [env.get(v, "") for v in ("WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+                                       "OneDrive", "OneDriveCommercial", "OneDriveConsumer")]
+    rutas.append(perfil_usuario)
+    for nombre in PERSONALES:
+        rutas.append(str(perfil.carpeta(nombre)))
+        if perfil_usuario:
+            rutas.append(os.path.join(perfil_usuario, nombre))
+    return [r for r in rutas if r]
+
+
+def _es_prohibida(ruta: str, prohibidas: list[str]) -> bool:
+    """True si la ruta es una raiz de unidad, una carpeta prohibida o un ancestro de una."""
+    norm = lambda x: os.path.normcase(os.path.normpath(x)).rstrip("\\")  # noqa: E731
+    r = norm(ruta)
+    if len(r) <= 2:                       # «C:» o «C:\»
+        return True
+    return any(x == r or x.startswith(r + "\\") for x in map(norm, prohibidas))
+
+
 def _ubicacion_segura(ruta: str) -> bool:
-    """La carpeta de instalacion solo cuenta si no es una carpeta del sistema ni una base."""
+    """La carpeta de instalacion solo cuenta si no es una carpeta del sistema, una base, una
+    carpeta del usuario (Documentos, Descargas, OneDrive...) ni algo que las contenga."""
     try:
         p = Path(ruta).resolve()
     except OSError:
         return False
     if len(p.parts) < 3 or normalizar(p.name) in PROTEGIDOS:
         return False
-    prohibidas = {str(b.resolve()).lower() for b in _bases_carpetas()}
-    prohibidas |= {os.environ.get("WINDIR", r"C:\Windows").lower(),
-                   os.environ.get("USERPROFILE", "").lower()}
-    return str(p).lower() not in prohibidas and p.is_dir()
+    prohibidas = _carpetas_prohibidas()
+    for x in list(prohibidas):
+        try:
+            prohibidas.append(str(Path(x).resolve()))
+        except OSError:
+            pass
+    return not _es_prohibida(str(p), prohibidas) and p.is_dir()
 
 
 def _buscar_carpetas(p: Programa) -> list[Resto]:
@@ -482,17 +513,23 @@ def carpetas_de(restos: list[Resto]) -> list[str]:
     return [r.ruta for r in restos if r.tipo == "carpeta" and "start menu" not in r.ruta.lower()]
 
 
+def _lista_ps(carpetas: list[str]) -> str:
+    """Carpetas como lista de PowerShell, con la barra final: así «...\\VS Code\\» no
+    coincide con «...\\VS Code Insiders\\»."""
+    return ",".join("'" + c.replace("'", "''").rstrip("\\/") + "\\'" for c in carpetas)
+
+
 def cerrar_procesos(carpetas: list[str]) -> list[str]:
     """Cierra a la fuerza los programas que se estan ejecutando desde esas carpetas."""
     if not carpetas:
         return []
-    lista = ",".join("'" + c.replace("'", "''").rstrip("\\") + "\'" for c in carpetas)
+    lista = _lista_ps(carpetas)
     script = rf"""
 $c = @({lista})
 $cerrados = @()
 Get-Process | Where-Object {{ $_.Path }} | ForEach-Object {{
   $p = $_
-  foreach ($x in $c) {{ if ($p.Path.ToLower().StartsWith($x.ToLower())) {{
+  foreach ($x in $c) {{ if ($p.Path.StartsWith($x, [StringComparison]::OrdinalIgnoreCase)) {{
     try {{ Stop-Process -Id $p.Id -Force -ErrorAction Stop; $cerrados += $p.ProcessName }} catch {{}}
     break }} }}
 }}
@@ -504,19 +541,31 @@ Get-Process | Where-Object {{ $_.Path }} | ForEach-Object {{
         return []
 
 
-def _exportar(claves: list[str], destino: Path) -> bool:
-    """Junta varias claves del registro en un solo .reg."""
-    partes = []
+def _exportar(claves: list[str], destino: Path) -> set[str]:
+    """Junta varias claves del registro en un solo .reg. Devuelve las que si se respaldaron
+    (en minusculas)."""
+    partes, hechas = [], set()
     for i, clave in enumerate(dict.fromkeys(claves)):
         tmp = destino.with_name(f"_tmp{i}.reg")
         codigo, _ = sistema.ejecutar(["reg", "export", perfil.ruta_reg(clave), str(tmp), "/y", "/reg:64"], 60)
         if codigo == 0 and tmp.exists():
-            texto = tmp.read_text(encoding="utf-16")
+            try:
+                texto = tmp.read_text(encoding="utf-16")
+                tmp.unlink()
+            except (OSError, UnicodeError):
+                continue
             partes.append(texto if not partes else texto.split("\n", 1)[1])
-            tmp.unlink()
+            hechas.add(clave.lower())
     if partes:
-        destino.write_text("".join(partes), encoding="utf-16")
-    return bool(partes)
+        try:
+            destino.write_text("".join(partes), encoding="utf-16")
+        except OSError:
+            return set()
+    return hechas
+
+
+def _clave_servicio(nombre: str) -> str:
+    return rf"HKLM\SYSTEM\CurrentControlSet\Services\{nombre}"
 
 
 def eliminar_restos(restos: list[Resto], nombre_programa: str) -> ResultadoRestos:
@@ -534,10 +583,12 @@ def eliminar_restos(restos: list[Resto], nombre_programa: str) -> ResultadoResto
     seguro = re.sub(r'[<>:"/\|?*]', "_", nombre_programa)[:60]
     a_respaldar = ([x.ruta for x in por_tipo["registro"]]
                    + [x.ruta for x in por_tipo["valor"]]
-                   + [rf"HKLM\SYSTEM\CurrentControlSet\Services\{x.ruta}" for x in por_tipo["servicio"]])
+                   + [_clave_servicio(x.ruta) for x in por_tipo["servicio"]])
+    respaldadas: set[str] = set()
     if a_respaldar:
         respaldo = carpeta / f"{sello} {seguro}.reg"
-        if _exportar(a_respaldar, respaldo):
+        respaldadas = _exportar(a_respaldar, respaldo)
+        if respaldadas:
             r.respaldo = str(respaldo)
     for x in por_tipo["tarea"]:
         codigo, xml = sistema.ejecutar(["schtasks", "/Query", "/TN", x.ruta, "/XML"], 60)
@@ -550,6 +601,16 @@ def eliminar_restos(restos: list[Resto], nombre_programa: str) -> ResultadoResto
             r.borrados += 1
         else:
             r.fallidos.append(f"{x.texto}: {detalle.strip() or 'no se pudo'}")
+
+    # lo del registro solo se borra si quedo en el respaldo
+    sin_respaldo = "no se pudo respaldar, así que no se borró"
+    for t, clave in (("servicio", lambda x: _clave_servicio(x.ruta)), ("valor", lambda x: x.ruta),
+                     ("registro", lambda x: x.ruta)):
+        con = [x for x in por_tipo[t] if clave(x).lower() in respaldadas]
+        for x in por_tipo[t]:
+            if x not in con:
+                resultado(False, x, sin_respaldo)
+        por_tipo[t] = con
 
     for x in por_tipo["servicio"]:
         sistema.ejecutar(["sc", "stop", x.ruta], 60)
