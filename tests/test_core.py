@@ -348,12 +348,14 @@ def test_informe_de_la_corrida_cuenta_problemas_y_lee_corridas_viejas(tmp_path, 
     assert "sin detalle" in informe.texto(cs[2]) and "con batería (20 %)" in informe.texto(cs[1])
 
 
-def test_firmas_windows_firmado_y_patrones_de_malware():
+def test_firmas_windows_firmado_y_patrones_de_malware(tmp_path):
     from nightkeeper.core import firmas as fi
     windir = os.environ.get("WINDIR", r"C:\Windows")
     f = fi.firma(os.path.join(windir, "System32", "notepad.exe"))     # firmado por catalogo
     assert f.estado == "valida" and f.microsoft
-    assert fi.firma(os.path.join(windir, "win.ini")).estado == "sin firma"
+    propio = tmp_path / "propio.ini"        # win.ini viene en el catalogo de algunas imagenes (CI)
+    propio.write_text("[x]\n")
+    assert fi.firma(str(propio)).estado == "sin firma"
     assert fi.firma(r"C:\no\existe.exe").estado == "no existe"
     ps = os.path.join(windir, "System32", "WindowsPowerShell", "v1.0", "powershell.exe").lower()
     mala = fi.Elemento("Tarea", r"\Actualizador", r"\Actualizador", ps,
