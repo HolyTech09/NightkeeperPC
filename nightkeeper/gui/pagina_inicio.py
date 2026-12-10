@@ -1,19 +1,36 @@
+"""Programas de inicio: lo que arranca solo con Windows, en el tema «Bento amable».
+
+Arriba, la cifra protagonista (cuantos programas se abren solos) y la tarjeta para escalonar el
+arranque; abajo, la tabla en una tarjeta blanca con sus acciones."""
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QPainter, QPen
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, QStyle,
-                               QStyledItemDelegate, QStyleOptionViewItem)
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QLabel, QSizePolicy,
+                               QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget)
 
 from ..core import inicio, sistema
 from . import tema
-from .comunes import Pagina, boton, celda, en_fondo, informar, preguntar, tabla
+from .comunes import (Cifra, EstadoVacio, MosaicoIcono, Pagina, Tarjeta, boton, celda, en_fondo,
+                      informar, preguntar, sin_marco, tabla)
 
 
-# rol con el tipo de estado de la fila: «activo», «retrasado» o «apagado»
-TIPO_ESTADO = Qt.UserRole + 1
+# rol con el tipo de estado de la fila: «activo», «retrasado» o «apagado». No puede ser
+# Qt.UserRole + 1: ese es comunes.ORDEN, la clave con la que se ordena la columna.
+TIPO_ESTADO = Qt.UserRole + 3
 # rol con la etiqueta de tipo que se pinta antes del origen («Tarea»)
 TIPO_ORIGEN = Qt.UserRole + 2
+
+# alto del visor por debajo del cual la pagina se compacta (ventana minima: 560 px)
+ALTO_COMPACTO = 700
+
+# colores de la pildora de estado: (fondo, punto, letra). El verde es de estado (arranca), el
+# indigo marca lo que NightkeeperPC retraso y el gris lo apagado.
+_PILDORA = {
+    "activo": (tema.OK_TINTE, tema.OK, tema.OK_TEXTO),
+    "retrasado": (tema.ACENTO_TINTE, tema.ACENTO, tema.ACENTO_HOVER),
+    "apagado": (tema.HUNDIDO, tema.SECUNDARIO, tema.SECUNDARIO),
+}
 
 
 def _texto_retraso(e: inicio.Elemento) -> str:
@@ -22,17 +39,43 @@ def _texto_retraso(e: inicio.Elemento) -> str:
     return f"{e.retraso} s"
 
 
-class _PildoraEstado(QStyledItemDelegate):
-    """Pinta el estado como una pildora de color: cielo llena = arranca al entrar, cielo con
-    borde = arranca pero retrasado, gris = no arranca."""
+def _programas(n: int) -> str:
+    return f"{n} programa" if n == 1 else f"{n} programas"
 
-    def __init__(self, padre=None):
-        super().__init__(padre)
-        self.c1, self.c2, _ = tema.seccion("inicio")
+
+def _veredicto(activos: int, total: int) -> str:
+    """Una linea amable que dice que tan cargado esta el arranque."""
+    if total == 0:
+        return "Nada se abre solo al prender. Tu PC arranca lo más ligera posible."
+    if activos == 0:
+        return "Apagaste todo lo que se abría solo. Tu PC arranca ligera."
+    if activos <= 4:
+        return "Tu PC arranca ligera. Si algo de aquí no lo usas al prender, apágalo."
+    if activos <= 8:
+        return ("Tu PC está bien. Si apagas lo que no usas al prender, arrancará un poco más "
+                "rápido.")
+    return ("Son bastantes. Apaga lo que no necesites al prender o escalónalos para que tu PC no "
+            "se trabe.")
+
+
+class _PildoraEstado(QStyledItemDelegate):
+    """Pinta el estado como una pildora suave: verde = arranca al entrar, indigo = arranca pero
+    retrasado, gris = no arranca."""
+
+    @staticmethod
+    def _negrita(fuente):
+        f = type(fuente)(fuente)
+        f.setWeight(f.Weight.DemiBold)
+        return f
 
     def sizeHint(self, opcion, indice):
         base = super().sizeHint(opcion, indice)
-        return QSize(base.width() + 34, max(base.height(), 26))
+        if not indice.data(TIPO_ESTADO):
+            return base
+        from PySide6.QtGui import QFontMetrics
+        texto = str(indice.data(Qt.DisplayRole) or "")
+        ancho = QFontMetrics(self._negrita(opcion.font)).horizontalAdvance(texto) + 32 + 8 + 16
+        return QSize(max(base.width(), ancho), max(base.height(), 28))
 
     def paint(self, p: QPainter, opcion, indice):
         tipo = indice.data(TIPO_ESTADO)
@@ -49,43 +92,43 @@ class _PildoraEstado(QStyledItemDelegate):
         p.setRenderHint(QPainter.Antialiasing)
         # que la pildora nunca se salga de su celda si la columna queda angosta
         p.setClipRect(op.rect)
-        fm = op.fontMetrics
-        alto = 22
-        disponible = max(0, op.rect.width() - 12 - 34)
+        from PySide6.QtGui import QFontMetrics
+        p.setFont(self._negrita(op.font))
+        fm = QFontMetrics(p.font())
+        alto = 24
+        disponible = max(0, op.rect.width() - 12 - 32)
         texto = fm.elidedText(texto, Qt.ElideRight, disponible)
-        ancho = fm.horizontalAdvance(texto) + 34
-        r = QRectF(op.rect.left() + 6, op.rect.center().y() - alto / 2 + 1, ancho, alto)
-        if tipo == "activo":
-            fondo, borde, tinta = tema.con_alfa(self.c1, 0.16), tema.con_alfa(self.c1, 0.50), self.c1
-        elif tipo == "retrasado":
-            fondo, borde, tinta = tema.con_alfa(self.c1, 0.05), tema.con_alfa(self.c1, 0.55), self.c1
-        else:
-            fondo, borde = tema.con_alfa("#FFFFFF", 0.04), tema.con_alfa("#FFFFFF", 0.12)
-            tinta = tema.TENUE
-        p.setPen(QPen(borde, 1, Qt.DashLine if tipo == "retrasado" else Qt.SolidLine))
-        p.setBrush(fondo)
+        ancho = fm.horizontalAdvance(texto) + 32
+        r = QRectF(op.rect.left() + 8, op.rect.center().y() - alto / 2 + 0.5, ancho, alto)
+        fondo, punto, tinta = _PILDORA.get(tipo, _PILDORA["apagado"])
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(fondo))
         p.drawRoundedRect(r, alto / 2, alto / 2)
-        # puntito: lleno si arranca, aro si no
-        punto = QRectF(r.left() + 9, r.center().y() - 3.5, 7, 7)
+        # puntito: lleno si arranca, aro si no; el retrasado lleva un aro con su mitad llena
+        c = QRectF(r.left() + 10, r.center().y() - 3.5, 7, 7)
         if tipo == "apagado":
-            p.setPen(QPen(tema.con_alfa(tema.TENUE, 0.9), 1.4))
+            p.setPen(QPen(QColor(punto), 1.4))
             p.setBrush(Qt.NoBrush)
+            p.drawEllipse(c.adjusted(0.5, 0.5, -0.5, -0.5))
+        elif tipo == "retrasado":
+            p.setPen(QPen(QColor(punto), 1.4))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(c.adjusted(0.5, 0.5, -0.5, -0.5))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(punto))
+            p.drawPie(c.adjusted(0.5, 0.5, -0.5, -0.5), 90 * 16, -180 * 16)
         else:
             p.setPen(Qt.NoPen)
-            p.setBrush(tema.con_alfa(self.c1, 1.0))
-        p.drawEllipse(punto)
-        p.setPen(tema.con_alfa(tinta, 1.0))
-        p.drawText(r.adjusted(22, 0, -8, 0), Qt.AlignVCenter | Qt.AlignLeft, texto)
+            p.setBrush(QColor(punto))
+            p.drawEllipse(c)
+        p.setPen(QColor(tinta))
+        p.drawText(r.adjusted(23, 0, -8, 0), Qt.AlignVCenter | Qt.AlignLeft, texto)
         p.restore()
 
 
 class _PildoraTipo(QStyledItemDelegate):
     """En «Desde dónde arranca», las tareas programadas llevan una etiqueta «Tarea» antes del
     texto, para distinguirlas de un vistazo de lo que arranca desde el registro o la carpeta."""
-
-    def __init__(self, padre=None):
-        super().__init__(padre)
-        _, self.c2, _ = tema.seccion("inicio")
 
     def sizeHint(self, opcion, indice):
         base = super().sizeHint(opcion, indice)
@@ -110,15 +153,15 @@ class _PildoraTipo(QStyledItemDelegate):
         p.setRenderHint(QPainter.Antialiasing)
         p.setClipRect(op.rect)
         fm = op.fontMetrics
-        alto = 20
+        alto = 22
         ancho = fm.horizontalAdvance(etiqueta) + 16
-        r = QRectF(op.rect.left() + 6, op.rect.center().y() - alto / 2 + 1, ancho, alto)
-        p.setPen(QPen(tema.con_alfa(self.c2, 0.85), 1))
-        p.setBrush(tema.con_alfa(self.c2, 0.22))
-        p.drawRoundedRect(r, 6, 6)
-        p.setPen(tema.con_alfa(tema.TEXTO, 1.0))
+        r = QRectF(op.rect.left() + 8, op.rect.center().y() - alto / 2 + 0.5, ancho, alto)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(tema.HUNDIDO))
+        p.drawRoundedRect(r, tema.RADIO_CHICO, tema.RADIO_CHICO)
+        p.setPen(QColor(tema.SUAVE))
         p.drawText(r, Qt.AlignCenter, etiqueta)
-        resto = op.rect.adjusted(int(r.width()) + 14, 0, -4, 0)
+        resto = op.rect.adjusted(int(r.width()) + 16, 0, -4, 0)
         color = op.palette.color(op.palette.ColorRole.Text)
         pincel = indice.data(Qt.ForegroundRole)
         if pincel is not None:
@@ -129,77 +172,174 @@ class _PildoraTipo(QStyledItemDelegate):
         p.restore()
 
 
+class _Dato(QWidget):
+    """Dato chico de la tarjeta protagonista: numero semibold de 22 px y su etiqueta debajo."""
+
+    def __init__(self, etiqueta: str, tooltip: str = ""):
+        super().__init__()
+        c = QVBoxLayout(self)
+        c.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(0)
+        self.valor = QLabel("–")
+        self.valor.setFont(tema.fuente(tema.T_CIFRA_S, 600, -0.5))
+        self.etiqueta = QLabel(etiqueta)
+        self.etiqueta.setObjectName("caption")
+        c.addWidget(self.valor)
+        c.addWidget(self.etiqueta)
+        self.setToolTip(tooltip)
+
+    def poner(self, valor: str, tooltip: str | None = None) -> None:
+        self.valor.setText(valor)
+        if tooltip is not None:
+            self.setToolTip(tooltip)
+
+
+NOTA = ("Lo de «todos los usuarios» y las tareas se cambian con NightkeeperPC abierto como "
+        "administrador. Las tareas no se retrasan: solo se encienden o se apagan. Los cambios se "
+        "notan al reiniciar.")
+
+
 class PaginaInicio(Pagina):
     def __init__(self):
         super().__init__("Programas de inicio",
-                         "Lo que arranca solo al prender la computadora. Desmarca lo que no necesites "
-                         "desde el principio: no se borra nada y lo puedes volver a activar cuando quieras.", seccion="inicio")
+                         "Lo que se abre solo al prender tu PC. Apagar algo aquí no lo borra: lo "
+                         "vuelves a encender cuando quieras.", seccion="inicio")
         self.elementos: list[inicio.Elemento] = []
         self.cargado = False
         self._aviso = ""
+        self._bajo: bool | None = None
+
+        # ---- arriba: la cifra protagonista y la tarjeta para escalonar
+        arriba = QHBoxLayout()
+        arriba.setSpacing(0)          # las tarjetas ya dejan su margen de sombra (16 px visibles)
+        self.capa.addLayout(arriba)
+
+        self.heroe = Tarjeta(relleno=24)
+        fila = QHBoxLayout()
+        fila.setSpacing(28)
+        self.heroe.capa.addLayout(fila)
+        izq = QVBoxLayout()
+        izq.setSpacing(4)
+        self.antetitulo = QLabel("Se abren solos al entrar a Windows")
+        self.antetitulo.setObjectName("rotulo")
+        self.cifra = Cifra("–", "Leyendo lo que arranca con tu PC…", tam=tema.T_CIFRA_XL)
+        self.cifra.texto.setObjectName("subtitulo")
+        izq.addWidget(self.antetitulo)
+        izq.addWidget(self.cifra)
+        fila.addLayout(izq, 1)
+
+        self.raya = QFrame()
+        self.raya.setObjectName("separadorDato")
+        self.raya.setFixedWidth(1)
+        self.raya.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        fila.addWidget(self.raya)
+        datos = QVBoxLayout()
+        datos.setSpacing(10)
+        self.d_apagados = _Dato("apagados", "Lo que dejaste de abrir al prender. Sigue instalado.")
+        self.d_retrasados = _Dato("con retraso", "Arrancan unos segundos después de entrar, para "
+                                                 "que Windows responda antes.")
+        self.d_tareas = _Dato("tareas activas", "Tareas programadas de otros programas "
+                                                "(actualizadores, launchers) que corren al iniciar "
+                                                "sesión o al arrancar.")
+        self.datos = (self.d_apagados, self.d_retrasados, self.d_tareas)
+        # en ventanas anchas van en columna junto a la cifra; en bajas, en fila (ver _acomodar)
+        self.rejilla_datos = QHBoxLayout()
+        self.rejilla_datos.setSpacing(28)
+        for d in self.datos:
+            self.rejilla_datos.addWidget(d)
+        datos.addStretch(1)
+        datos.addLayout(self.rejilla_datos)
+        datos.addStretch(1)
+        fila.addLayout(datos)
+        # en ventanas bajas el boton de escalonar se muda aqui y la tarjeta de turnos se oculta
+        self.sitio_boton = QVBoxLayout()
+        self.sitio_boton.setContentsMargins(0, 0, 0, 0)
+        fila.addLayout(self.sitio_boton)
+        arriba.addWidget(self.heroe, 3)
+
+        self.turnos = Tarjeta(relleno=22)
+        self.turnos.setMinimumWidth(300)
+        self.turnos.setMaximumWidth(380)
+        cab = QHBoxLayout()
+        cab.setSpacing(12)
+        cab.addWidget(MosaicoIcono("reloj", "inicio", 40), 0, Qt.AlignVCenter)
+        t_turnos = QLabel("Arranque por turnos")
+        t_turnos.setObjectName("encabezado")
+        cab.addWidget(t_turnos, 1)
+        self.turnos.capa.addLayout(cab)
+        self.texto_turnos = QLabel("Mido cuánto pesa cada programa al abrir y los acomodo por "
+                                   "turnos, para que tu PC no se trabe al prender.")
+        self.texto_turnos.setObjectName("tenue")
+        self.texto_turnos.setWordWrap(True)
+        self.turnos.capa.addWidget(self.texto_turnos)
+        self.turnos.capa.addStretch(1)
+        self.b_escalonar = boton("Escalonar automáticamente", principal=True)
+        self.b_escalonar.setToolTip("Mide cuánto pesa cada programa al abrir y calcula cuánto "
+                                    "retrasar cada uno para que la PC no se trabe al prender.")
+        self.sitio_turnos = QVBoxLayout()
+        self.sitio_turnos.setContentsMargins(0, 0, 0, 0)
+        self.sitio_turnos.addWidget(self.b_escalonar)
+        self.turnos.capa.addLayout(self.sitio_turnos)
+        arriba.addWidget(self.turnos, 2)
+
+        # ---- abajo: la lista en una tarjeta blanca
+        self.lista = Tarjeta(relleno=0)
+        self.lista.capa.setSpacing(0)
+        barra = QHBoxLayout()
+        barra.setContentsMargins(20, 14, 14, 10)
+        barra.setSpacing(8)
+        titulos = QVBoxLayout()
+        titulos.setSpacing(0)
+        self.t_lista = QLabel("Lo que arranca con Windows")
+        self.t_lista.setObjectName("encabezado")
+        self.resumen = QLabel("")
+        self.resumen.setObjectName("caption")
+        titulos.addWidget(self.t_lista)
+        titulos.addWidget(self.resumen)
+        barra.addLayout(titulos, 1)
+        self.b_retrasar = boton("Retrasar…", icono="reloj")
+        self.b_retrasar.setToolTip("Lo abre unos segundos después de entrar, para que Windows "
+                                   "responda antes.")
+        self.b_normal = boton("Quitar retraso")
+        self.b_normal.setToolTip("Vuelve a abrirlo en cuanto entras a Windows, sin esperar.")
+        self.b_abrir = boton("Abrir ubicación", icono="carpeta")
+        self.b_abrir.setToolTip("Abre en el Explorador la carpeta del programa seleccionado.")
+        self.b_actualizar = boton("Actualizar", fantasma=True, icono="actualizar")
+        self.b_actualizar.setToolTip("Vuelve a leer lo que arranca con Windows.")
+        for b in (self.b_retrasar, self.b_normal, self.b_abrir, self.b_actualizar):
+            barra.addWidget(b, 0, Qt.AlignVCenter)
+        self.lista.capa.addLayout(barra)
 
         self.t = tabla(["Programa", "Estado", "Desde dónde arranca", "Comando"], estirar=3)
+        # la tarjeta ya es el contenedor blanco: la tabla va sin filo propio (solo el aro de foco)
+        self.t.setObjectName("tablaInicio")
+        sin_marco(self.t)
         self.t.setSortingEnabled(True)
         self.t.setItemDelegateForColumn(1, _PildoraEstado(self.t))
         self.t.setItemDelegateForColumn(2, _PildoraTipo(self.t))
         self.t.itemChanged.connect(self._cambio)
         self.t.itemSelectionChanged.connect(self._seleccion)
-        self.t.setMinimumHeight(180)
-        self.capa.addWidget(self.t, 1)
+        self.t.setMinimumHeight(140)
+        cuerpo = QVBoxLayout()
+        cuerpo.setContentsMargins(10, 0, 10, 0)
+        cuerpo.addWidget(self.t, 1)
 
-        # cargando, lista vacia o error al leer: en lugar de la tabla
-        self.vacio = QLabel("")
-        self.vacio.setObjectName("tenue")
-        self.vacio.setAlignment(Qt.AlignCenter)
-        self.vacio.setWordWrap(True)
-        self.vacio.setMinimumHeight(180)
+        # cargando, lista vacia o error al leer: en lugar de la tabla, con el buho
+        self.vacio = EstadoVacio("Leyendo lo que arranca con Windows…", "Tardo unos segundos.",
+                                 mascota=80)
+        self.vacio.accion.connect(self.cargar)
+        self.vacio.setMinimumHeight(140)
         self.vacio.hide()
-        self.capa.addWidget(self.vacio, 1)
+        cuerpo.addWidget(self.vacio, 1)
+        self.lista.capa.addLayout(cuerpo, 1)
 
-        acciones = QHBoxLayout()
-        self.resumen = QLabel("")
-        self.resumen.setObjectName("tenue")
-        self.b_retrasar = boton("Retrasar…")
-        self.b_retrasar.setToolTip("Lo abre unos segundos después de entrar, para que Windows "
-                                   "responda antes.")
-        self.b_normal = boton("Quitar retraso")
-        self.b_normal.setToolTip("Vuelve a abrirlo en cuanto entras a Windows, sin esperar.")
-        self.b_escalonar = boton("Escalonar automáticamente", principal=True)
-        self.b_escalonar.setToolTip("Mide cuánto pesa cada programa al abrir y calcula cuánto "
-                                    "retrasar cada uno para que la PC no se trabe al prender.")
-        self.b_abrir = boton("Abrir ubicación")
-        self.b_actualizar = boton("Actualizar lista")
-        acciones.addStretch(1)
-        acciones.addWidget(self.b_escalonar)
-        acciones.addWidget(self.b_retrasar)
-        acciones.addWidget(self.b_normal)
-        acciones.addWidget(self.b_abrir)
-        acciones.addWidget(self.b_actualizar)
-        self.capa.addLayout(acciones)
-        nota = QLabel("Lo de «todos los usuarios» y las tareas se cambian con NightkeeperPC abierto como "
-                      "administrador. Las tareas no se retrasan: solo se activan o desactivan. Los "
-                      "cambios se notan al reiniciar.")
-        nota.setObjectName("tenue")
-        nota.setWordWrap(True)
-        # el resumen va junto a la nota para que los botones quepan en ventanas chicas
-        pie = QHBoxLayout()
-        pie.setSpacing(14)
-        pie.addWidget(self.resumen, 0, Qt.AlignTop)
-        pie.addWidget(nota, 1)
-        self.capa.addLayout(pie)
+        self.nota = QLabel(NOTA)
+        self.nota.setObjectName("caption")
+        self.nota.setWordWrap(True)
+        self.nota.setContentsMargins(20, 8, 20, 14)
+        self.lista.capa.addWidget(self.nota)
+        self.capa.addWidget(self.lista, 1)
         self.terminar_capa()
-
-        c1, c2, _ = tema.seccion("inicio")
-        self.cabecera.dato("activos", "–", "arrancan", color=c1,
-                           tooltip="Programas y tareas que se abren solos al entrar a Windows.")
-        self.cabecera.dato("apagados", "–", "desactivados", color=tema.SUAVE,
-                           tooltip="Lo que dejaste de abrir al prender. Sigue instalado.")
-        self.cabecera.dato("retrasados", "–", "retrasados",
-                           tooltip="Arrancan unos segundos después de entrar, para que Windows "
-                                   "responda antes.")
-        self.cabecera.dato("tareas", "–", "tareas",
-                           tooltip="Tareas programadas de otros programas (actualizadores, "
-                                   "launchers) que corren al iniciar sesión o al arrancar.")
 
         self.b_actualizar.clicked.connect(self.cargar)
         self.b_abrir.clicked.connect(self._abrir)
@@ -207,6 +347,43 @@ class PaginaInicio(Pagina):
         self.b_normal.clicked.connect(self._quitar_retraso)
         self.b_escalonar.clicked.connect(self._escalonar)
         self._seleccion()
+        self._acomodar()
+
+    # ------------------------------------------------------------ ventanas bajas
+    def eventFilter(self, obj, e):
+        if obj is self.parentWidget() and e.type() == QEvent.Resize:
+            self._acomodar()
+        return super().eventFilter(obj, e)
+
+    def _acomodar(self):
+        """En ventanas bajas todo se compacta para que la tabla conserve varias filas. Se mira el
+        alto del visor (la pagina vive en un Desplazable), no el de la pagina."""
+        padre = self.parentWidget()
+        if padre is not None and not getattr(self, "_mirando_padre", False):
+            self._mirando_padre = True
+            padre.installEventFilter(self)
+        bajo = (padre.height() if padre is not None else self.height()) < ALTO_COMPACTO
+        if bajo == self._bajo:
+            return
+        self._bajo = bajo
+        self.layout().setContentsMargins(24, 2 if bajo else 6, 24, 6 if bajo else 16)
+        self.layout().setSpacing(6 if bajo else 12)
+        self.heroe.relleno(14 if bajo else 24)
+        self.turnos.relleno(14 if bajo else 22)
+        self.cifra.valor.setFont(tema.fuente(tema.T_CIFRA_L if bajo else tema.T_CIFRA_XL, 600, -1.5))
+        self.antetitulo.setVisible(not bajo)
+        self.cifra.texto.setVisible(not bajo and bool(self.cifra.texto.text()))
+        self.cifra.valor.setToolTip(self.cifra.texto.text() if bajo else "")
+        # el boton de escalonar se muda a la tarjeta protagonista y la nota pasa a tooltip, para
+        # dejarle alto a la tabla
+        (self.sitio_boton if bajo else self.sitio_turnos).addWidget(self.b_escalonar, 0, Qt.AlignVCenter)
+        self.turnos.setVisible(not bajo)
+        from . import efectos
+        self.vacio.poner_mascota(52 if bajo else 80)
+        self.vacio.layout().setContentsMargins(16, 6 if bajo else 24, 16, 6 if bajo else 24)
+        self.nota.setVisible(not bajo)
+        self.t_lista.setToolTip(NOTA if bajo else "")
+        self.resumen.setToolTip(NOTA if bajo else "")
 
     # ------------------------------------------------------------ escalonado automatico
     def _escalonar(self):
@@ -281,12 +458,13 @@ class PaginaInicio(Pagina):
     # ------------------------------------------------------------ lista
     def showEvent(self, e):
         super().showEvent(e)
+        self._acomodar()
         if not self.cargado:
             self.cargado = True
             self.cargar()
 
-    def _mostrar_vacio(self, texto: str):
-        self.vacio.setText(texto)
+    def _mostrar_vacio(self, titulo: str, texto: str = "", accion: str = ""):
+        self.vacio.poner(titulo, texto, accion)
         self.t.hide()
         self.vacio.show()
 
@@ -298,17 +476,21 @@ class PaginaInicio(Pagina):
         self.b_actualizar.setEnabled(False)
         self.ocupado("Leyendo programas y tareas de inicio…")
         if not self.elementos:
-            self._mostrar_vacio("Leyendo lo que arranca con Windows…")
+            self._mostrar_vacio("Leyendo lo que arranca con Windows…", "Tardo unos segundos.")
         en_fondo(lambda _: inicio.listar(editores=True), self._llenar, self._fallo_carga)
 
     def _fallo_carga(self, texto: str):
         self.b_actualizar.setEnabled(True)
-        self.libre("No se pudo leer la lista.")
+        self.libre("No pude leer la lista.")
         if not self.elementos:
-            self._mostrar_vacio("No se pudo leer lo que arranca con Windows.\n"
-                                "Pulsa «Actualizar lista» para intentarlo otra vez.")
-            for k in ("activos", "apagados", "retrasados", "tareas"):
-                self.cabecera.dato(k, "–")
+            self._mostrar_vacio("No pude leer lo que arranca con Windows",
+                                "A veces es un permiso o Windows estaba ocupado. Vuelve a "
+                                "intentarlo en un momento.", accion="Intentar otra vez")
+            self.cifra.poner("–", "No pude leer la lista.")
+            self.cifra.texto.setVisible(not self._bajo)
+            for d in self.datos:
+                d.poner("–")
+            self.resumen.setText("")
         informar(self, "No se pudo", texto, error=True)
 
     def _llenar(self, elementos):
@@ -335,12 +517,16 @@ class PaginaInicio(Pagina):
             t.setItem(i, 3, celda(e.comando, tooltip=e.comando))
             self._atenuar(i, e.activo)
         t.setSortingEnabled(True)
+        if not 0 <= t.horizontalHeader().sortIndicatorSection() < t.columnCount():
+            # la primera vez: lo que arranca arriba, luego lo retrasado y al final lo apagado
+            t.sortItems(1, Qt.AscendingOrder)
         t.blockSignals(False)
         if elementos:
             self._mostrar_tabla()
         else:
-            self._mostrar_vacio("Nada arranca solo con Windows.\n"
-                                "Cuando instales algo que se abra al prender, aparecerá aquí.")
+            self._mostrar_vacio("Nada se abre solo al prender",
+                                "Tu PC arranca limpia. Cuando instales algo que se abra solo, "
+                                "aparecerá aquí.")
         self._resumir()
         self._seleccion()
 
@@ -358,17 +544,17 @@ class PaginaInicio(Pagina):
     def _celda_estado(self, e: inicio.Elemento):
         retrasado = e.activo and e.subclave == "Retrasado"
         if retrasado:
-            texto, tipo, ayuda = (f"Activo · a los {_texto_retraso(e)}", "retrasado",
+            texto, tipo, ayuda = (f"Arranca · a los {_texto_retraso(e)}", "retrasado",
                                   "Arranca con Windows, pero unos segundos después de entrar.")
         elif e.activo and e.es_tarea:
-            texto, tipo = "Activo", "activo"
+            texto, tipo = "Arranca", "activo"
             ayuda = f"La tarea corre {inicio.TEXTO_DISPARO.get(e.disparo, 'al entrar')}."
         elif e.activo:
-            texto, tipo, ayuda = "Activo", "activo", "Arranca en cuanto entras a Windows."
+            texto, tipo, ayuda = "Arranca", "activo", "Arranca en cuanto entras a Windows."
         elif e.es_tarea:
-            texto, tipo, ayuda = "Desactivado", "apagado", "La tarea está desactivada: no corre."
+            texto, tipo, ayuda = "Apagado", "apagado", "La tarea está desactivada: no corre."
         else:
-            texto, tipo, ayuda = "Desactivado", "apagado", "No arranca con Windows."
+            texto, tipo, ayuda = "Apagado", "apagado", "No arranca con Windows."
         it = celda(texto, orden=(0, e.retraso) if e.activo else (1, 0), tooltip=ayuda)
         it.setData(TIPO_ESTADO, tipo)
         return it
@@ -388,13 +574,18 @@ class PaginaInicio(Pagina):
         retrasados = sum(1 for e in self.elementos if e.activo and e.subclave == "Retrasado")
         tareas = [e for e in self.elementos if e.es_tarea]
         tareas_activas = sum(1 for e in tareas if e.activo)
-        self.resumen.setText(f"{activos} de {len(self.elementos)} arrancan con Windows")
-        self.cabecera.dato("activos", str(activos), color=tema.seccion("inicio")[0])
-        self.cabecera.dato("apagados", str(apagados), color=tema.SUAVE)
-        self.cabecera.dato("retrasados", str(retrasados))
-        self.cabecera.dato("tareas", f"{tareas_activas} de {len(tareas)}" if tareas else "0",
-                           tooltip=f"{tareas_activas} tareas de otros programas activas de "
-                                   f"{len(tareas)} que corren al iniciar sesión o al arrancar.")
+        total = len(self.elementos)
+        self.resumen.setText(f"{activos} de {total} se abren solos" if total else "")
+        self.cifra.poner(_programas(activos), _veredicto(activos, total))
+        if self._bajo:
+            self.cifra.texto.hide()
+            self.cifra.valor.setToolTip(self.cifra.texto.text())
+        self.d_apagados.poner(str(apagados))
+        self.d_retrasados.poner(str(retrasados))
+        self.d_tareas.poner(f"{tareas_activas} de {len(tareas)}" if tareas else "0",
+                            f"{tareas_activas} tareas de otros programas activas de {len(tareas)} "
+                            "que corren al iniciar sesión o al arrancar." if tareas else
+                            "No hay tareas programadas de otros programas que corran al iniciar.")
 
     # ------------------------------------------------------------ activar o desactivar
     def _quietos(self):
@@ -520,7 +711,7 @@ class PaginaInicio(Pagina):
         e = self._seleccionado()
         if e is None or e.subclave != "Retrasado":
             informar(self, "Quitar retraso", "Selecciona un programa con inicio retrasado "
-                                                "(en Estado dice «Activo · a los …»).")
+                                                "(en Estado dice «Arranca · a los …»).")
             return
         self.ocupado(f"Devolviendo «{e.nombre}» al inicio normal…")
         en_fondo(lambda _: inicio.quitar_retraso(e),

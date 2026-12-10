@@ -8,57 +8,50 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxL
 from ..core import rendimiento as ren
 from ..core import sistema
 from . import efectos, tema
-from .comunes import Pagina, boton, en_fondo, informar, preguntar
+from .comunes import Cifra, MosaicoIcono, Pagina, Tarjeta, boton, en_fondo, informar, preguntar
 
 # icono y frase corta de cada perfil (la descripcion completa queda en el tooltip)
 _ICONO_PERFIL = {"normal": "escudo", "trabajo": "panel", "gamer": "cohete"}
 _FRASE_PERFIL = {"normal": "Todo como estaba", "trabajo": "Sin distracciones de juegos",
                  "gamer": "Cierra Teams y OneDrive"}   # corta: cabe a 1060 px
-# colores apagados para el mosaico de los perfiles que no estan activos
-_GRIS1, _GRIS2 = "#94A3B8", "#475569"
 
 
-def _tarjeta() -> tuple[QFrame, QVBoxLayout]:
-    f = QFrame()
-    f.setObjectName("tarjeta")
-    c = QVBoxLayout(f)
-    c.setContentsMargins(18, 14, 18, 14)
-    c.setSpacing(10)
-    return f, c
-
-
-def _seccion(texto: str) -> QLabel:
-    l = QLabel(texto)
-    l.setObjectName("seccion")
-    return l
+def _tam(n: float) -> str:
+    """Tamaño legible con coma decimal, como se escribe en español («8,3 GB»)."""
+    return sistema.tamano_legible(n).replace(".", ",").replace(" ", "\u00a0")   # «45,1 GB» no se parte
 
 
 def _etiqueta(texto: str) -> QLabel:
     l = QLabel(texto)
-    l.setObjectName("campoPerfil")
+    l.setObjectName("seccion")
+    l.setMinimumWidth(132)
     return l
 
 
-def _hoja(c1: str, c2: str, sobre: str) -> str:
-    """Estilos propios de la pagina: tarjetas de perfil y etiquetas del formulario."""
-    return f"""
-QPushButton#perfilCarta {{
-    background: {tema.VIDRIO}; border: 1px solid {tema.BORDE_VIDRIO_FUERTE}; border-radius: 16px;
-    padding: 0; min-height: 72px;
-}}
-QPushButton#perfilCarta:hover {{ background: {tema.VIDRIO_ALTO}; border-color: {tema.rgba(c1, 0.55)}; }}
-QPushButton#perfilCarta:checked {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {tema.rgba(c1, 0.26)},
-        stop:1 {tema.rgba(c2, 0.12)});
-    border: 2px solid {c1};
-}}
-QPushButton#perfilCarta:disabled {{ background: rgba(255,255,255,0.02); }}
-QLabel#perfilNombre {{ font-family: "{tema.familia_titulos()}"; font-size: 15px; font-weight: 700;
-    color: {tema.TEXTO}; background: transparent; }}
-QLabel#perfilFrase {{ font-size: 12px; color: {tema.TENUE}; background: transparent; }}
-QLabel#perfilInsignia {{ background: {c1}; color: {sobre}; border-radius: 8px;
-    font-size: 10px; font-weight: 800; padding: 2px 8px; }}
-QLabel#campoPerfil {{ color: {tema.SUAVE}; }}
+def _titulo_tarjeta(icono: str, seccion: str, texto: str, ayuda: str = "") -> tuple[QHBoxLayout, QLabel]:
+    """Fila de titulo de una tarjeta: mosaico pastel de 32, titulo de 19 y una ayuda corta."""
+    fila = QHBoxLayout()
+    fila.setSpacing(12)
+    fila.addWidget(MosaicoIcono(icono, seccion, 32), 0, Qt.AlignVCenter)
+    titulo = QLabel(texto)
+    titulo.setObjectName("encabezado")
+    fila.addWidget(titulo, 0, Qt.AlignVCenter)
+    fila.addStretch(1)
+    nota = QLabel(ayuda)
+    nota.setObjectName("tenue")
+    nota.setVisible(bool(ayuda))
+    fila.addWidget(nota, 0, Qt.AlignVCenter)
+    return fila, nota
+
+
+# solo lo que la hoja global no cubre: los textos dentro de las tarjetas de perfil y su insignia
+_HOJA = f"""
+QLabel#perfilNombre {{ font-size: {tema.T_GRANDE}px; font-weight: 600; color: {tema.TEXTO};
+    background: transparent; }}
+QLabel#perfilFrase {{ font-size: {tema.T_CAPTION}px; font-weight: 400; color: {tema.SUAVE};
+    background: transparent; }}
+QLabel#perfilInsignia {{ background: {tema.ACENTO}; color: {tema.SOBRE_ACENTO}; border-radius: 9px;
+    font-size: 12px; font-weight: 600; padding: 1px 9px; }}
 QScrollArea#cuerpo, QWidget#cuerpoInterior {{ background: transparent; border: none; }}
 """
 
@@ -69,13 +62,13 @@ class PaginaRendimiento(Pagina):
 
     def __init__(self):
         super().__init__("Rendimiento",
-                         "Libera memoria RAM y cambia la PC entre los perfiles Normal, Trabajo y Gamer.", seccion="rendimiento")
+                         "Libera memoria y elige cómo quieres que trabaje tu PC.", seccion="rendimiento")
         self.cfg = ren.cargar_config()
         self.trabajando = False
-        self.c1, self.c2, self.sobre = tema.seccion("rendimiento")
-        self.setStyleSheet(_hoja(self.c1, self.c2, self.sobre))
+        self.setStyleSheet(_HOJA)
 
-        # todo lo de abajo de la cabecera va en un area con desplazamiento (ventana chica)
+        # todo lo de abajo de la cabecera va en un area con desplazamiento (ventana chica): asi la
+        # linea de estado de abajo siempre se ve
         cuerpo = QScrollArea()
         cuerpo.setObjectName("cuerpo")
         cuerpo.setWidgetResizable(True)
@@ -85,82 +78,52 @@ class PaginaRendimiento(Pagina):
         interior.setObjectName("cuerpoInterior")
         capa = QVBoxLayout(interior)
         capa.setContentsMargins(0, 0, 0, 0)
-        capa.setSpacing(12)
+        capa.setSpacing(0)              # las Tarjetas ya dejan su margen de sombra: hueco de 16 px
         cuerpo.setWidget(interior)
         cuerpo.viewport().setAutoFillBackground(False)
+        self.cuerpo = cuerpo
+        self._compacta = None
 
-        # ---------------- memoria
-        tarjeta, c = _tarjeta()
-        fila = QHBoxLayout()
-        fila.setSpacing(20)
-        # colores neutros: el ambar de la seccion es el mismo del aviso y no se notaria
-        self.barra = efectos.Medidor(120, 10, colores=(tema.ACENTO, tema.AZUL))
-        fila.addWidget(self.barra, 0, Qt.AlignVCenter)
-        der = QVBoxLayout()
-        der.setSpacing(7)
-        der.addWidget(_seccion("MEMORIA RAM"))
-        self.texto_ram = QLabel("")
-        self.texto_ram.setObjectName("total")
-        der.addWidget(self.texto_ram)
-        auto = QHBoxLayout()
-        auto.setSpacing(8)
-        self.ch_auto = QCheckBox("Liberar automáticamente al pasar de")
-        self.ch_auto.setToolTip("Libera la RAM sola cuando el uso pase de este límite "
-                                "(como mucho cada 2 minutos).")
-        self.limite = QSpinBox()
-        self.limite.setRange(50, 95)
-        self.limite.setSuffix(" %")
-        self.limite.setFixedWidth(92)
-        self.limite.setValue(int(self.cfg["auto_ram"].get("limite", 80)))
-        self.ch_auto.setChecked(bool(self.cfg["auto_ram"].get("activo")))
-        auto.addWidget(self.ch_auto)
-        auto.addWidget(self.limite)
-        auto.addStretch(1)
-        der.addLayout(auto)
-        self.ch_vigilar = QCheckBox("Avisarme cuando se instale un programa nuevo")
-        self.ch_vigilar.setChecked(bool(self.cfg.get("vigilar", True)))
-        der.addWidget(self.ch_vigilar)
-        nota = QLabel("Con cualquiera de las dos, al cerrar la ventana NightkeeperPC sigue junto al reloj.")
-        nota.setObjectName("tenue")
-        nota.setWordWrap(True)
-        der.addWidget(nota)
-        fila.addLayout(der, 1)
-        self.b_ram = boton("Liberar RAM ahora", principal=True)
-        self.b_ram.setIcon(efectos.icono("memoria", self.sobre, 18))
-        self.b_ram.setIconSize(QSize(18, 18))
-        self.b_ram.setMinimumWidth(176)
-        efectos.brillo(self.b_ram, self.c2, 30, 0.45)
-        fila.addWidget(self.b_ram, 0, Qt.AlignVCenter)
-        c.addLayout(fila)
-        capa.addWidget(tarjeta)
+        # ---------------- memoria (la cifra protagonista) + archivo de hibernacion
+        self.rejilla = QGridLayout()
+        self.rejilla.setSpacing(0)
+        self.t_ram = self._tarjeta_memoria()
+        self.t_hiber = self._tarjeta_hibernacion()
+        self._ancha = None
+        capa.addLayout(self.rejilla)
 
         # ---------------- perfiles
-        tarjeta, c = _tarjeta()
-        c.addWidget(_seccion("PERFILES"))
+        tarjeta = Tarjeta(relleno=20)
+        c = tarjeta.capa
+        c.setSpacing(14)
+        cab, _ = _titulo_tarjeta("cohete", "rendimiento", "Perfiles",
+                                 "Toca uno para activarlo")
+        c.addLayout(cab)
         botones = QHBoxLayout()
         botones.setSpacing(12)
         self.b_perfiles = {}
         self._partes = {}           # clave -> (mosaico, insignia)
         for p in self.cfg["perfiles"]:
             b = QPushButton()
-            b.setObjectName("perfilCarta")
+            b.setProperty("perfil", True)
             b.setCursor(Qt.PointingHandCursor)
             b.setCheckable(True)
             b.setMinimumHeight(72)
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             b.setToolTip(p.descripcion)
+            b.setAccessibleName(f"Perfil {p.nombre}")
             dentro = QHBoxLayout(b)
             dentro.setContentsMargins(14, 10, 12, 10)
             dentro.setSpacing(12)
             ico = QLabel()
-            ico.setFixedSize(46, 46)
+            ico.setFixedSize(40, 40)
             textos = QVBoxLayout()
-            textos.setSpacing(2)
+            textos.setSpacing(1)
             nombre = QLabel(p.nombre)
             nombre.setObjectName("perfilNombre")
             frase = QLabel(_FRASE_PERFIL.get(p.clave, ren.PLANES.get(p.plan, ("",))[0]))
             frase.setObjectName("perfilFrase")
-            insignia = QLabel("ACTIVO")
+            insignia = QLabel("Activo")
             insignia.setObjectName("perfilInsignia")
             insignia.hide()
             arriba = QHBoxLayout()
@@ -188,26 +151,30 @@ class PaginaRendimiento(Pagina):
         capa.addWidget(tarjeta)
 
         # ---------------- configurar perfil
-        tarjeta, c = _tarjeta()
-        cab = QHBoxLayout()
-        cab.setSpacing(12)
-        cab.addWidget(_seccion("CONFIGURAR PERFIL"))
+        tarjeta = Tarjeta(relleno=20)
+        c = tarjeta.capa
+        c.setSpacing(14)
+        cab, _ = _titulo_tarjeta("herramientas", "rendimiento", "Ajusta un perfil")
         self.combo = QComboBox()
         self.combo.setMinimumWidth(150)
+        self.combo.setAccessibleName("Perfil que vas a ajustar")
         for p in self.cfg["perfiles"]:
             if p.clave != "normal":
-                self.combo.addItem(efectos.icono(_ICONO_PERFIL.get(p.clave, "panel"), self.c1, 16),
+                self.combo.addItem(efectos.icono(_ICONO_PERFIL.get(p.clave, "panel"), tema.ACENTO, 16),
                                    p.nombre, p.clave)
-        cab.addWidget(self.combo)
-        cab.addStretch(1)
-        ayuda = QLabel("Elige qué hace cada perfil al activarlo.")
+        cab.insertWidget(2, self.combo, 0, Qt.AlignVCenter)
+        cab.insertSpacing(2, 4)
+        ayuda = QLabel("Elige qué hace al activarlo")
         ayuda.setObjectName("tenue")
-        cab.addWidget(ayuda)
+        cab.addWidget(ayuda, 0, Qt.AlignVCenter)
         c.addLayout(cab)
+        sep = QFrame()
+        sep.setObjectName("separador")
+        c.addWidget(sep)
 
         g = QGridLayout()
-        g.setHorizontalSpacing(16)
-        g.setVerticalSpacing(12)     # separa los grupos (servicios / ademas) entre si
+        g.setHorizontalSpacing(20)
+        g.setVerticalSpacing(14)     # separa los grupos (servicios / ademas) entre si
         g.addWidget(_etiqueta("Plan de energía"), 0, 0)
         self.plan = QComboBox()
         for clave, (nombre, _) in ren.PLANES.items():
@@ -220,14 +187,14 @@ class PaginaRendimiento(Pagina):
         g.addWidget(_etiqueta("Servicios que pausa"), 2, 0, Qt.AlignTop)
         self.rejilla_serv = QGridLayout()
         self.rejilla_serv.setHorizontalSpacing(22)
-        self.rejilla_serv.setVerticalSpacing(8)
+        self.rejilla_serv.setVerticalSpacing(10)
         self.ch_serv = {}
         for s, nombre in ren.SERVICIOS.items():
             self.ch_serv[s] = QCheckBox(nombre)
         g.addLayout(self.rejilla_serv, 2, 1)
         self.rejilla_otros = QGridLayout()
         self.rejilla_otros.setHorizontalSpacing(22)
-        self.rejilla_otros.setVerticalSpacing(8)
+        self.rejilla_otros.setVerticalSpacing(10)
         self.ch_notif = QCheckBox("Silenciar notificaciones")
         self.ch_ram = QCheckBox("Liberar RAM al activarlo")
         self.ch_juego = QCheckBox("Modo de juego de Windows")
@@ -250,17 +217,15 @@ class PaginaRendimiento(Pagina):
         self._columnas = 0
         self._acomodar(3)
         pie = QLabel("Los servicios pausados vuelven a arrancar al elegir «Normal» o al reiniciar. "
-                     "Los cambios se guardan solos.")
+                     "Lo que cambies se guarda solo.")
         pie.setObjectName("tenue")
         pie.setWordWrap(True)
         c.addWidget(pie)
         capa.addWidget(tarjeta)
-
-        # ---------------- archivo de hibernacion
-        capa.addWidget(self._tarjeta_hibernacion())
         capa.addStretch(1)
         self.capa.addWidget(cuerpo, 1)
         self.terminar_capa()
+        self._colocar("ancha")
 
         # ---------------- conexiones
         self.b_ram.clicked.connect(self.liberar)
@@ -285,6 +250,101 @@ class PaginaRendimiento(Pagina):
         self._nivel_ram = None      # color del dato «RAM en uso»: solo se toca si cambia
         self._medir()
 
+    def _tarjeta_memoria(self) -> Tarjeta:
+        """La tarjeta protagonista: cuanta RAM se usa ahora, el anillo y «Liberar RAM»."""
+        tarjeta = Tarjeta(relleno=24)
+        c = tarjeta.capa
+        c.setSpacing(14)
+        fila = QHBoxLayout()
+        fila.setSpacing(20)
+        izq = QVBoxLayout()
+        izq.setSpacing(6)
+        rot = QLabel("Memoria en uso")
+        rot.setObjectName("rotulo")
+        izq.addWidget(rot)
+        self.cifra_ram = Cifra("—", "", tema.T_CIFRA_XL)
+        izq.addWidget(self.cifra_ram)
+        # la linea amable de debajo de la cifra («Vas sobrado…»); el nombre viejo sigue sirviendo
+        self.texto_ram = self.cifra_ram.texto
+        izq.addSpacing(6)
+        acciones = QHBoxLayout()
+        acciones.setSpacing(10)
+        self.b_ram = boton("Liberar RAM ahora", principal=True, icono="memoria")
+        self.b_ram.setIconSize(QSize(18, 18))
+        self.b_ram.setMinimumWidth(176)
+        acciones.addWidget(self.b_ram)
+        acciones.addStretch(1)
+        izq.addLayout(acciones)
+        izq.addStretch(1)
+        fila.addLayout(izq, 1)
+        # anillo fino: indigo; ambar o rojo solo si la memoria va llena
+        self.barra = efectos.Medidor(132, 8)
+        fila.addWidget(self.barra, 0, Qt.AlignTop | Qt.AlignRight)
+        c.addLayout(fila)
+
+        sep = QFrame()
+        sep.setObjectName("separador")
+        c.addWidget(sep)
+        auto = QHBoxLayout()
+        auto.setSpacing(8)
+        self.ch_auto = QCheckBox("Liberarla sola al pasar de")
+        self.ch_auto.setToolTip("Libera la RAM sola cuando el uso pase de este límite "
+                                "(como mucho cada 2 minutos).")
+        self.limite = QSpinBox()
+        self.limite.setRange(50, 95)
+        self.limite.setSuffix(" %")
+        self.limite.setFixedWidth(92)
+        self.limite.setAlignment(Qt.AlignCenter)
+        self.limite.setAccessibleName("Límite de uso de memoria")
+        self.limite.setValue(int(self.cfg["auto_ram"].get("limite", 80)))
+        self.ch_auto.setChecked(bool(self.cfg["auto_ram"].get("activo")))
+        auto.addWidget(self.ch_auto)
+        auto.addWidget(self.limite)
+        auto.addStretch(1)
+        c.addLayout(auto)
+        self.ch_vigilar = QCheckBox("Avisarme cuando se instale un programa nuevo")
+        self.ch_vigilar.setChecked(bool(self.cfg.get("vigilar", True)))
+        c.addWidget(self.ch_vigilar)
+        nota = QLabel("Con cualquiera de las dos, al cerrar la ventana sigo trabajando junto al reloj.")
+        nota.setObjectName("tenue")
+        nota.setWordWrap(True)
+        c.addWidget(nota)
+        return tarjeta
+
+    def _colocar(self, modo: str):
+        """Memoria e hibernacion lado a lado: 3:2 en ventana ancha, mitad y mitad en la minima (asi
+        caben los dos botones de la hibernacion) y una debajo de otra si ni asi caben."""
+        if modo == self._ancha:
+            return
+        self._ancha = modo
+        for t in (self.t_ram, self.t_hiber):
+            self.rejilla.removeWidget(t)
+        self.rejilla.addWidget(self.t_ram, 0, 0)
+        if modo == "pila":
+            self.rejilla.addWidget(self.t_hiber, 1, 0)
+            self.rejilla.setColumnStretch(0, 1)
+            self.rejilla.setColumnStretch(1, 0)
+        else:
+            self.rejilla.addWidget(self.t_hiber, 0, 1)
+            self.rejilla.setColumnStretch(0, 3 if modo == "ancha" else 1)
+            self.rejilla.setColumnStretch(1, 2 if modo == "ancha" else 1)
+        lado = 132 if modo != "media" else 108
+        self.barra.setFixedSize(lado, lado)
+
+    def _compactar(self, si: bool):
+        """Ventana baja: la cifra protagonista baja de 64 a 48 px y las tarjetas de arriba se aprietan,
+        para que se vea un poco mas sin desplazarse."""
+        if si == self._compacta:
+            return
+        self._compacta = si
+        self.cifra_ram.valor.setFont(tema.fuente(48 if si else tema.T_CIFRA_XL, 600, -1.5))
+        for t in (self.t_ram, self.t_hiber):
+            t.relleno(18 if si else 24)
+
+    @staticmethod
+    def _modo(ancho: int) -> str:
+        return "ancha" if ancho >= 1180 else "media" if ancho >= 860 else "pila"
+
     # ------------------------------------------------------------ acomodo
     def _acomodar(self, columnas: int):
         """Reparte las casillas en 3 columnas (ventana ancha) o 2 (ventana chica)."""
@@ -305,6 +365,8 @@ class PaginaRendimiento(Pagina):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._acomodar(3 if self.width() >= 1000 else 2)
+        self._colocar(self._modo(self.width()))
+        self._compactar(self.cuerpo.viewport().height() < 440)
         self._poner_dato_hiber()
 
     # ------------------------------------------------------------ memoria
@@ -336,34 +398,41 @@ class PaginaRendimiento(Pagina):
 
     def _pintar_ram(self, m):
         if abs(self.barra.valor - m.porcentaje) >= 1 or not self.barra.subtexto:
-            self.barra.poner(m.porcentaje, "", "en uso")
-        self.texto_ram.setText(f"{sistema.tamano_legible(m.en_uso)} de "
-                               f"{sistema.tamano_legible(m.total)} en uso")
+            self.barra.poner(m.porcentaje, f"{m.porcentaje:.0f} %", "en uso")
+        libre = _tam(m.total - m.en_uso)
+        if m.porcentaje >= 85:
+            frase = f"La memoria está casi llena: solo quedan {libre}. Libérala ahora."
+        elif m.porcentaje >= 70:
+            frase = f"La memoria va algo llena (quedan {libre}). Liberarla puede ayudar."
+        else:
+            frase = f"Vas sobrado: te quedan {libre} libres."
+        self.cifra_ram.poner(_tam(m.en_uso), f"de {_tam(m.total)}. {frase}")
         nivel = (tema.ROJO if m.porcentaje >= 85
                  else tema.AMBAR if m.porcentaje >= 70 else tema.TEXTO)
         # el estilo y la etiqueta solo se ponen cuando cambia el nivel (si no, cada 2 s se
         # recalculaba el estilo de la cabecera sin que nada cambiara)
         nuevo = nivel != self._nivel_ram
         self._nivel_ram = nivel
-        self.cabecera.dato("ram", f"{m.porcentaje:.0f}%", "RAM en uso" if nuevo else "",
+        self.cabecera.dato("ram", f"{m.porcentaje:.0f} %", "RAM en uso" if nuevo else "",
                            color=nivel if nuevo else None,
-                           tooltip=f"{sistema.tamano_legible(m.en_uso)} de "
-                                   f"{sistema.tamano_legible(m.total)}")
+                           tooltip=f"{_tam(m.en_uso)} de {_tam(m.total)}")
 
     def liberar(self, silencioso: bool = False):
         if self.trabajando:
             return
         self.trabajando = True
         self.b_ram.setEnabled(False)
+        self.b_ram.setText("Liberando…")
         self.ocupado("Liberando RAM…")
 
         def fin(r):
             self.trabajando = False
             self.b_ram.setEnabled(True)
+            self.b_ram.setText("Liberar RAM ahora")
             liberado, aviso = r
-            texto = f"Se liberaron {sistema.tamano_legible(liberado)} de RAM."
+            texto = f"Listo: liberé {_tam(liberado)} de RAM."
             if silencioso:
-                texto = "Liberación automática: " + texto[0].lower() + texto[1:]
+                texto = f"Liberación automática: liberé {_tam(liberado)} de RAM."
             self.libre(texto + (f" {aviso}" if aviso else ""))
             if not silencioso:
                 self._avisar_bandeja("Liberar RAM", texto + (f" {aviso}" if aviso else ""))
@@ -372,6 +441,7 @@ class PaginaRendimiento(Pagina):
         def mal(t):
             self.trabajando = False
             self.b_ram.setEnabled(True)
+            self.b_ram.setText("Liberar RAM ahora")
             self.mostrar_fallo(t)
             if not silencioso:
                 self._avisar_bandeja("Liberar RAM", f"No se pudo liberar la RAM: {t}")
@@ -436,14 +506,11 @@ class PaginaRendimiento(Pagina):
             b.setChecked(marcado)
             ico, insignia = self._partes[k]
             icono = _ICONO_PERFIL.get(k, "panel")
-            ico.setPixmap(efectos.mosaico(icono, self.c1, self.c2, 46) if marcado
-                          else efectos.mosaico(icono, _GRIS1, _GRIS2, 46))
+            # marcado: mosaico blanco con el icono indigo (sobre el tinte de la tarjeta); si no, gris
+            ico.setPixmap(efectos.mosaico(icono, tema.ACENTO, tema.SUPERFICIE, 40) if marcado
+                          else efectos.mosaico(icono, tema.SECUNDARIO, tema.HUNDIDO, 40))
             insignia.setVisible(marcado)
-            if marcado:
-                efectos.brillo(b, self.c2, 26, 0.35)
-            else:
-                b.setGraphicsEffect(None)
-        self.activo.setText(f"Perfil activo: {self._perfil(activo).nombre}. "
+        self.activo.setText(f"Ahora usas {self._perfil(activo).nombre}. "
                             f"{self._perfil(activo).descripcion}")
         self._datos_perfil()
 
@@ -501,26 +568,47 @@ class PaginaRendimiento(Pagina):
                  lambda t: self.estado.setText(t))
 
     # ------------------------------------------------------------ archivo de hibernacion
-    def _tarjeta_hibernacion(self) -> QFrame:
+    def _tarjeta_hibernacion(self) -> Tarjeta:
         """Tamano y estado de hiberfil.sys, con Reducir / Apagar / Encender (powercfg /h)."""
         self.hiber: ren.Hibernacion | None = None
         self._hiber_ocupado = False
         self._dato_hiber: tuple[str, str, str] | None = None     # valor, color, ayuda
-        tarjeta, c = _tarjeta()
-        c.addWidget(_seccion("ARCHIVO DE HIBERNACIÓN"))
-        self.h_estado = QLabel("Leyendo…")
-        self.h_estado.setObjectName("total")
+        tarjeta = Tarjeta(relleno=24)
+        c = tarjeta.capa
+        c.setSpacing(6)
+        cab, _ = _titulo_tarjeta("espacio", "espacio", "Archivo de hibernación")
+        c.addLayout(cab)
+        c.addSpacing(6)
+        self.h_cifra = Cifra("…", "", tema.T_CIFRA_L)
+        self.h_cifra.texto.setObjectName("caption")
+        c.addWidget(self.h_cifra)
+        # «Completa · C:\hiberfil.sys»: estado y ruta, debajo de la cifra
+        self.h_estado = QLabel("Estoy leyendo el archivo de hibernación…")
+        self.h_estado.setObjectName("fuerte")
         self.h_estado.setWordWrap(True)
         c.addWidget(self.h_estado)
         self.h_detalle = QLabel("")
         self.h_detalle.setObjectName("tenue")
         self.h_detalle.setWordWrap(True)
         c.addWidget(self.h_detalle)
+        # aviso de bateria: franja ambar suave (#aviso) con letra de aviso
+        self.h_aviso_caja = QFrame()
+        self.h_aviso_caja.setObjectName("aviso")
+        caja = QHBoxLayout(self.h_aviso_caja)
+        caja.setContentsMargins(12, 8, 12, 8)
+        caja.setSpacing(8)
+        ico = QLabel()
+        ico.setPixmap(efectos.icono("aviso", tema.AVISO_TEXTO, 16).pixmap(16, 16))
+        caja.addWidget(ico, 0, Qt.AlignTop)
         self.h_aviso = QLabel("")
         self.h_aviso.setWordWrap(True)
-        self.h_aviso.setStyleSheet(f"color: {tema.AMBAR};")
-        self.h_aviso.hide()
-        c.addWidget(self.h_aviso)
+        self.h_aviso.setFont(tema.fuente(tema.T_CAPTION))
+        self.h_aviso.setStyleSheet(f"color: {tema.AVISO_TEXTO}; background: transparent;")
+        caja.addWidget(self.h_aviso, 1)
+        self.h_aviso_caja.hide()
+        c.addWidget(self.h_aviso_caja)
+        c.addStretch(1)
+        c.addSpacing(8)
         fila = QHBoxLayout()
         fila.setSpacing(10)
         self.h_botones = {           # en este orden; cada estado muestra dos (acciones_hibernacion)
@@ -533,7 +621,7 @@ class PaginaRendimiento(Pagina):
             b.hide()
             b.clicked.connect(lambda _=False, a=accion: self._cambiar_hibernacion(a))
             fila.addWidget(b)
-        self.h_reintentar = boton("Volver a leer")
+        self.h_reintentar = boton("Volver a leer", icono="actualizar")
         self.h_reintentar.hide()
         self.h_reintentar.clicked.connect(self._leer_hibernacion)
         fila.addWidget(self.h_reintentar)
@@ -544,6 +632,9 @@ class PaginaRendimiento(Pagina):
     def _leer_hibernacion(self):
         self._hiber_ocupado = True
         self.h_reintentar.hide()
+        if self.hiber is None:
+            self.h_cifra.poner("…", "", "")
+            self.h_estado.setText("Estoy leyendo el archivo de hibernación…")
 
         def fin(h):
             self._hiber_ocupado = False
@@ -552,13 +643,14 @@ class PaginaRendimiento(Pagina):
         def mal(t):
             self._hiber_ocupado = False
             self.hiber = None
-            self.h_estado.setText("No se pudo leer el estado de la hibernación.")
+            self.h_cifra.poner("—", "", tema.SECUNDARIO)
+            self.h_estado.setText("No pude leer el estado de la hibernación.")
             self.h_detalle.setText(t.splitlines()[0][:200] if t else "")
-            self.h_aviso.hide()
+            self.h_aviso_caja.hide()
             for b in self.h_botones.values():
                 b.hide()
             self.h_reintentar.show()
-            self._dato_hiber = ("—", tema.TEXTO, t[:300])
+            self._dato_hiber = ("—", tema.SECUNDARIO, t[:300])
             self._poner_dato_hiber()
 
         en_fondo(lambda _: ren.hibernacion(), fin, mal)
@@ -566,35 +658,33 @@ class PaginaRendimiento(Pagina):
     def _pintar_hibernacion(self, h: ren.Hibernacion):
         self.hiber = h
         ram = ren.memoria().total
-        completo, reducido = sistema.tamano_legible(ram * 0.4), sistema.tamano_legible(ram * 0.2)
+        completo, reducido = _tam(ram * 0.4), _tam(ram * 0.2)
         if h.encendida:
-            tam = sistema.tamano_legible(h.tamano) if h.tamano else "tamaño desconocido"
-            self.h_estado.setText(f"{h.texto} · {tam} en {h.ruta}")
+            self.h_estado.setText(f"{h.texto} · {h.ruta}")
             if h.tipo == "reducido":
                 self.h_detalle.setText(
-                    "Solo guarda lo necesario para el Inicio rápido, así que «Hibernar» no aparece "
-                    "en el menú de apagado. «Apagar hibernación» borra el archivo, pero la PC "
-                    "tarda un poco más en encender.")
+                    "Solo guarda lo necesario para el Inicio rápido, así que «Hibernar» no sale "
+                    "en el menú de apagado. Si la apagas se borra el archivo, pero la PC tarda "
+                    "un poco más en encender.")
             else:
                 self.h_detalle.setText(
-                    "Windows guarda aquí la RAM al hibernar y al apagar con Inicio rápido. "
-                    f"«Reducir» lo deja en cerca de {reducido} y conserva el Inicio rápido, "
-                    "pero quita «Hibernar» del menú de apagado.")
-            dato = sistema.tamano_legible(h.tamano) if h.tamano else h.texto
+                    "Aquí Windows guarda la RAM al hibernar y al apagar con Inicio rápido. "
+                    f"Si lo reduces queda en cerca de {reducido} y conservas el Inicio rápido, "
+                    "pero «Hibernar» deja de salir en el menú de apagado.")
+            dato = _tam(h.tamano) if h.tamano else h.texto
             color = tema.TEXTO
         else:
-            self.h_estado.setText("Apagada · no hay archivo de hibernación")
+            self.h_estado.setText("No hay archivo en el disco")
             self.h_detalle.setText(
-                "No ocupa espacio, pero no hay Inicio rápido ni «Hibernar». «Encender» lo "
-                f"vuelve a crear (cerca de {completo}); «Encender reducida», cerca de {reducido} "
-                "y solo con Inicio rápido.")
-            dato, color = "Apagada", tema.TENUE
+                "No ocupa espacio, pero tampoco hay Inicio rápido ni «Hibernar». Si la enciendes "
+                f"ocupa cerca de {completo}; reducida, cerca de {reducido} y solo con Inicio rápido.")
+            dato, color = "Apagada", tema.SECUNDARIO
         aviso = ""
         if h.bateria and (not h.encendida or h.tipo == "reducido"):
-            aviso = ("Esta PC tiene batería: sin «Hibernar», si la batería se agota mientras está "
-                     "suspendida pierdes lo que no hayas guardado.")
+            aviso = ("Esta PC tiene batería: sin «Hibernar», si se agota mientras está suspendida "
+                     "pierdes lo que no hayas guardado.")
         self.h_aviso.setText(aviso)
-        self.h_aviso.setVisible(bool(aviso))
+        self.h_aviso_caja.setVisible(bool(aviso))
         self.h_reintentar.hide()
         admin = sistema.es_admin()
         acciones = ren.acciones_hibernacion(h)
@@ -609,26 +699,26 @@ class PaginaRendimiento(Pagina):
         reducir.style().unpolish(reducir)
         reducir.style().polish(reducir)
         self._dato_hiber = (dato, color, f"Archivo de hibernación: {h.texto.lower()}"
-                            + (f", {sistema.tamano_legible(h.tamano)}" if h.tamano else "")
+                            + (f", {_tam(h.tamano)}" if h.tamano else "")
                             + (". Inicio rápido activo." if h.inicio_rapido else "."))
         self._poner_dato_hiber()
 
     def _poner_dato_hiber(self):
-        """El dato «Hibernación» de la cabecera solo sale si cabe: a 1060 px ya no hay lugar
-        (y el detalle completo está en su tarjeta)."""
+        """La cifra de la tarjeta de hibernación (antes era un dato de la cabecera: ahora vive en
+        su tarjeta, junto a lo que explica)."""
         if self._dato_hiber is None:
             return
         valor, color, ayuda = self._dato_hiber
-        self.cabecera.dato("hiber", valor, "Hibernación", color=color, tooltip=ayuda)
-        m = self.capa.contentsMargins()
-        if self.cabecera.minimumSizeHint().width() + m.left() + m.right() > self.width():
-            self.cabecera.quitar_dato("hiber")
+        texto = ("Ocupa en el disco" if self.hiber is not None and self.hiber.encendida
+                 and self.hiber.tamano else "")
+        self.h_cifra.poner(valor, texto, "" if color == tema.TEXTO else color)
+        self.h_cifra.setToolTip(ayuda)
 
     def _texto_confirmar(self, accion: str, h: ren.Hibernacion) -> tuple[str, str, str, bool]:
         """(titulo, texto, boton, peligro) de la pregunta antes de cambiar la hibernacion."""
         ram = ren.memoria().total
-        actual = sistema.tamano_legible(h.tamano) if h.tamano else "su tamaño actual"
-        completo, reducido = sistema.tamano_legible(ram * 0.4), sistema.tamano_legible(ram * 0.2)
+        actual = _tam(h.tamano) if h.tamano else "su tamaño actual"
+        completo, reducido = _tam(ram * 0.4), _tam(ram * 0.2)
         bateria = ("\n\nEsta PC tiene batería: sin «Hibernar», si la batería se agota mientras "
                    "está suspendida pierdes lo que no hayas guardado." if h.bateria else "")
         if accion == "apagar":
@@ -676,7 +766,7 @@ class PaginaRendimiento(Pagina):
             self._pintar_hibernacion(nuevo)
             texto = f"Hibernación: {nuevo.texto.lower()}."
             if h.tamano > nuevo.tamano:
-                texto += f" Se liberaron {sistema.tamano_legible(h.tamano - nuevo.tamano)}."
+                texto += f" Liberé {_tam(h.tamano - nuevo.tamano)}."
             self.libre(texto)
 
         def mal(t):

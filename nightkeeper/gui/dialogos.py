@@ -4,8 +4,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout
 
-from ..core import historial, sistema
-from .comunes import boton, celda, tabla
+from ..core import historial
+from .comunes import boton, celda, coma, fecha_corta, tabla, tam
 
 
 def _base(dialogo: QDialog, titulo: str, nota: str) -> QVBoxLayout:
@@ -28,7 +28,7 @@ class DialogoHistorial(QDialog):
         self.resize(980, 560)
         total, n, _ = historial.resumen()
         capa = _base(self, "Historial de limpiezas",
-                     f"En total se han liberado {sistema.tamano_legible(total)} en {n} limpiezas. "
+                     f"En total se han liberado {tam(total)} en {n} limpiezas. "
                      "«Libre en C:» es el espacio libre del disco antes y después de cada limpieza.")
         t = tabla(["Fecha", "Desde", "Liberado", "Libre en C: antes → después", "Qué se limpió"],
                   estirar=4)
@@ -37,9 +37,9 @@ class DialogoHistorial(QDialog):
             t.insertRow(f)
             t.setItem(f, 0, celda(r.fecha))
             t.setItem(f, 1, celda(r.origen))
-            t.setItem(f, 2, celda(sistema.tamano_legible(r.liberado), orden=r.liberado, derecha=True))
-            t.setItem(f, 3, celda(f"{sistema.tamano_legible(r.libre_antes)} → "
-                                  f"{sistema.tamano_legible(r.libre_despues)}"))
+            t.setItem(f, 2, celda(tam(r.liberado), orden=r.liberado, derecha=True))
+            t.setItem(f, 3, celda(f"{tam(r.libre_antes)} → "
+                                  f"{tam(r.libre_despues)}"))
             que = ", ".join(r.detalle)
             t.setItem(f, 4, celda(que, tooltip="\n".join(r.detalle)))
         capa.addWidget(t, 1)
@@ -72,7 +72,7 @@ class DialogoInformes(QDialog):
             f = self.t.rowCount()
             self.t.insertRow(f)
             self.t.setItem(f, 0, celda(c.get("inicio", "").replace("T", " ")[:16]))
-            self.t.setItem(f, 1, celda(informe.resumen(c)))
+            self.t.setItem(f, 1, celda(coma(informe.resumen(c))))
         self.texto = QPlainTextEdit()
         self.texto.setReadOnly(True)
         division = QSplitter(Qt.Vertical)

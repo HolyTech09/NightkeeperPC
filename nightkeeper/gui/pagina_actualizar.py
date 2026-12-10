@@ -1,15 +1,18 @@
 """Actualizar programas con winget."""
 from __future__ import annotations
 
+import re
 import time
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import QAbstractItemView, QFrame, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QPushButton,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 from ..core import actualizador, historial, perfil
 from . import efectos, tema
-from .comunes import Pagina, boton, celda, en_fondo, informar, preguntar, tabla
+from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, informar, preguntar,
+                      sin_marco, tabla)
 
 SECCION = "actualizar"
 
@@ -23,53 +26,40 @@ def _salto_grande(a) -> bool:
 class PaginaActualizar(Pagina):
     def __init__(self):
         super().__init__("Actualizar programas",
-                         "Busca versiones nuevas de tus programas con winget, el gestor de paquetes "
-                         "de Windows, y las instala sin ventanas ni asistentes.", seccion=SECCION)
-        self.c1, self.c2, _ = tema.seccion(SECCION)
+                         "Busco versiones nuevas de tus programas con winget y las instalo sin "
+                         "ventanas ni asistentes.", seccion=SECCION)
         self.lista: list[actualizador.Actualizacion] = []
         self.ultima = ""     # hora de la ultima busqueda de esta sesion
         self.hechos: set[int] = set()     # id() de los ya actualizados en esta lista
-        barra = QHBoxLayout()
-        barra.setSpacing(10)
+        self._bajo = None
+        self.capa.setSpacing(0)          # las tarjetas traen su propio margen para la sombra
+
+        # ---- tarjeta protagonista: cuantos programas tienen version nueva y las acciones
         self.b_buscar = boton("Buscar actualizaciones")
-        self.b_buscar.setIcon(efectos.icono("actualizar", self.c1, 16))
+        self.b_reglas = boton("Reglas", fantasma=True)
+        self.b_reglas.setToolTip("Programas que nunca se actualizan, actualización automática en el "
+                                 "mantenimiento y conexión medida.")
+        self.b_actualizar = boton("Actualizar", principal=True)
+        self.b_actualizar.setToolTip("Actualiza los programas marcados en la lista.")
+        self.capa.addWidget(self._protagonista())
+
+        # ---- tarjeta con la lista o, si no hay nada que mostrar, el buho con un aviso
+        self.b_saltar = boton("Saltar versión")
+        self.b_saltar.setToolTip("Los programas seleccionados en la lista no se proponen hasta que "
+                                 "salga una versión más nueva que la de ahora.")
         self.b_conservar = boton("Nunca actualizar")
         self.b_conservar.setToolTip("Los programas seleccionados en la lista no se volverán a "
                                     "proponer. Se devuelven desde Herramientas → Lo que decidí "
                                     "conservar.")
-        self.b_saltar = boton("Saltar versión")
-        self.b_saltar.setToolTip("Los programas seleccionados en la lista no se proponen hasta que "
-                                 "salga una versión más nueva que la de ahora.")
-        self.b_reglas = boton("Reglas…")
-        self.b_reglas.setToolTip("Programas que nunca se actualizan, actualización automática en el "
-                                 "mantenimiento y conexión medida.")
-        self.b_actualizar = boton("Actualizar", principal=True)
-        self.b_actualizar.setToolTip("Actualiza los marcados.")
-        barra.addWidget(self.b_buscar)
-        barra.addWidget(self.b_reglas)
-        barra.addStretch(1)
-        barra.addWidget(self.b_saltar)
-        barra.addWidget(self.b_conservar)
-        barra.addWidget(self.b_actualizar)
-        self.capa.addLayout(barra)
-
-        # Tabla o, si no hay nada que mostrar, un aviso grande en su lugar
-        self.pila = QStackedWidget()
-        self.t = tabla(["Programa", "Tienes", "", "Nueva", "Resultado / aviso"], estirar=0)
-        self.t.horizontalHeaderItem(2).setToolTip("Pasa de la versión que tienes a la nueva.")
-        # «Saltar versión» y «Nunca actualizar» van sobre las filas seleccionadas (Ctrl+clic: varias)
-        self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.pila.addWidget(self.t)
-        self.pila.addWidget(self._vacio())
-        self.capa.addWidget(self.pila, 1)
-
-        self.capa.addWidget(self._nota())
+        self.capa.addWidget(self._tarjeta_lista(), 1)
         self.terminar_capa()
+
         self.b_buscar.clicked.connect(self.buscar)
         self.b_actualizar.clicked.connect(self.actualizar)
         self.b_conservar.clicked.connect(self.conservar)
         self.b_saltar.clicked.connect(self.saltar)
         self.b_reglas.clicked.connect(self.reglas)
+        self.vacio.accion.connect(self.buscar)
         self.t.itemChanged.connect(lambda *_: self._contar())
         self._bloquear(False)
         self._datos()
@@ -77,82 +67,196 @@ class PaginaActualizar(Pagina):
             self.b_buscar.setEnabled(False)
             self._mostrar_vacio("Falta winget", "Este Windows no tiene winget. Instala «Instalador de "
                                 "aplicación» desde la Microsoft Store y vuelve a abrir NightkeeperPC.")
+            self.cifra.poner("Sin winget", "No puedo buscar versiones nuevas.", tema.SECUNDARIO)
+            self._fuente_cifra()
             self.libre("Este Windows no tiene winget: instala «Instalador de aplicación» desde la "
                        "Microsoft Store.")
         else:
-            self._mostrar_vacio("Aún no se busca", "Pulsa «Buscar actualizaciones» para preguntarle a "
+            self._mostrar_vacio("Aún no busco nada", "Pulsa «Buscar actualizaciones» y le pregunto a "
                                 "winget qué programas tienen versión nueva. Al hacerlo se aceptan los "
-                                "acuerdos de los orígenes de winget (winget y Microsoft Store).")
+                                "acuerdos de sus orígenes (winget y Microsoft Store).")
 
     # ------------------------------------------------------------ piezas de la vista
-    def _vacio(self) -> QWidget:
-        caja = QFrame()
-        caja.setObjectName("tarjeta")
-        v = QVBoxLayout(caja)
-        v.setContentsMargins(60, 24, 60, 24)
-        v.setSpacing(10)
-        v.addStretch(1)
-        self.v_icono = QLabel()
-        self.v_icono.setPixmap(efectos.mosaico("actualizar", self.c1, self.c2, 64))
-        self.v_icono.setFixedSize(64, 64)
-        v.addWidget(self.v_icono, 0, Qt.AlignHCenter)
-        self.v_titulo = QLabel("")
-        self.v_titulo.setObjectName("titulo")
-        self.v_titulo.setAlignment(Qt.AlignHCenter)
-        self.v_texto = QLabel("")
-        self.v_texto.setObjectName("subtitulo")
-        self.v_texto.setAlignment(Qt.AlignHCenter)
-        self.v_texto.setWordWrap(True)
-        v.addWidget(self.v_titulo)
-        v.addWidget(self.v_texto)
-        v.addStretch(1)
+    def _protagonista(self) -> Tarjeta:
+        self.grande = Tarjeta(relleno=24)
+        fila = QHBoxLayout()
+        fila.setSpacing(24)
+        izq = QVBoxLayout()
+        izq.setSpacing(4)
+        self.cifra = Cifra("—", "", tema.T_CIFRA_XL)
+        izq.addWidget(self.cifra)
+        self.detalle = QLabel("")
+        self.detalle.setObjectName("tenue")
+        self.detalle.setWordWrap(True)
+        izq.addWidget(self.detalle)
+        fila.addLayout(izq, 1)
+
+        der = QVBoxLayout()
+        der.setSpacing(10)
+        der.addStretch(1)
+        self.progreso = QProgressBar()
+        self.progreso.setTextVisible(False)
+        self.progreso.setFixedWidth(320)
+        self.progreso.hide()
+        self.progreso_texto = QLabel("")
+        self.progreso_texto.setObjectName("tenue")
+        self.progreso_texto.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.progreso_texto.hide()
+        der.addWidget(self.progreso_texto, 0, Qt.AlignRight)
+        der.addWidget(self.progreso, 0, Qt.AlignRight)
+        botones = QHBoxLayout()
+        botones.setSpacing(10)
+        botones.addStretch(1)
+        botones.addWidget(self.b_reglas)
+        botones.addWidget(self.b_buscar)
+        botones.addWidget(self.b_actualizar)
+        der.addLayout(botones)
+        fila.addLayout(der)
+        self.grande.capa.addLayout(fila)
+        return self.grande
+
+    def _tarjeta_lista(self) -> Tarjeta:
+        caja = Tarjeta(relleno=0)
+        caja.capa.setSpacing(0)
+        self.barra_lista = QWidget()
+        barra = QHBoxLayout(self.barra_lista)
+        barra.setContentsMargins(20, 14, 16, 10)
+        barra.setSpacing(10)
+        textos = QVBoxLayout()
+        textos.setSpacing(0)
+        titulo = QLabel("Versiones nuevas")
+        titulo.setObjectName("encabezado")
+        self.ayuda = QLabel("Lo que trae aviso o un cambio grande de versión viene desmarcado: léelo "
+                            "antes. Para saltar o no actualizar, selecciona filas (Ctrl+clic para varias)."
+                            + (" Te abrí con otra cuenta de administrador: winget solo ve los programas "
+                               "instalados para todos." if perfil.USUARIO_REAL else ""))
+        self.ayuda.setObjectName("tenue")
+        self.ayuda.setWordWrap(True)
+        titulo.setToolTip(self.ayuda.text())
+        textos.addWidget(titulo)
+        textos.addWidget(self.ayuda)
+        barra.addLayout(textos, 1)
+        barra.addWidget(self.b_saltar, 0, Qt.AlignVCenter)
+        barra.addWidget(self.b_conservar, 0, Qt.AlignVCenter)
+        caja.capa.addWidget(self.barra_lista)
+
+        self.pila = QStackedWidget()
+        self.t = tabla(["Programa", "Tienes", "", "Nueva", "Resultado o aviso"], estirar=0)
+        self.t.horizontalHeaderItem(2).setToolTip("Pasa de la versión que tienes a la nueva.")
+        # la tabla ya es una tarjeta: dentro de esta va sin filo ni esquinas propias
+        self.t.setFrameShape(QFrame.NoFrame)
+        sin_marco(self.t)
+        # «Saltar versión» y «Nunca actualizar» van sobre las filas seleccionadas (Ctrl+clic: varias)
+        self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        # el nombre y el aviso se reparten el ancho; el aviso largo se corta con «…» (entero en el tooltip)
+        cab = self.t.horizontalHeader()
+        cab.setSectionResizeMode(4, QHeaderView.Stretch)
+        cab.setSectionResizeMode(2, QHeaderView.Fixed)
+        cab.resizeSection(2, 36)
+        self.t.setTextElideMode(Qt.ElideRight)
+        envoltura = QWidget()
+        ce = QVBoxLayout(envoltura)
+        ce.setContentsMargins(8, 0, 8, 10)
+        ce.addWidget(self.t)
+        self.pila.addWidget(envoltura)
+        self.vacio = EstadoVacio("", "", mascota=88)
+        self.v_titulo, self.v_texto = self.vacio.titulo, self.vacio.texto
+        self.pila.addWidget(self.vacio)
+        self.pila.currentChanged.connect(lambda i: self.barra_lista.setVisible(i == 0))
+        caja.capa.addWidget(self.pila, 1)
         return caja
 
-    def _nota(self) -> QFrame:
-        banda = QFrame()
-        banda.setObjectName("banda")
-        fila = QHBoxLayout(banda)
-        fila.setContentsMargins(14, 9, 14, 9)
-        fila.setSpacing(12)
-        ico = QLabel()
-        ico.setPixmap(efectos.icono("escudo", self.c1, 20).pixmap(20, 20))
-        ico.setFixedSize(20, 20)
-        fila.addWidget(ico, 0, Qt.AlignTop)
-        nota = QLabel("Algunos programas se cierran solos mientras se actualizan. Lo marcado con aviso "
-                      "o con cambio grande de versión viene desmarcado: léelo antes de actualizarlo. "
-                      "«Saltar versión» y «Nunca actualizar» se aplican a las filas que selecciones "
-                      "(Ctrl+clic para varias)."
-                      + ("\nNightkeeperPC se abrió con otra cuenta de administrador: winget solo ve los "
-                         "programas instalados para todos los usuarios." if perfil.USUARIO_REAL else ""))
-        nota.setObjectName("tenue")
-        nota.setWordWrap(True)
-        fila.addWidget(nota, 1)
-        return banda
-
-    def _mostrar_vacio(self, titulo: str, texto: str):
-        self.v_titulo.setText(titulo)
-        self.v_texto.setText(texto)
+    def _mostrar_vacio(self, titulo: str, texto: str, accion: str = ""):
+        self.vacio.poner(titulo, texto, accion)
         self.pila.setCurrentIndex(1)
+        self.barra_lista.hide()
+
+    def _principal(self, b: QPushButton, si: bool, icono: str = ""):
+        """Solo un boton principal en la tarjeta: el que toca ahora."""
+        if bool(b.property("principal")) != si:
+            b.setProperty("principal", si)
+            b.style().unpolish(b)
+            b.style().polish(b)
+        if icono:
+            b.setIcon(efectos.icono(icono, tema.SOBRE_ACENTO if si else tema.TEXTO, 16))
 
     def _datos(self):
-        """Datos clave de la cabecera."""
-        cab = self.cabecera
+        """La cifra protagonista, su explicacion y el dato de la cabecera."""
         pendientes = len(self.lista) - len(self.hechos)
+        grandes = sum(1 for a in self.lista if id(a) not in self.hechos and _salto_grande(a))
+        revisado = f"Revisé a las {self.ultima}." if self.ultima else ""
         if self.lista:
-            cab.dato("hay", str(pendientes), "nuevas",
-                     color="" if pendientes else tema.VERDE,
-                     tooltip="Programas para los que winget encontró una versión más nueva.")
-            cab.dato("marcadas", f"{len(self._marcados())}/{len(self.lista)}", "marcadas",
-                     color=tema.TEXTO, tooltip="Se actualizan solo los marcados.")
+            marcados = len(self._marcados())
+            if pendientes:
+                texto = ("programa con versión nueva" if pendientes == 1
+                         else "programas con versión nueva")
+                partes = [f"{marcados} marcado{'s' if marcados != 1 else ''} para actualizar"]
+                if grandes:
+                    partes.append(f"{grandes} con cambio grande, sin marcar")
+                if self.hechos:
+                    partes.append(f"{len(self.hechos)} ya actualizado{'s' if len(self.hechos) != 1 else ''}")
+                self.cifra.poner(str(pendientes), texto, "")
+                self.detalle.setText(" · ".join(partes) + "." + (f" {revisado}" if revisado else ""))
+            else:
+                self.cifra.poner("0", "Listo: actualicé todo lo que marcaste.", tema.VERDE)
+                self.detalle.setText(revisado)
+        elif self.ultima:
+            self.cifra.poner("0", "Tus programas están al día.", tema.VERDE)
+            self.detalle.setText(revisado)
         else:
-            cab.dato("hay", "0" if self.ultima else "—", "nuevas",
-                     color=tema.VERDE if self.ultima else tema.TENUE,
-                     tooltip="Programas para los que winget encontró una versión más nueva.")
-            cab.dato("marcadas", "—", "marcadas", color=tema.TENUE,
-                     tooltip="Se actualizan solo los marcados.")
-        cab.dato("ultima", self.ultima or "—", "revisado",
-                 color=tema.SUAVE if self.ultima else tema.TENUE,
-                 tooltip="Hora de la última vez que se le preguntó a winget.")
+            self.cifra.poner("Sin revisar", "Aún no sé si hay versiones nuevas.", tema.SECUNDARIO)
+            self.detalle.setText("Tarda unos segundos y no instala nada hasta que tú lo pidas.")
+        self.detalle.setVisible(bool(self.detalle.text()))
+        self._fuente_cifra()
+        hay = pendientes > 0
+        self._principal(self.b_buscar, not hay, "actualizar")
+        self.b_buscar.setText("Buscar otra vez" if self.ultima else "Buscar actualizaciones")
+        self.b_actualizar.setVisible(hay)
+        if self.ultima:      # sin busqueda no hay dato: una raya sola arriba se ve rota
+            self.cabecera.dato("ultima", self.ultima, "Revisado", color="",
+                               tooltip="Hora de la última vez que le pregunté a winget.")
+        else:
+            self.cabecera.quitar_dato("ultima")
+
+    def _acomodar_alto(self):
+        """En ventanas bajas la tarjeta de arriba se encoge para que la lista tenga sitio. Se mira el
+        visor de la pagina (dentro de Desplazable), no la pagina, que crece hasta su minimo."""
+        padre = self.parentWidget()
+        if padre is not None and not getattr(self, "_mirando_padre", False):
+            self._mirando_padre = True
+            padre.installEventFilter(self)
+        bajo = (padre.height() if padre is not None else self.height()) < 700
+        if bajo != self._bajo:
+            self._bajo = bajo
+            self.grande.relleno(16 if bajo else 24)
+            self._fuente_cifra()
+            self.vacio.mascota.setVisible(not bajo)
+            self.ayuda.setVisible(not bajo)      # en ventanas bajas queda en el tooltip del titulo
+            m = self.vacio.layout().contentsMargins()
+            self.vacio.layout().setContentsMargins(m.left(), 8 if bajo else 24, m.right(), 8 if bajo else 24)
+
+    def _fuente_cifra(self):
+        """La cifra (o la frase «Sin revisar») va a 64 px como en las demas paginas; 40 en ventanas bajas."""
+        tam = tema.T_CIFRA_L if self._bajo else tema.T_CIFRA_XL
+        self.cifra.valor.setFont(tema.fuente(tam, 600, -1.5))
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._acomodar_alto()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._acomodar_alto()
+        # el texto del estado vacio no pasa de unos 640 px de ancho, centrado
+        lado = max(64, (self.pila.width() - 640) // 2)
+        m = self.vacio.layout().contentsMargins()
+        self.vacio.layout().setContentsMargins(lado, m.top(), lado, m.bottom())
+
+    def eventFilter(self, obj, e):
+        from PySide6.QtCore import QEvent
+        if obj is self.parentWidget() and e.type() == QEvent.Resize:
+            self._acomodar_alto()
+        return super().eventFilter(obj, e)
 
     # ------------------------------------------------------------ logica
     def _bloquear(self, si: bool):
@@ -183,48 +287,71 @@ class PaginaActualizar(Pagina):
         if self.lista:
             n = len(self._marcados())
             self.b_actualizar.setText(f"Actualizar {n}" if n else "Actualizar")
-            self.cabecera.dato("marcadas", f"{n}/{len(self.lista)}", "marcadas",
-                               color=tema.TEXTO, tooltip="Se actualizan solo los marcados.")
+            self._datos()
 
     def buscar(self):
         self._bloquear(True)
         if not self.lista:
-            self._mostrar_vacio("Buscando versiones nuevas…", "Le estamos preguntando a winget. Tarda "
+            self._mostrar_vacio("Buscando versiones nuevas…", "Le estoy preguntando a winget. Tarda "
                                 "unos segundos.")
         self.ocupado("Preguntando a winget… (tarda unos segundos)")
+        self._avance("Preguntando a winget…")
         en_fondo(lambda _: actualizador.buscar(), self._buscado, self._fallo)
 
+    def _avance(self, texto: str = "", hecho: int = 0, total: int = 0):
+        """Avance real en la tarjeta de arriba. total 0 = no se sabe cuanto falta: solo el texto, sin
+        barra inventada (la barra del pie ya dice que se trabaja). texto vacio = se acabo."""
+        self.progreso_texto.setText(texto)
+        self.progreso_texto.setVisible(bool(texto))
+        self.progreso.setVisible(bool(texto) and total > 0)
+        if total:
+            self.avance.hide()       # el avance real ya va arriba: sin una segunda barra que gira
+        self.progreso.setRange(0, max(total, 1))
+        self.progreso.setValue(hecho if total else 0)
+
+    def _paso(self, texto: str):
+        """Lo que avisa actualizador.actualizar: «Actualizando X (2 de 5)…»."""
+        self.estado.setText(texto)
+        m = re.search(r"\((\d+) de (\d+)\)", texto or "")
+        if m:
+            n, total = int(m.group(1)), int(m.group(2))
+            self._avance(texto, n - 1, total)
+        else:
+            self.progreso_texto.setText(texto)
+
     def _buscado(self, lista):
+        self._avance()
         self.ultima = time.strftime("%H:%M")
         self._llenar(lista)
 
     def _llenar(self, lista):
         self.lista = lista
         self.hechos &= {id(a) for a in lista}
-        negrita = QFont()
-        negrita.setBold(True)
         self.t.blockSignals(True)
         self.t.clearSelection()     # la seleccion era por numero de fila: con otra lista no vale
         self.t.setRowCount(len(lista))
         for i, a in enumerate(lista):
             grande = _salto_grande(a)
             self.t.setItem(i, 0, celda(a.nombre, check=a.marcado and not grande, tooltip=a.id))
-            self.t.setItem(i, 1, celda(a.version, color=tema.TENUE))
-            flecha = celda("→", color=self.c1)
+            self.t.setItem(i, 1, celda(a.version, color=tema.SECUNDARIO))
+            flecha = celda("→", color=tema.SECUNDARIO)
             flecha.setTextAlignment(Qt.AlignCenter)
             self.t.setItem(i, 2, flecha)
-            nueva = celda(a.disponible, color=self.c1,
+            nueva = celda(a.disponible, color=tema.TEXTO,
                           tooltip=f"Pasa de {a.version} a {a.disponible}."
                           + (" Cambio grande de versión: puede traer cambios visibles." if grande else ""))
-            nueva.setFont(negrita)
+            nueva.setFont(tema.fuente(tema.T_CUERPO, 600))
             self.t.setItem(i, 3, nueva)
             if id(a) in self.hechos:
-                self.t.setItem(i, 4, celda("✓ Actualizado", color=tema.VERDE))
+                self.t.setItem(i, 4, self._celda_resultado(True, "Actualizado"))
                 self._fijar_hecho(i)
             else:
-                aviso = a.aviso or ("⚠ Cambio grande de versión: puede traer cambios visibles. Viene "
+                aviso = a.aviso or ("Cambio grande de versión: puede traer cambios visibles. Viene "
                                     "desmarcado." if grande else "")
-                self.t.setItem(i, 4, celda(aviso, tooltip=aviso, color=tema.AMBAR))
+                it = celda(aviso, tooltip=aviso, color=tema.AMBAR)
+                if aviso:
+                    it.setIcon(efectos.icono("aviso", tema.AVISO, 16))
+                self.t.setItem(i, 4, it)
         self.t.blockSignals(False)
         self._bloquear(False)
         self.b_actualizar.setText("Actualizar")
@@ -232,11 +359,18 @@ class PaginaActualizar(Pagina):
         self._contar()
         if lista:
             self.pila.setCurrentIndex(0)
+            self.barra_lista.show()
         else:
-            self._mostrar_vacio("Todo está al día", "Ninguno de tus programas tiene versión nueva "
-                                "en winget." + (f" Revisado a las {self.ultima}." if self.ultima else ""))
+            self._mostrar_vacio("Todo está al día", "Ninguno de tus programas tiene versión nueva en "
+                                "winget. Vuelve a mirar en unos días.")
         self.libre("Todo está al día." if not lista else
-                   f"{len(lista)} programas tienen versión nueva.")
+                   f"{len(lista)} programa{'s tienen' if len(lista) != 1 else ' tiene'} versión nueva.")
+
+    @staticmethod
+    def _celda_resultado(ok: bool, texto: str):
+        it = celda(texto, tooltip=texto, color=tema.VERDE if ok else tema.ROJO)
+        it.setIcon(efectos.icono("palomita" if ok else "aviso", tema.OK if ok else tema.ERROR, 16))
+        return it
 
     def _elegir(self, titulo: str, pregunta: str, si: str) -> list:
         """Las filas seleccionadas, tras confirmar con sus nombres. Vacio si no hay o se cancela."""
@@ -300,10 +434,12 @@ class PaginaActualizar(Pagina):
             return
         self._bloquear(True)
         self.ocupado("Actualizando…")
+        self._avance(f"Actualizando 1 de {len(elegidos)}…", 0, len(elegidos))
         en_fondo(lambda avisar: actualizador.actualizar(elegidos, avisar), self._hecho, self._fallo,
-                 lambda t: self.estado.setText(t), ocupado="Actualización de programas")
+                 self._paso, ocupado="Actualización de programas")
 
     def _hecho(self, resultados):
+        self._avance()
         filas = {id(a): i for i, a in enumerate(self.lista)}
         bien = 0
         self.t.blockSignals(True)
@@ -314,9 +450,10 @@ class PaginaActualizar(Pagina):
                 self.hechos.add(id(a))
             if i is not None:
                 it = self.t.item(i, 4)
-                it.setText("✓ Actualizado" if ok else texto)
+                it.setText("Actualizado" if ok else texto)
                 it.setToolTip(texto)
                 it.setForeground(QColor(tema.VERDE if ok else tema.ROJO))
+                it.setIcon(efectos.icono("palomita" if ok else "aviso", tema.OK if ok else tema.ERROR, 16))
                 if ok:
                     self._fijar_hecho(i)
         self.t.blockSignals(False)
@@ -325,12 +462,14 @@ class PaginaActualizar(Pagina):
         self._contar()
         self.libre(f"{bien} de {len(resultados)} programas actualizados.")
         if bien < len(resultados):
-            informar(self, "Actualizar", "Algunos no se pudieron actualizar: pasa el ratón sobre el "
-                     "resultado para ver por qué. Suele pasar si el programa estaba abierto.")
+            informar(self, "Actualizar", "Algunos no se pudieron actualizar. Pasa el ratón sobre el "
+                     "resultado para ver por qué: suele pasar si el programa estaba abierto.")
 
     def _fallo(self, texto):
+        self._avance()
         self._bloquear(False)
         if not self.lista:
-            self._mostrar_vacio("No se pudo preguntar a winget", "Prueba otra vez con «Buscar "
-                                "actualizaciones».")
+            self._mostrar_vacio("No pude preguntarle a winget", "A veces falla la conexión o winget "
+                                "está ocupado. Prueba otra vez en un momento con el botón de arriba.")
+        self._datos()
         self.mostrar_fallo(texto)

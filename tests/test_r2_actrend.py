@@ -208,7 +208,7 @@ def test_panel_explica_el_primer_uso(app, monkeypatch):
     monkeypatch.setattr(programada, "frecuencia", lambda: "")
     from nightkeeper.gui import pagina_panel
     p = pagina_panel.PaginaPanel()
-    assert "ANALIZAR" in p.estado.text()
+    assert "Analizar" in p.estado.text()
     assert p.b_arreglar.toolTip() == pagina_panel.ANTES
     assert all(f.boton.toolTip() == pagina_panel.ANTES for f in p.fichas)
     p._poner_auto("")

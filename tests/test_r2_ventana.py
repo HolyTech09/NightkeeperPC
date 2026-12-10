@@ -116,10 +116,18 @@ def _luz(h):
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
 
+def _contraste(a, b):
+    x, y = sorted((_luz(a), _luz(b)))
+    return (y + 0.05) / (x + 0.05)
+
+
 def test_texto_apagado_con_contraste_aa():
     from nightkeeper.gui import tema
-    a, b = sorted((_luz(tema.APAGADO), _luz("#1E2A40")))     # fondo de vidrio de las tarjetas
-    assert (b + 0.05) / (a + 0.05) >= 4.5
+    for fondo in (tema.FONDO, tema.SUPERFICIE):          # fondo de la ventana y de las tarjetas
+        for texto in (tema.APAGADO, tema.SECUNDARIO, tema.TEXTO, tema.VERDE, tema.AMBAR, tema.ROJO,
+                      tema.ACENTO):
+            assert _contraste(texto, fondo) >= 4.5, (texto, fondo)
+    assert _contraste(tema.SOBRE_ACENTO, tema.ACENTO) >= 4.5      # texto blanco del boton principal
 
 
 # ---------------------------------------------------------------- dialogos y teclado (sin pantalla)

@@ -1,4 +1,5 @@
-"""Piezas compartidas por las paginas: trabajos en segundo plano, tablas y avisos."""
+"""Piezas compartidas por las paginas: trabajos en segundo plano, tablas, avisos y los componentes
+del tema «Bento amable» (Tarjeta, Cifra, MosaicoIcono, Cabecera, EstadoVacio, FilaLista, Lista)."""
 from __future__ import annotations
 
 import threading
@@ -6,9 +7,10 @@ import traceback
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
+from PySide6.QtCore import QObject, QRectF, QRunnable, Qt, QThreadPool, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
-                               QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
+                               QProgressBar, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
 ORDEN = Qt.UserRole + 1
@@ -177,15 +179,54 @@ class _Celda(QTableWidgetItem):
         return self.text().lower() < otra.text().lower()
 
 
+ALTO_FILA = 44         # alto minimo de una fila de tabla o lista
+
+_MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def tam(n: int | float) -> str:
+    """Tamaño como se escribe en español: «8,3 GB» (coma decimal)."""
+    from ..core import sistema
+    return sistema.tamano_legible(max(0, n or 0)).replace(".", ",")
+
+
+def coma(texto: str) -> str:
+    """Cambia el punto decimal por coma en un texto ya armado («84.3 MB» -> «84,3 MB»)."""
+    import re
+    return re.sub(r"(\d)\.(\d)", r"\1,\2", texto)
+
+
+def fecha_corta(iso: str) -> str:
+    """«2026-12-08 21:48» o «2026-12-08T21:48:10» -> «8 dic, 21:48» (si no se entiende, tal cual)."""
+    try:
+        fecha, _, hora = iso.replace("T", " ").partition(" ")
+        a, m, d = (int(x) for x in fecha.split("-"))
+        from datetime import date
+        txt = f"{d} {_MESES[m - 1]}" + ("" if a == date.today().year else f" {a}")
+        return f"{txt}, {hora[:5]}" if hora else txt
+    except (ValueError, IndexError):
+        return iso
+
+
+def sin_marco(t: QWidget) -> QWidget:
+    """Tabla o arbol metido en una Tarjeta: sin filo ni esquinas propias (la tarjeta ya las tiene)."""
+    t.setProperty("enTarjeta", True)
+    t.style().unpolish(t)
+    t.style().polish(t)
+    return t
+
+
 def tabla(columnas: list[str], estirar: int = 0) -> QTableWidget:
+    """Tabla blanca con filas de 44 px y separadores finos. Para tamaños usa
+    celda(texto, orden=bytes, derecha=True) y ordena por esa columna de mayor a menor."""
     t = QTableWidget(0, len(columnas))
     t.setHorizontalHeaderLabels(columnas)
     t.verticalHeader().setVisible(False)
-    t.verticalHeader().setDefaultSectionSize(34)
+    t.verticalHeader().setDefaultSectionSize(ALTO_FILA)
     t.setSelectionBehavior(QAbstractItemView.SelectRows)
     t.setSelectionMode(QAbstractItemView.SingleSelection)
     t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-    t.setAlternatingRowColors(True)
+    t.setAlternatingRowColors(False)        # filas blancas con separador fino (tema._qss)
     t.setShowGrid(False)
     t.setWordWrap(False)
     cab = t.horizontalHeader()
@@ -206,13 +247,24 @@ def teclado(b: QPushButton) -> QPushButton:
     return b
 
 
-def boton(texto: str, principal: bool = False, peligro: bool = False) -> QPushButton:
+def boton(texto: str, principal: bool = False, peligro: bool = False, fantasma: bool = False,
+          icono: str = "") -> QPushButton:
+    """Boton del tema. Sin nada: secundario (blanco con filo). principal: indigo relleno (uno por
+    zona). peligro: filo neutro y letra roja (nunca relleno rojo). fantasma: solo texto indigo, para
+    acciones de poca importancia y enlaces. `icono`: nombre de efectos._TRAZOS (16 px)."""
     b = teclado(QPushButton(texto))
     b.setCursor(Qt.PointingHandCursor)
     if principal:
         b.setProperty("principal", True)
     if peligro:
         b.setProperty("peligro", True)
+    if fantasma:
+        b.setProperty("fantasma", True)
+    if icono:
+        from . import efectos, tema
+        color = (tema.SOBRE_ACENTO if principal else tema.ERROR_TEXTO if peligro
+                 else tema.ACENTO if fantasma else tema.TEXTO)
+        b.setIcon(efectos.icono(icono, color, 16))
     return b
 
 
@@ -270,24 +322,184 @@ def informar(padre: QWidget | None, titulo: str, texto: str, error: bool = False
                 pass
 
 
+# ================================================================ componentes del tema «Bento amable»
+def nombre_de_pila() -> str:
+    """Primer nombre del usuario de Windows (su nombre para mostrar), o "" si la cuenta no tiene."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        n = wintypes.DWORD(0)
+        f = ctypes.windll.secur32.GetUserNameExW
+        f(3, None, ctypes.byref(n))                    # 3 = NameDisplay («Irving Pérez»)
+        if not n.value:
+            return ""
+        b = ctypes.create_unicode_buffer(n.value + 1)
+        if not f(3, b, ctypes.byref(n)):
+            return ""
+        nombre = b.value.strip().split()
+        return nombre[0] if nombre and nombre[0].isalpha() else ""
+    except Exception:     # noqa: BLE001
+        return ""
+
+
+def saludo(nombre: str = "") -> str:
+    """«Buenos días», «Buenas tardes» o «Buenas noches», con el nombre si hay."""
+    from datetime import datetime
+    h = datetime.now().hour
+    s = "Buenos días" if 5 <= h < 12 else "Buenas tardes" if 12 <= h < 20 else "Buenas noches"
+    return f"{s}, {nombre}" if nombre else s
+
+
+class Tarjeta(QFrame):
+    """Tarjeta blanca de radio 20 con sombra suave pintada (sin QGraphicsDropShadowEffect).
+
+    Deja tema.SOMBRA_MARGEN (8 px a los lados, 4 arriba, 12 abajo) alrededor para su sombra: en una
+    rejilla de tarjetas usa spacing 0 y el hueco visible queda de 16 px. El contenido va en
+    `self.capa` (QVBoxLayout) con `relleno` px de margen interior.
+    `clicable=True`: se resalta con el raton, toma el foco con Tab y emite `pulsada` (clic, Enter o
+    Espacio). `tinte`: fondo de otro color (p. ej. tema.ACENTO_TINTE para un aviso suave)."""
+    pulsada = Signal()
+
+    def __init__(self, relleno: int = 20, clicable: bool = False, tinte: str = "", radio: int = 0,
+                 padre: QWidget | None = None):
+        super().__init__(padre)
+        from . import tema
+        self.setObjectName("tarjetaPintada")
+        self.radio = radio or tema.RADIO_TARJETA
+        self.tinte = tinte or tema.SUPERFICIE
+        self.clicable = clicable
+        self._encima = False
+        izq, arr, der, ab = tema.SOMBRA_MARGEN
+        self.capa = QVBoxLayout(self)
+        self.capa.setContentsMargins(izq + relleno, arr + relleno, der + relleno, ab + relleno)
+        self.capa.setSpacing(8)
+        if clicable:
+            self.setCursor(Qt.PointingHandCursor)
+            self.setFocusPolicy(Qt.TabFocus)
+            self.setAttribute(Qt.WA_Hover)
+
+    def relleno(self, n: int) -> None:
+        from . import tema
+        izq, arr, der, ab = tema.SOMBRA_MARGEN
+        self.capa.setContentsMargins(izq + n, arr + n, der + n, ab + n)
+
+    def cuerpo(self) -> QRectF:
+        """Rectangulo blanco visible (sin el margen de la sombra)."""
+        from . import tema
+        izq, arr, der, ab = tema.SOMBRA_MARGEN
+        return QRectF(self.rect()).adjusted(izq, arr, -der, -ab)
+
+    def poner_tinte(self, color: str) -> None:
+        from . import tema
+        self.tinte = color or tema.SUPERFICIE
+        self.update()
+
+    def paintEvent(self, _):
+        from . import efectos, tema
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = self.cuerpo()
+        if self.tinte == tema.SUPERFICIE:
+            efectos.pintar_sombra(p, r, self.radio, 1.35 if self._encima else 1.0)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(self.tinte))
+        p.drawRoundedRect(r, self.radio, self.radio)
+        if self.hasFocus():
+            from PySide6.QtGui import QPen
+            p.setPen(QPen(QColor(tema.ACENTO), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), self.radio - 1, self.radio - 1)
+
+    def event(self, e):
+        from PySide6.QtCore import QEvent
+        if self.clicable and e.type() in (QEvent.HoverEnter, QEvent.HoverLeave):
+            self._encima = e.type() == QEvent.HoverEnter
+            self.update()
+        return super().event(e)
+
+    def mouseReleaseEvent(self, e):
+        if self.clicable and e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.pulsada.emit()
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e):
+        if self.clicable and e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and not e.isAutoRepeat():
+            self.pulsada.emit()
+            return
+        super().keyPressEvent(e)
+
+    def focusInEvent(self, e):
+        super().focusInEvent(e)
+        self.update()
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        self.update()
+
+
+class Cifra(QWidget):
+    """La cifra protagonista: numero grande semibold («8,3 GB») y debajo una linea que la explica.
+    tam: tema.T_CIFRA_XL (64), T_CIFRA_L (40, por defecto), T_CIFRA_M (26) o T_CIFRA_S (22).
+    `poner(valor, texto, color)`: None deja lo que habia; color "" vuelve a la tinta."""
+
+    def __init__(self, valor: str = "", texto: str = "", tam: int = 40, padre: QWidget | None = None):
+        super().__init__(padre)
+        from . import tema
+        c = QVBoxLayout(self)
+        c.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(2 if tam < 40 else 6)
+        self.valor = QLabel(valor)
+        self.valor.setObjectName("cifraValor")
+        self.valor.setFont(tema.fuente(tam, 600, -1.5 if tam >= 40 else -0.5))
+        self.texto = QLabel(texto)
+        self.texto.setObjectName("caption" if tam < 40 else "subtitulo")
+        self.texto.setWordWrap(True)
+        self.texto.setVisible(bool(texto))
+        c.addWidget(self.valor)
+        c.addWidget(self.texto)
+
+    def poner(self, valor: str | None = None, texto: str | None = None, color: str | None = None) -> None:
+        if valor is not None:
+            self.valor.setText(valor)
+        if texto is not None:
+            self.texto.setText(texto)
+            self.texto.setVisible(bool(texto))
+        if color is not None:
+            self.valor.setStyleSheet(f"color: {color};" if color else "")
+
+
+class MosaicoIcono(QLabel):
+    """Mosaico pastel de 40 px (radio 12) con el icono de una seccion. `seccion` elige el tinte
+    (tema.SECCIONES); sin ella se usa la del mismo nombre que el icono."""
+
+    def __init__(self, icono: str, seccion: str = "", tam: int = 40, padre: QWidget | None = None):
+        super().__init__(padre)
+        self.tam = tam
+        self.setFixedSize(tam, tam)
+        self.poner(icono, seccion)
+
+    def poner(self, icono: str, seccion: str = "") -> None:
+        from . import efectos, tema
+        tinte, trazo = tema.mosaico_de(seccion or icono)
+        self.setPixmap(efectos.mosaico(icono, trazo, tinte, self.tam))
+
+
 class Cabecera(QFrame):
-    """Cabecera de una seccion: su icono en un mosaico de color, el titulo, una linea de
-    explicacion y, a la derecha, sus datos clave («1.7 GB por limpiar», «14 dispositivos»)."""
+    """Cabecera de una pagina: mosaico pastel de la seccion, titulo de 30 px, una linea amable que
+    explica y, a la derecha, sus datos clave («1,7 GB · por limpiar»). Las paginas los ponen con
+    `dato(clave, valor, etiqueta, color, tooltip)` y los quitan con `quitar_dato(clave)`."""
 
     def __init__(self, titulo: str, subtitulo: str, seccion: str, icono: str):
         super().__init__()
-        from . import efectos, tema
+        from . import tema
         self.setObjectName("cabecera")
-        c1, c2, _ = tema.seccion(seccion)
         fila = QHBoxLayout(self)
-        fila.setContentsMargins(18, 14, 20, 14)
+        fila.setContentsMargins(tema.SOMBRA_MARGEN[0], 6, tema.SOMBRA_MARGEN[2], 6)
         fila.setSpacing(16)
-        self.icono = QLabel()
-        self.icono.setPixmap(efectos.mosaico(icono, c1, c2, 58))
-        self.icono.setFixedSize(58, 58)
-        fila.addWidget(self.icono, 0, Qt.AlignVCenter)
+        self.icono = MosaicoIcono(icono, seccion, 48)
+        fila.addWidget(self.icono, 0, Qt.AlignTop)
         textos = QVBoxLayout()
-        textos.setSpacing(3)
+        textos.setSpacing(2)
         self.titulo = QLabel(titulo)
         self.titulo.setObjectName("titulo")
         self.subtitulo = QLabel(subtitulo)
@@ -297,20 +509,20 @@ class Cabecera(QFrame):
         textos.addWidget(self.subtitulo)
         fila.addLayout(textos, 1)
         self.zona_datos = QHBoxLayout()
-        self.zona_datos.setSpacing(18)
+        self.zona_datos.setSpacing(20)
         fila.addLayout(self.zona_datos)
         self.datos: dict[str, tuple[QLabel, QLabel]] = {}
         self._separadores: dict[str, QFrame] = {}
 
     def dato(self, clave: str, valor: str, etiqueta: str = "", color: str | None = None,
              tooltip: str = "") -> None:
-        """Pone o cambia un dato clave a la derecha de la cabecera. `color`: None = deja el que
-        tenia; "" = el de la seccion; otro = ese color."""
+        """Pone o cambia un dato clave a la derecha. `color`: None = deja el que tenia; "" = la tinta;
+        otro = ese color (usa solo colores de estado: tema.VERDE, tema.AMBAR, tema.ROJO)."""
         if clave not in self.datos:
             if self.datos:
                 sep = QFrame()
                 sep.setObjectName("separadorDato")
-                sep.setFixedHeight(38)
+                sep.setFixedHeight(36)
                 self.zona_datos.addWidget(sep, 0, Qt.AlignVCenter)
                 self._separadores[clave] = sep
             caja = QVBoxLayout()
@@ -329,16 +541,31 @@ class Cabecera(QFrame):
         if color is not None:
             v.setStyleSheet(f"color: {color};" if color else "")
         if etiqueta:
-            e.setText(etiqueta.upper())
-            # el espaciado entre letras de la hoja de estilo no entra en el ancho que calcula Qt:
-            # sin esto, a 1060 px la etiqueta se corta por la izquierda
-            e.ensurePolished()
-            e.setMinimumWidth(int(e.fontMetrics().horizontalAdvance(e.text()) * 1.12) + 6)
+            # como se habla: «por limpiar», sin mayusculas ni espaciado
+            e.setText(etiqueta.capitalize() if etiqueta.isupper() else etiqueta[:1].upper() + etiqueta[1:])
         for w in (v, e):
             w.setToolTip(tooltip)
             w.show()
-        if clave in self._separadores:
-            self._separadores[clave].show()
+        self._separar()
+
+    def compactar(self, bajo: bool) -> None:
+        """Ventanas bajas: titulo de 24 px y subtitulo de 14 px (el texto amable se queda). Lo llama
+        Pagina sola al cambiar de alto, igual en todas las secciones."""
+        if bool(self.property("compacta")) == bajo:
+            return
+        self.setProperty("compacta", bajo)
+        for w in (self, self.titulo, self.subtitulo):
+            w.style().unpolish(w)
+            w.style().polish(w)
+
+    def _separar(self) -> None:
+        """Una raya entre datos visibles: nunca al principio ni sola."""
+        hay_antes = False
+        for clave, (v, _) in self.datos.items():
+            visible = not v.isHidden()
+            if clave in self._separadores:
+                self._separadores[clave].setVisible(visible and hay_antes)
+            hay_antes = hay_antes or visible
 
     def quitar_dato(self, clave: str) -> None:
         """Oculta el dato y su raya separadora (vuelve con dato())."""
@@ -346,8 +573,173 @@ class Cabecera(QFrame):
             for w in self.datos[clave]:
                 w.setText("")
                 w.hide()
-            if clave in self._separadores:
-                self._separadores[clave].hide()
+            self._separar()
+
+
+class EstadoVacio(QWidget):
+    """Estado vacio amable: el buho, un titulo corto, una linea de ayuda y, si hace falta, un boton
+    principal (`self.boton`, ya conectado a la señal `accion`)."""
+    accion = Signal()
+
+    def __init__(self, titulo: str, texto: str = "", accion: str = "", mascota: int = 96,
+                 padre: QWidget | None = None):
+        """`mascota=0`: sin buho (p. ej. mientras carga, donde el buho sobra)."""
+        super().__init__(padre)
+        c = QVBoxLayout(self)
+        c.setContentsMargins(24, 24, 24, 24)
+        c.setSpacing(6)
+        c.addStretch(1)
+        self.mascota = QLabel()
+        self.mascota.setAlignment(Qt.AlignCenter)
+        c.addWidget(self.mascota)
+        c.addSpacing(8)
+        self.titulo = QLabel(titulo)
+        self.titulo.setObjectName("encabezado")
+        self.titulo.setAlignment(Qt.AlignCenter)
+        self.titulo.setWordWrap(True)
+        self.texto = QLabel(texto)
+        self.texto.setObjectName("tenue")
+        self.texto.setAlignment(Qt.AlignCenter)
+        self.texto.setWordWrap(True)
+        self.texto.setVisible(bool(texto))
+        # lineas cortas (560 px como mucho): se leen mejor que una de lado a lado
+        self.texto.setMaximumWidth(560)
+        self.texto.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        centro = QHBoxLayout()
+        centro.setContentsMargins(0, 0, 0, 0)
+        centro.addStretch(1)
+        centro.addWidget(self.texto, 100)
+        centro.addStretch(1)
+        c.addWidget(self.titulo)
+        c.addLayout(centro)
+        self.boton = boton(accion or "Aceptar", principal=True)
+        self.boton.clicked.connect(self.accion)
+        self.boton.setVisible(bool(accion))
+        c.addSpacing(10)
+        c.addWidget(self.boton, 0, Qt.AlignHCenter)
+        c.addStretch(1)
+        self.poner_mascota(mascota)
+
+    def poner_mascota(self, tam: int) -> None:
+        """Cambia el tamaño del buho; 0 lo esconde."""
+        from . import efectos
+        self._tam_mascota = tam
+        if tam > 0:
+            self.mascota.setPixmap(efectos.pintar_mascota(tam))
+        self._ver_mascota()
+
+    def _ver_mascota(self) -> None:
+        """El buho acompaña los estados vacios, no las esperas («Leyendo…»): ahi sobra."""
+        self.mascota.setVisible(self._tam_mascota > 0 and not self.titulo.text().endswith("…"))
+
+    def poner(self, titulo: str | None = None, texto: str | None = None, accion: str | None = None) -> None:
+        if titulo is not None:
+            self.titulo.setText(titulo)
+            self._ver_mascota()
+        if texto is not None:
+            self.texto.setText(texto)
+            self.texto.setVisible(bool(texto))
+        if accion is not None:
+            self.boton.setText(accion)
+            self.boton.setVisible(bool(accion))
+
+
+class FilaLista(QWidget):
+    """Fila de lista de 56 px (minimo 44): [mosaico] titulo / detalle … valor a la derecha [boton].
+    Pinta su separador fino abajo (salvo la ultima de una Lista). `boton` es None si no se pidio."""
+    pulsada = Signal()
+
+    def __init__(self, titulo: str, detalle: str = "", valor: str = "", icono: str = "",
+                 seccion: str = "", accion: str = "", padre: QWidget | None = None):
+        super().__init__(padre)
+        self.ultima = False
+        self.setAttribute(Qt.WA_Hover)
+        self.setMinimumHeight(56 if detalle else ALTO_FILA)
+        fila = QHBoxLayout(self)
+        fila.setContentsMargins(14, 8, 14, 8)
+        fila.setSpacing(12)
+        self.mosaico = MosaicoIcono(icono, seccion, 32) if icono else None
+        if self.mosaico:
+            fila.addWidget(self.mosaico, 0, Qt.AlignVCenter)
+        textos = QVBoxLayout()
+        textos.setSpacing(0)
+        self.titulo = QLabel(titulo)
+        self.titulo.setObjectName("fuerte")
+        self.detalle = QLabel(detalle)
+        self.detalle.setObjectName("tenue")
+        self.detalle.setVisible(bool(detalle))
+        for l in (self.titulo, self.detalle):
+            l.setMinimumWidth(10)
+            l.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        textos.addWidget(self.titulo)
+        textos.addWidget(self.detalle)
+        fila.addLayout(textos, 1)
+        self.valor = QLabel(valor)
+        self.valor.setObjectName("fuerte")
+        self.valor.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        fila.addWidget(self.valor)
+        self.boton = boton(accion, fantasma=True) if accion else None
+        if self.boton:
+            fila.addWidget(self.boton)
+
+    def poner(self, titulo: str | None = None, detalle: str | None = None, valor: str | None = None,
+              color: str | None = None) -> None:
+        if titulo is not None:
+            self.titulo.setText(titulo)
+        if detalle is not None:
+            self.detalle.setText(detalle)
+            self.detalle.setVisible(bool(detalle))
+        if valor is not None:
+            self.valor.setText(valor)
+        if color is not None:
+            self.valor.setStyleSheet(f"color: {color};" if color else "")
+
+    def paintEvent(self, _):
+        from . import tema
+        p = QPainter(self)
+        if self.underMouse():
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(tema.SUPERFICIE_SUAVE))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(4, 1, -4, -1), 10, 10)
+        if not self.ultima:
+            p.setPen(QColor(tema.LINEA))
+            p.drawLine(14, self.height() - 1, self.width() - 14, self.height() - 1)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.pulsada.emit()
+        super().mouseReleaseEvent(e)
+
+
+class Lista(Tarjeta):
+    """Tarjeta con filas (FilaLista) una debajo de otra y separadores finos. `agregar(fila)`,
+    `limpiar()`, `filas`. Para listas largas o que se ordenan por columnas usa tabla()."""
+
+    def __init__(self, titulo: str = "", padre: QWidget | None = None):
+        super().__init__(relleno=6, padre=padre)
+        self.capa.setSpacing(0)
+        self.filas: list[FilaLista] = []
+        if titulo:
+            t = QLabel(titulo)
+            t.setObjectName("encabezado")
+            t.setContentsMargins(14, 10, 14, 6)
+            self.capa.addWidget(t)
+
+    def agregar(self, fila: FilaLista) -> FilaLista:
+        if self.filas:
+            self.filas[-1].ultima = False
+            self.filas[-1].update()
+        fila.ultima = True
+        self.filas.append(fila)
+        self.capa.addWidget(fila)
+        return fila
+
+    def limpiar(self) -> None:
+        for f in self.filas:
+            f.setParent(None)
+            f.deleteLater()
+        self.filas = []
 
 
 ICONOS = {"limpieza": "limpieza", "rendimiento": "rendimiento", "desinstalador": "desinstalador",
@@ -356,9 +748,26 @@ ICONOS = {"limpieza": "limpieza", "rendimiento": "rendimiento", "desinstalador":
           "espacio": "espacio", "equipo": "equipo"}
 
 
+ALTO_COMPACTO = 660        # alto de pagina (sin la barra de titulo) por debajo del cual todo se compacta
+
+
+class _VigiaAlto(QObject):
+    """Avisa a la Cabecera de una Pagina cuando la pagina pasa de alta a baja (o al reves). Es un
+    filtro aparte para no depender de que cada pagina llame a super().resizeEvent()."""
+
+    def __init__(self, pagina: "Pagina"):
+        super().__init__(pagina)
+        self.pagina = pagina
+
+    def eventFilter(self, obj, e):
+        if e.type() == e.Type.Resize:
+            self.pagina.cabecera.compactar(self.pagina.height() < ALTO_COMPACTO)
+        return False
+
+
 class Pagina(QWidget):
-    """Cabecera de la seccion (icono, titulo, explicacion y datos clave), una zona de contenido y
-    una barra de estado con avance. `seccion` da el color de todo lo de adentro (tema.SECCIONES)."""
+    """Cabecera de la seccion (mosaico pastel, titulo, explicacion y datos clave), una zona de
+    contenido (`self.capa`) y una barra de estado con avance. La seccion solo cambia el mosaico."""
 
     def __init__(self, titulo: str, subtitulo: str, seccion: str = "panel"):
         super().__init__()
@@ -366,13 +775,15 @@ class Pagina(QWidget):
         self.seccion = seccion
         self.setProperty("seccion", seccion)
         self.capa = QVBoxLayout(self)
-        self.capa.setContentsMargins(34, 2, 34, 20)
+        self.capa.setContentsMargins(24, 6, 24, 16)
         self.capa.setSpacing(12)
         self.cabecera = Cabecera(titulo, subtitulo, seccion, ICONOS.get(seccion, "panel"))
         self.capa.addWidget(self.cabecera)
         self.capa.addSpacing(2)
+        self.installEventFilter(_VigiaAlto(self))
 
         self.pie = QHBoxLayout()
+        self.pie.setContentsMargins(8, 0, 8, 0)
         self.estado = QLabel("")
         self.estado.setObjectName("estado")
         self.estado.setWordWrap(True)

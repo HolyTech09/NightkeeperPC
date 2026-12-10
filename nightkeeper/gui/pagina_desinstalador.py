@@ -1,28 +1,32 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt
 import math
 import os
 
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
-                               QStyledItemDelegate, QVBoxLayout)
+                               QSizePolicy, QStackedWidget, QStyledItemDelegate, QVBoxLayout)
 
 from ..core import desinstalador as des
 from ..core import monitor, perfil, rastreo, sistema
 from . import tema
-from .comunes import (ORDEN, Cabecera, Pagina, boton, celda, chip, en_fondo, informar, preguntar,
-                      tabla)
+from .comunes import (ORDEN, Cabecera, Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, chip,
+                      en_fondo, informar, preguntar, sin_marco, tabla)
 
 SECCION = "desinstalador"
-C1, C2, _SOBRE = tema.seccion(SECCION)
-CORAL_CLARO = QColor(C1).lighter(118).name()
-GRANDE = 1024 ** 3          # desde 1 GB el tamano se resalta en coral
+GRANDE = 1024 ** 3          # desde 1 GB el tamano va en negrita y la rayita en indigo pleno
+BAJO = 700                  # con un visor mas bajo que esto la pagina se compacta
+
+
+def _tam(n: int) -> str:
+    """Tamaño legible con coma decimal, como se escribe en español («8,3 GB»)."""
+    return sistema.tamano_legible(n).replace(".", ",")
 
 
 class _BarraTamano(QStyledItemDelegate):
-    """Pinta debajo del tamano una rayita coral proporcional a lo que ocupa el programa."""
+    """Pinta debajo del tamano una rayita indigo proporcional a lo que ocupa el programa."""
 
     def __init__(self, padre=None):
         super().__init__(padre)
@@ -35,25 +39,36 @@ class _BarraTamano(QStyledItemDelegate):
             return
         parte = max(0.04, math.sqrt(min(valor / self.maximo, 1.0)))   # raiz: los chicos tambien se ven
         r = option.rect.adjusted(10, 0, -10, 0)
+        r.setLeft(max(r.left(), r.right() - 96))          # rayita corta, pegada a la derecha
         ancho = r.width() * parte
-        barra = QRectF(r.right() - ancho, r.bottom() - 6, ancho, 3)
-        g = QLinearGradient(barra.topLeft(), barra.topRight())
-        g.setColorAt(0, tema.con_alfa(C2, 0.35))
-        g.setColorAt(1, tema.con_alfa(C1, 0.95 if valor >= GRANDE else 0.6))
+        barra = QRectF(r.right() - ancho, r.bottom() - 9, ancho, 3)
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(tema.con_alfa("#FFFFFF", 0.05))
+        painter.setBrush(QColor(tema.HUNDIDO))
         painter.drawRoundedRect(QRectF(r.left(), barra.top(), r.width(), 3), 1.5, 1.5)
-        painter.setBrush(g)
+        painter.setBrush(tema.con_alfa(tema.ACENTO, 1.0 if valor >= GRANDE else 0.45))
         painter.drawRoundedRect(barra, 1.5, 1.5)
         painter.restore()
+
 
 def _titulo_derecha(t, columna: int):
     """Alinea a la derecha el titulo de una columna de numeros, igual que sus valores."""
     item = t.horizontalHeaderItem(columna)
     if item is not None:
         item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+
+def _negrita(item):
+    f = QFont(item.font())
+    f.setWeight(QFont.DemiBold)
+    item.setFont(f)
+
+
+def _sin_marco(t):
+    """La tabla va dentro de una Tarjeta blanca: sin su propio filo ni esquinas."""
+    t.setObjectName("tablaEnTarjeta")
+    sin_marco(t)
 
 
 TIPOS_RESTO = {"carpeta": "Carpeta", "archivo": "Archivo", "registro": "Clave del registro", "acceso": "Acceso directo",
@@ -73,8 +88,6 @@ class DialogoRestos(QDialog):
                  rechazar: str = "No borrar nada", peligro: bool = True, nombre: str | None = None,
                  conservar: bool = False):
         super().__init__(padre)
-        # ventana aparte: no hereda la seccion de la pagina, se pone antes de crear los widgets
-        self.setProperty("seccion", SECCION)
         self.setWindowTitle(titulo)
         self.resize(1180, 640)
         self.restos = sorted(restos, key=lambda r: (r.programa.lower(), ORDEN_TIPO.get(r.tipo, 9)))
@@ -82,13 +95,14 @@ class DialogoRestos(QDialog):
         capa = QVBoxLayout(self)
         capa.setContentsMargins(20, 18, 20, 16)
         capa.setSpacing(12)
-        # cabecera con el mismo estilo que la pagina: basura para restos, escudo para la bitacora
+        # cabecera igual que la de la pagina: basura para restos, escudo para la bitacora
         self.cabecera = Cabecera(titulo, nota, SECCION, "basura" if peligro else "escudo")
         capa.addWidget(self.cabecera)
         self._etiqueta_peso = "se liberan" if peligro else "en disco"
         self.nombre = None
         if nombre is not None:
             fila = QHBoxLayout()
+            fila.setContentsMargins(8, 0, 8, 0)
             fila.addWidget(QLabel("Nombre del programa:"))
             self.nombre = QLineEdit(nombre)
             fila.addWidget(self.nombre, 1)
@@ -104,21 +118,19 @@ class DialogoRestos(QDialog):
             c = 0
             marcado = r.marcado if marcar is None else marcar
             if varios:
-                # la primera fila de cada programa va en coral y negrita, como encabezado del grupo
+                # la primera fila de cada programa va en negrita, como encabezado del grupo
                 nuevo = r.programa.lower() != anterior
                 anterior = r.programa.lower()
                 prog = celda(r.programa, check=marcado, tooltip=r.programa,
-                             color=CORAL_CLARO if nuevo else tema.TENUE)
+                             color="" if nuevo else tema.SECUNDARIO)
                 if nuevo:
-                    f = QFont(prog.font())
-                    f.setBold(True)
-                    prog.setFont(f)
+                    _negrita(prog)
                 self.t.setItem(i, c, prog)
                 c += 1
             tipo = celda(TIPOS_RESTO.get(r.tipo, r.tipo), check=None if varios else marcado)
             self.t.setItem(i, c, tipo)
             self.t.setItem(i, c + 1, celda(r.texto, tooltip=r.texto))
-            self.t.setItem(i, c + 2, celda(sistema.tamano_legible(r.tamano) if r.tamano else "—",
+            self.t.setItem(i, c + 2, celda(_tam(r.tamano) if r.tamano else "—",
                                            orden=r.tamano, derecha=True))
             self.t.setItem(i, c + 3, celda(r.texto_confianza, orden=-r.confianza, color=(
                 tema.ROJO, tema.AMBAR, tema.VERDE, tema.VERDE)[r.confianza],
@@ -132,12 +144,16 @@ class DialogoRestos(QDialog):
         if varios:
             cab.setSectionResizeMode(0, QHeaderView.Interactive)
             cab.resizeSection(0, 170)
-        capa.addWidget(self.t, 1)
+        _sin_marco(self.t)
+        caja = Tarjeta(relleno=4)
+        caja.capa.addWidget(self.t)
+        capa.addWidget(caja, 1)
 
         self.cuenta = QLabel("")
         self.cuenta.setObjectName("tenue")
         botones = QHBoxLayout()
-        todo, nada = boton("Marcar todo"), boton("Desmarcar todo")
+        botones.setContentsMargins(8, 0, 8, 0)
+        todo, nada = boton("Marcar todo", fantasma=True), boton("Desmarcar todo", fantasma=True)
         todo.clicked.connect(lambda: self._marcar(True))
         nada.clicked.connect(lambda: self._marcar(False))
         cancelar = boton(rechazar)
@@ -146,6 +162,7 @@ class DialogoRestos(QDialog):
         borrar.clicked.connect(self._aceptar)
         botones.addWidget(todo)
         botones.addWidget(nada)
+        botones.addSpacing(8)
         botones.addWidget(self.cuenta, 1)
         if conservar:
             b_cons = boton("Conservar los desmarcados")
@@ -165,11 +182,11 @@ class DialogoRestos(QDialog):
 
     def _contar(self):
         marcados = self._marcados()
-        self.cuenta.setText(f"   {len(marcados)} de {len(self.restos)} marcados")
+        self.cuenta.setText(f"{len(marcados)} de {len(self.restos)} marcados")
         peso = sum(r.tamano or 0 for r in marcados)
         self.cabecera.dato("marcados", f"{len(marcados)}/{len(self.restos)}", "marcados",
                            tooltip="Cuántos elementos se van a procesar de la lista")
-        self.cabecera.dato("peso", sistema.tamano_legible(peso) if peso else "—", self._etiqueta_peso,
+        self.cabecera.dato("peso", _tam(peso) if peso else "—", self._etiqueta_peso,
                            tooltip="Lo que ocupan en disco los elementos marcados (el registro casi "
                                    "no pesa)")
 
@@ -189,7 +206,7 @@ class DialogoRestos(QDialog):
                 del self.restos[i]
         self._contar()
         # despues de recontar, para que el aviso no se borre al instante
-        self.cuenta.setText(f"   {len(resto)} guardados en «conservar»")
+        self.cuenta.setText(f"{len(resto)} guardados en «conservar»")
 
     def _aceptar(self):
         self.elegidos = self._marcados()
@@ -197,67 +214,141 @@ class DialogoRestos(QDialog):
             self.accept()
 
 
+class _Dato(QFrame):
+    """Dato chico de la tarjeta de arriba: valor semibold de 22 px y una linea que lo explica."""
+
+    def __init__(self):
+        super().__init__()
+        c = QVBoxLayout(self)
+        c.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(0)
+        self.valor = QLabel("—")
+        self.valor.setFont(tema.fuente(tema.T_CIFRA_S, 600, -0.5))
+        self.texto = QLabel("")
+        self.texto.setObjectName("caption")
+        for l in (self.valor, self.texto):
+            l.setMinimumWidth(10)
+            l.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        c.addWidget(self.valor)
+        c.addWidget(self.texto)
+        self._completo = ""
+
+    def poner(self, valor: str, texto: str, color: str = "", tooltip: str = ""):
+        self.valor.setText(valor)
+        self.valor.setStyleSheet(f"color: {color};" if color else "")
+        self._completo = texto
+        self._recortar()
+        self.setToolTip(tooltip)
+
+    def _recortar(self):
+        fm = self.texto.fontMetrics()
+        self.texto.setText(fm.elidedText(self._completo, Qt.ElideRight, max(20, self.width())))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._recortar()
+
+
+def _icono_lupa():
+    from . import efectos
+    return efectos.icono("lupa", tema.SECUNDARIO, 16)
+
+
+def _raya() -> QFrame:
+    r = QFrame()
+    r.setObjectName("separadorDato")
+    r.setFixedWidth(1)
+    r.setFixedHeight(44)
+    return r
+
+
 class PaginaDesinstalador(Pagina):
     def __init__(self):
         super().__init__("Desinstalador",
-                         "Quita programas con su propio desinstalador y rastrea todo lo que dejan "
-                         "atrás.", seccion=SECCION)
+                         "Quita lo que ya no usas, con todo y lo que deja atrás.", seccion=SECCION)
         self.cabecera.subtitulo.setToolTip(
-            "Rastrea carpetas, accesos, claves del registro, servicios, tareas programadas, "
-            "componentes, tipos de archivo y reglas del firewall.")
+            "Usa el desinstalador de cada programa y luego rastrea carpetas, accesos, claves del "
+            "registro, servicios, tareas programadas, componentes, tipos de archivo y reglas del "
+            "firewall.")
         self.programas: list[des.Programa] = []
         self.apps: list[des.Programa] = []
         self.con_bitacora: set[str] = set()
         self.cargado = False
         self._leido = False
-        # datos clave: se llenan al leer la lista; «restos» solo cuando ya se rastreo algo
-        self.cabecera.dato("cuantos", "…", "programas")
-        self.cabecera.dato("peso", "…", "en disco",
-                           tooltip="Lo que dicen ocupar los programas de la lista")
+        self._fallo_lectura = False
+        self._bajo = None
+        self._estrecha = None
+        self._restos_vistos = 0
+        self._restos_info = None      # (cuantos, "hallados"/"quedan", tooltip) del ultimo rastreo
 
+        # ---- arriba: la cifra protagonista (lo que ocupan tus programas) y las herramientas
+        self.resumen_tarjeta = Tarjeta(relleno=20)
+        fila = QHBoxLayout()
+        fila.setSpacing(24)
+        self.cifra = Cifra("…", "Leyendo tus programas", tam=tema.T_CIFRA_L)
+        self.cifra.texto.setObjectName("caption")
+        self.cifra.texto.setWordWrap(False)
+        fila.addWidget(self.cifra)
+        self._rayas = [_raya(), _raya()]
+        self.d_mayor, self.d_extra = _Dato(), _Dato()
+        fila.addWidget(self._rayas[0], 0, Qt.AlignVCenter)
+        fila.addWidget(self.d_mayor, 1, Qt.AlignVCenter)
+        fila.addWidget(self._rayas[1], 0, Qt.AlignVCenter)
+        fila.addWidget(self.d_extra, 1, Qt.AlignVCenter)
+        self.b_monitor = boton("Instalar con monitor", icono="lupa")
+        self.b_monitor.setToolTip("Elige un instalador: NightkeeperPC graba todo lo que instala para "
+                                  "después poder quitarlo exacto")
+        self.b_viejos = boton("Restos de programas ya borrados", icono="basura")
+        self.b_viejos.setToolTip("Busca en toda la PC restos de programas que se desinstalaron mal "
+                                 "o hace tiempo")
+        fila.addStretch(0)            # sin datos chicos, los botones no se estiran
+        fila.addWidget(self.b_monitor, 0, Qt.AlignVCenter)
+        fila.addWidget(self.b_viejos, 0, Qt.AlignVCenter)
+        self.resumen_tarjeta.capa.addLayout(fila)
+        self._fila_resumen = fila
+        self.capa.addWidget(self.resumen_tarjeta)
+
+        # aviso mientras el monitor espera a que termine una instalacion
+        self.banda = Tarjeta(relleno=14, tinte=tema.ACENTO_TINTE, radio=16)
+        bl = QHBoxLayout()
+        bl.setSpacing(10)
+        self.banda_texto = QLabel("")
+        self.banda_texto.setWordWrap(True)
+        self.b_termino = boton("Ya terminó la instalación", principal=True)
+        self.b_cancelar_monitor = boton("Cancelar")
+        bl.addWidget(self.banda_texto, 1)
+        bl.addWidget(self.b_cancelar_monitor, 0, Qt.AlignVCenter)
+        bl.addWidget(self.b_termino, 0, Qt.AlignVCenter)
+        self.banda.capa.addLayout(bl)
+        self.banda.hide()
+        self.capa.addWidget(self.banda)
+        self.foto_antes = None
+        self.instalador = ""
+
+        # ---- la lista, en su tarjeta: filtros arriba, tabla y acciones abajo
+        self.lista_tarjeta = Tarjeta(relleno=14)
+        self.lista_tarjeta.capa.setSpacing(10)
         barra = QHBoxLayout()
+        barra.setSpacing(8)
         self.c_prog, self.c_apps = chip("Programas"), chip("Apps de la Tienda")
         self.c_prog.setChecked(True)
         grupo = QButtonGroup(self)
         grupo.addButton(self.c_prog)
         grupo.addButton(self.c_apps)
         self.buscar = QLineEdit()
-        self.buscar.setPlaceholderText("Buscar por nombre o editor…")
+        self.buscar.setPlaceholderText("Busca por nombre o editor")
         self.buscar.setClearButtonEnabled(True)
         self.buscar.setMinimumWidth(150)
-        self.b_viejos = boton("Restos de programas ya borrados")
-        self.b_viejos.setToolTip("Busca en toda la PC restos de programas que se desinstalaron mal "
-                                 "o hace tiempo")
-        self.b_actualizar = boton("Actualizar")
-        self.b_monitor = boton("Instalar con monitor")
-        self.b_monitor.setToolTip("Elige un instalador: NightkeeperPC graba todo lo que instala para "
-                                  "después poder quitarlo exacto")
+        self.buscar.addAction(_icono_lupa(), QLineEdit.LeadingPosition)
+        self.b_actualizar = boton("Actualizar", fantasma=True, icono="actualizar")
+        self.b_actualizar.setToolTip("Vuelve a leer la lista de programas")
         barra.addWidget(self.c_prog)
         barra.addWidget(self.c_apps)
-        barra.addSpacing(8)
+        barra.addSpacing(4)
         barra.addWidget(self.buscar, 1)
-        barra.addWidget(self.b_monitor)
-        barra.addWidget(self.b_viejos)
         barra.addWidget(self.b_actualizar)
-        self.capa.addLayout(barra)
+        self.lista_tarjeta.capa.addLayout(barra)
         self._barra = barra
-
-        # aviso mientras el monitor espera a que termine una instalacion
-        self.banda = QFrame()
-        self.banda.setObjectName("banda")
-        bl = QHBoxLayout(self.banda)
-        bl.setContentsMargins(16, 10, 10, 10)
-        self.banda_texto = QLabel("")
-        self.banda_texto.setWordWrap(True)
-        self.b_termino = boton("Ya terminó la instalación", principal=True)
-        self.b_cancelar_monitor = boton("Cancelar")
-        bl.addWidget(self.banda_texto, 1)
-        bl.addWidget(self.b_cancelar_monitor)
-        bl.addWidget(self.b_termino)
-        self.banda.hide()
-        self.capa.addWidget(self.banda)
-        self.foto_antes = None
-        self.instalador = ""
 
         self.t = tabla(["Nombre", "Editor", "Tamaño", "Instalado", "Versión"], estirar=0)
         self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -271,20 +362,33 @@ class PaginaDesinstalador(Pagina):
         cab.setSectionResizeMode(1, QHeaderView.Interactive)     # el editor no le gana al nombre
         cab.resizeSection(1, 260)
         _titulo_derecha(self.t, 2)
-        self.capa.addWidget(self.t, 1)
-        self._restos_vistos = 0
-        self._restos_info = None      # (cuantos, "hallados"/"quedan", tooltip) del ultimo rastreo
-        self._estrecha = None
+        _sin_marco(self.t)
         self._editor_a_mano = False   # si el usuario ya arrastro la columna «Editor», no se toca
         self._ajustando = False
         cab.sectionResized.connect(self._columna_movida)
 
+        # la tabla o, en su lugar, un estado amable (leyendo, vacio, sin coincidencias, fallo)
+        self.vacio = EstadoVacio("Leyendo tus programas…", "Esto tarda unos segundos.", mascota=72)
+        self.vacio.accion.connect(self._accion_vacio)
+        self.vista = QStackedWidget()
+        self.vista.addWidget(self.t)
+        self.vista.addWidget(self.vacio)
+        self.vista.setCurrentWidget(self.vacio)
+        self.lista_tarjeta.capa.addWidget(self.vista, 1)
+
+        sep = QFrame()
+        sep.setObjectName("separador")
+        self.lista_tarjeta.capa.addWidget(sep)
         acciones = QHBoxLayout()
+        acciones.setSpacing(8)
         self.resumen = QLabel("")
         self.resumen.setObjectName("tenue")
         self.resumen.setWordWrap(True)
+        self.resumen.setMinimumWidth(10)
+        self.resumen.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.b_restos = boton("Solo buscar restos")
-        self.b_forzar = boton("Desinstalación forzada")
+        self.b_restos.setToolTip("Busca lo que dejó el programa elegido, sin desinstalarlo")
+        self.b_forzar = boton("Desinstalación forzada", peligro=True)
         self.b_forzar.setToolTip("Para programas cuyo desinstalador no funciona o ya no existe: "
                                  "cierra el programa y borra todo lo suyo")
         self.b_desinstalar = boton("Desinstalar", principal=True)
@@ -292,8 +396,11 @@ class PaginaDesinstalador(Pagina):
         acciones.addWidget(self.b_restos)
         acciones.addWidget(self.b_forzar)
         acciones.addWidget(self.b_desinstalar)
-        self.capa.addLayout(acciones)
+        self.lista_tarjeta.capa.addLayout(acciones)
+        self.capa.addWidget(self.lista_tarjeta, 1)
+        self.capa.setSpacing(4)        # las tarjetas ya dejan el margen de su sombra
         self.terminar_capa()
+        self.estado.hide()
 
         self.c_prog.toggled.connect(lambda _: self._llenar())
         self.buscar.textChanged.connect(self._filtrar)
@@ -308,11 +415,14 @@ class PaginaDesinstalador(Pagina):
         self.t.doubleClicked.connect(lambda *_: self.desinstalar())
         self.t.customContextMenuRequested.connect(self._menu)
         self.t.itemSelectionChanged.connect(self._seleccion)
+        self._datos_resumen()
         self._seleccion()
 
+    # ------------------------------------------------------------ acomodo
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        # en ventana chica los botones de arriba usan textos cortos para que quepa el buscador
+        self._acomodar_alto()
+        # en ventana angosta los botones de arriba usan textos cortos
         estrecha = self.width() < self._ancho_textos_largos()
         if estrecha != self._estrecha:
             self._estrecha = estrecha
@@ -325,21 +435,50 @@ class PaginaDesinstalador(Pagina):
             self.c_apps.setToolTip("Apps de la Tienda de Microsoft" if estrecha else "")
             self.b_viejos.setText("Restos viejos" if estrecha else "Restos de programas ya borrados")
             self.b_monitor.setText("Monitor" if estrecha else "Instalar con monitor")
-            # la cabecera tambien se aprieta: menos datos y etiquetas cortas
-            self._datos_cabecera()
-            self._poner_restos()
+            self._datos_resumen()
+
+    def eventFilter(self, obj, e):
+        from PySide6.QtCore import QEvent
+        if obj is self.parentWidget() and e.type() == QEvent.Resize:
+            self._acomodar_alto()
+        return super().eventFilter(obj, e)
+
+    def _acomodar_alto(self):
+        """En ventanas bajas todo se aprieta para que la lista conserve sus filas. Se mira el alto
+        del visor (la pagina vive en un Desplazable), no el de la pagina."""
+        padre = self.parentWidget()
+        if padre is not None and not getattr(self, "_mirando_padre", False):
+            self._mirando_padre = True
+            padre.installEventFilter(self)
+        bajo = (padre.height() if padre is not None else self.height()) < BAJO
+        if bajo == self._bajo:
+            return
+        self._bajo = bajo
+        self.layout().setContentsMargins(24, 2 if bajo else 6, 24, 6 if bajo else 12)
+        izq, arr, der, ab = tema.SOMBRA_MARGEN
+        v, h = (10, 16) if bajo else (20, 22)
+        self.resumen_tarjeta.capa.setContentsMargins(izq + h, arr + v, der + h, ab + v)
+        self.cifra.valor.setFont(tema.fuente(tema.T_CIFRA_M if bajo else tema.T_CIFRA_L, 600,
+                                             -0.5 if bajo else -1.5))
+        self.cifra.layout().setSpacing(0 if bajo else 4)
+        for r in self._rayas:
+            r.setFixedHeight(36 if bajo else 44)
+        self.lista_tarjeta.relleno(10 if bajo else 14)
+        self.lista_tarjeta.capa.setSpacing(6 if bajo else 10)
+        self.vacio.poner_mascota(0 if bajo else 72)
 
     def _ancho_textos_largos(self) -> int:
-        """Lo que mide la barra de arriba con los textos largos (con el buscador en su minimo):
-        con menos ancho que eso se usan los cortos. Se mide con la letra real, no a ojo."""
+        """Lo que mide la tarjeta de arriba con los textos largos (los datos chicos con un minimo
+        de 140 px): con menos ancho que eso se usan los cortos. Se mide con la letra real."""
         extra = 0
-        for w, largo in ((self.c_apps, "Apps de la Tienda"),
-                         (self.b_viejos, "Restos de programas ya borrados"),
+        for w, largo in ((self.b_viejos, "Restos de programas ya borrados"),
                          (self.b_monitor, "Instalar con monitor")):
             fm = w.fontMetrics()
             extra += fm.horizontalAdvance(largo) - fm.horizontalAdvance(w.text())
         m = self.capa.contentsMargins()
-        return self._barra.minimumSize().width() + extra + m.left() + m.right()
+        r = self.resumen_tarjeta.capa.contentsMargins()
+        return (self._fila_resumen.minimumSize().width() + extra + 2 * 140
+                + m.left() + m.right() + r.left() + r.right())
 
     def _columna_movida(self, columna, _viejo, _nuevo):
         if columna == 1 and not self._ajustando:
@@ -351,10 +490,23 @@ class PaginaDesinstalador(Pagina):
             self.cargado = True
             self.cargar()
 
+    # la linea de estado de abajo solo ocupa lugar cuando dice algo
+    def ocupado(self, texto: str) -> None:
+        super().ocupado(texto)
+        self.estado.show()
+
+    def libre(self, texto: str = "") -> None:
+        super().libre(texto)
+        self.estado.setVisible(bool(texto))
+
     # ------------------------------------------------------------ lista
     def cargar(self):
         self.ocupado("Leyendo programas instalados…")
         self.b_actualizar.setEnabled(False)
+        if not self._leido:
+            self._fallo_lectura = False
+            self.vacio.poner("Leyendo tus programas…", "Esto tarda unos segundos.", "")
+            self.vista.setCurrentWidget(self.vacio)
 
         def trabajo(_):
             progs = des.listar_programas()
@@ -372,12 +524,16 @@ class PaginaDesinstalador(Pagina):
     def _cargado(self, datos):
         self.programas, self.apps, self.con_bitacora = datos
         self._leido = True
+        self._fallo_lectura = False
         self.b_actualizar.setEnabled(True)
         self.libre("")
         self._llenar()
 
     def _lista_actual(self) -> list[des.Programa]:
         return self.programas if self.c_prog.isChecked() else self.apps
+
+    def _vigilado(self, p) -> bool:
+        return p.clave.lower() in self.con_bitacora or p.nombre.lower() in self.con_bitacora
 
     def _llenar(self):
         lista = self._lista_actual()
@@ -386,119 +542,147 @@ class PaginaDesinstalador(Pagina):
         self.t.setRowCount(len(lista))
         self.barra_tamano.maximo = max((p.tamano for p in lista), default=0) or 1
         for i, p in enumerate(lista):
-            con_bitacora = p.clave.lower() in self.con_bitacora or p.nombre.lower() in self.con_bitacora
+            con_bitacora = self._vigilado(p)
             nombre = celda(("◉  " if con_bitacora else "") + p.nombre,
                            tooltip=("Instalado con el monitor: se sabe exactamente qué quitar\n"
                                     if con_bitacora else "") + (p.ubicacion or p.nombre),
-                           color=CORAL_CLARO if con_bitacora else "")
+                           color=tema.ACENTO if con_bitacora else "")
             nombre.setData(ORDEN, p.nombre.lower())     # el ◉ no debe mandarlos al final al ordenar
             nombre.setData(Qt.UserRole, p)
             self.t.setItem(i, 0, nombre)
-            self.t.setItem(i, 1, celda(p.editor, tooltip=p.editor))
+            self.t.setItem(i, 1, celda(p.editor, tooltip=p.editor, color=tema.SECUNDARIO))
             grande = p.tamano >= GRANDE
-            self.t.setItem(i, 2, celda(sistema.tamano_legible(p.tamano) if p.tamano else "—",
-                                       orden=p.tamano, derecha=True,
-                                       color=CORAL_CLARO if grande else "",
-                                       tooltip="Ocupa más de 1 GB" if grande else ""))
-            self.t.setItem(i, 3, celda(p.fecha or "—", orden=p.fecha or ""))
-            self.t.setItem(i, 4, celda(p.version))
+            tamano = celda(_tam(p.tamano) if p.tamano else "—", orden=p.tamano, derecha=True,
+                           color="" if p.tamano else tema.SECUNDARIO,
+                           tooltip="Ocupa más de 1 GB" if grande else "")
+            if grande:
+                _negrita(tamano)
+            self.t.setItem(i, 2, tamano)
+            self.t.setItem(i, 3, celda(p.fecha or "—", orden=p.fecha or "", color=tema.SECUNDARIO))
+            self.t.setItem(i, 4, celda(p.version, color=tema.SECUNDARIO))
         self.t.setSortingEnabled(True)
-        self.t.sortItems(0, Qt.AscendingOrder)
+        # lo que mas ocupa primero: es lo que conviene revisar
+        self.t.sortItems(2, Qt.DescendingOrder)
         self._filtrar(self.buscar.text())
         self._seleccion()
-        self._datos_cabecera()
+        self._datos_resumen()
 
-    def _dato(self, clave: str, valor: str, etiqueta: str, color: str = "", tooltip: str = ""):
-        """cabecera.dato que ademas reserva el ancho de la etiqueta, para que en ventana chica
-        no se corte por la izquierda."""
-        self.cabecera.dato(clave, valor, etiqueta, color=color, tooltip=tooltip)
-        self._ver_dato(clave, True)
-        e = self.cabecera.datos[clave][1]
-        e.ensurePolished()            # para medir con la letra de la hoja de estilo, no la default
-        e.setMinimumWidth(e.fontMetrics().horizontalAdvance(e.text()) + 4)
-
-    def _datos_cabecera(self):
-        if not self._leido:          # todavia se ve «…» mientras se lee la lista
+    def _datos_resumen(self):
+        """Llena la tarjeta de arriba: lo que ocupan, el mas pesado y restos o bitacoras."""
+        if not self._leido:
+            if self._fallo_lectura:
+                self.cifra.poner("—", "No pude leer tus programas")
+            else:
+                self.cifra.poner("…", "Leyendo tus programas")
+            self._ver_datos(False, False)
             return
         lista = self._lista_actual()
-        total = sum(p.tamano for p in lista)
         programas = self.c_prog.isChecked()
-        self._dato("cuantos", str(len(lista)), "programas" if programas else "apps",
-                   tooltip="Programas instalados en la PC" if programas
-                   else "Apps instaladas desde la Tienda de Microsoft")
-        self._dato("peso", sistema.tamano_legible(total) if total else "—", "en disco",
-                   tooltip="Lo que dicen ocupar los programas de la lista")
-        # en ventana chica no cabe: el ◉ de la lista ya lo dice
-        if programas and self.con_bitacora and not self._estrecha:
-            vigilados = sum(1 for p in lista if p.clave.lower() in self.con_bitacora
-                            or p.nombre.lower() in self.con_bitacora)
-            if vigilados:
-                self._dato("monitor", str(vigilados), "con bitácora", color=tema.TEXTO,
-                           tooltip="Instalados con el monitor (◉): se sabe exacto qué quitar")
-                return
-        self.cabecera.quitar_dato("monitor")
-        self._ver_dato("monitor", False)
+        tipo = "programas" if programas else "apps"
+        total = sum(p.tamano for p in lista)
+        n = len(lista)
+        if total:
+            self.cifra.poner(_tam(total), f"ocupan tus {n} {tipo}" if n != 1 else f"ocupa tu único "
+                             f"{tipo[:-1]}")
+        else:
+            self.cifra.poner(str(n), "programas instalados" if programas else "apps de la Tienda")
+        self.cifra.setToolTip("Lo que dicen ocupar los programas de la lista" if total else "")
+
+        mayor = max(lista, key=lambda p: p.tamano, default=None)
+        hay_mayor = mayor is not None and mayor.tamano > 0
+        if hay_mayor:
+            self.d_mayor.poner(_tam(mayor.tamano), f"El que más ocupa: {mayor.nombre}",
+                               tooltip=f"El que más ocupa: {mayor.nombre}")
+        # sin programas no hay nada que contar a un lado (salvo los restos del ultimo rastreo)
+        self._ver_datos(hay_mayor, bool(lista) or self._restos_info is not None)
+
+        if self._restos_info is not None:
+            cuantos, palabra, tooltip = self._restos_info
+            self.d_extra.poner(str(cuantos), "Restos " + palabra + " en el último rastreo"
+                               if not self._estrecha else "Restos " + palabra,
+                               color="" if cuantos else tema.VERDE, tooltip=tooltip)
+            return
+        vigilados = sum(1 for p in lista if self._vigilado(p)) if programas else 0
+        if vigilados:
+            self.d_extra.poner(str(vigilados), "Con bitácora del monitor (◉)",
+                               tooltip="Instalados con el monitor: se sabe exacto qué quitar")
+            return
+        grandes = sum(1 for p in lista if p.tamano >= GRANDE)
+        self.d_extra.poner(str(grandes), "Pasan de 1 GB",
+                           tooltip=f"{tipo.capitalize()} que ocupan más de 1 GB")
+
+    def _ver_datos(self, mayor: bool, extra: bool):
+        self.d_mayor.setVisible(mayor)
+        self._rayas[0].setVisible(mayor)
+        self.d_extra.setVisible(extra)
+        self._rayas[1].setVisible(extra)
 
     def _poner_restos(self):
         """Pinta el dato de restos del ultimo rastreo (si ya hubo alguno)."""
-        if self._restos_info is None:
-            return
-        n, palabra, tooltip = self._restos_info
-        self._dato("restos", str(n), "restos" if self._estrecha else f"restos {palabra}",
-                   color="" if n else tema.VERDE, tooltip=tooltip)
-
-    def _ver_dato(self, clave: str, visible: bool):
-        """Muestra u oculta un dato de la cabecera junto con su rayita separadora, para que no
-        quede un hueco en medio cuando ese dato no aplica."""
-        par = self.cabecera.datos.get(clave)
-        if not par:
-            return
-        zona = self.cabecera.zona_datos
-        for i in range(zona.count()):
-            caja = zona.itemAt(i).layout()
-            if caja is not None and caja.indexOf(par[0]) >= 0:
-                for w in par:
-                    w.setVisible(visible)
-                j = i - 1 if i > 0 else i + 1          # su separador (el primero no tiene antes)
-                sep = zona.itemAt(j).widget() if 0 <= j < zona.count() else None
-                if sep is not None:
-                    sep.setVisible(visible)
-                return
+        self._datos_resumen()
 
     def _anotar_restos(self, restos):
-        """Pone en la cabecera cuántos restos dejó el ultimo rastreo."""
+        """Anota cuántos restos dejó el ultimo rastreo."""
         self._restos_vistos = len(restos)
         peso = sum(r.tamano or 0 for r in restos)
         self._restos_info = (len(restos), "hallados", "Hallados en el último rastreo" + (
-            f" · ocupan {sistema.tamano_legible(peso)}" if peso else ""))
+            f" · ocupan {_tam(peso)}" if peso else ""))
         self._poner_restos()
 
     def _filtrar(self, texto: str):
         texto = texto.lower().strip()
+        visibles = 0
         for i in range(self.t.rowCount()):
             p = self.t.item(i, 0).data(Qt.UserRole)
             visible = not texto or texto in p.nombre.lower() or texto in p.editor.lower()
             self.t.setRowHidden(i, not visible)
+            visibles += visible
+        self._estado_lista(visibles, texto)
+        self._seleccion()          # lo elegido que quedo oculto ya no cuenta
+
+    def _estado_lista(self, visibles: int, texto: str):
+        """La tabla o, si no hay nada que mostrar, un estado amable con el buho."""
+        if not self._leido:
+            return
+        if visibles:
+            self.vista.setCurrentWidget(self.t)
+            return
+        if texto:
+            self.vacio.poner(f"Nada coincide con «{texto}»", "Prueba con otro nombre o con el editor.",
+                             "Borrar la búsqueda")
+        elif self.c_prog.isChecked():
+            self.vacio.poner("No encontré programas instalados",
+                             "Si acabas de instalar algo, vuelve a leer la lista.", "Actualizar")
+        else:
+            self.vacio.poner("No hay apps de la Tienda",
+                             "No encontré apps de la Tienda de Microsoft en esta PC.", "")
+        self.vista.setCurrentWidget(self.vacio)
+
+    def _accion_vacio(self):
+        if self.buscar.text().strip():
+            self.buscar.clear()
+        else:
+            self.cargar()
 
     def _elegidos(self) -> list[des.Programa]:
         filas = sorted({ix.row() for ix in self.t.selectionModel().selectedRows()})
         return [self.t.item(f, 0).data(Qt.UserRole) for f in filas if not self.t.isRowHidden(f)]
 
     def _seleccion(self):
-        n = len(self._elegidos())
+        elegidos = self._elegidos()
+        n = len(elegidos)
         self.b_desinstalar.setEnabled(n >= 1)
         self.b_desinstalar.setText(f"Desinstalar {n} programas" if n > 1 else "Desinstalar")
         self.b_restos.setEnabled(n == 1)
         self.b_forzar.setEnabled(n == 1 and self.c_prog.isChecked())
-        lista = self._lista_actual()
-        total = sum(p.tamano for p in lista)
-        tipo = "programas" if self.c_prog.isChecked() else "apps"
-        texto = f"{len(lista)} {tipo}" + (f" · {sistema.tamano_legible(total)}" if total else "")
-        if n > 1:
-            peso = sum(p.tamano for p in self._elegidos())
-            texto += f" · {n} seleccionados" + (f" ({sistema.tamano_legible(peso)})" if peso else "")
+        if n == 1:
+            p = elegidos[0]
+            texto = p.nombre + (f" · {_tam(p.tamano)}" if p.tamano else "")
+        elif n > 1:
+            peso = sum(p.tamano for p in elegidos)
+            texto = f"{n} seleccionados" + (f" · {_tam(peso)}" if peso else "")
         else:
-            texto += " · Ctrl+clic o Mayús+clic para elegir varios"
+            texto = "Elige uno para desinstalarlo (Ctrl+clic para varios)."
         self.resumen.setText(texto)
 
     def _menu(self, pos):
@@ -527,8 +711,12 @@ class PaginaDesinstalador(Pagina):
     def _fallo(self, texto):
         self._bloquear(False)
         if not self._leido:           # no se pudo leer la lista: que no se quede en «…»
-            self.cabecera.dato("cuantos", "—", "programas")
-            self.cabecera.dato("peso", "—", "en disco")
+            self._fallo_lectura = True
+            self._datos_resumen()
+            self.vacio.poner("No pude leer tus programas",
+                             "Algo falló al leer la lista. Puedes intentarlo otra vez.",
+                             "Reintentar")
+            self.vista.setCurrentWidget(self.vacio)
         self.mostrar_fallo(texto)
 
     # ------------------------------------------------------------ desinstalar (uno o varios)

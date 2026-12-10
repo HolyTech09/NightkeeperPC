@@ -1,7 +1,11 @@
 """Espacio en disco: qué carpetas y archivos llenan un disco (como WizTree o TreeSize).
 
 Solo lee hasta que el usuario pide mandar algo a la papelera, y eso pasa por la papelera de
-Windows (se puede recuperar) y se niega con las carpetas del sistema y de programas."""
+Windows (se puede recuperar) y se niega con las carpetas del sistema y de programas.
+
+Aspecto «Bento amable»: arriba una tarjeta con la cifra protagonista (lo libre del disco antes de
+analizar; lo que ocupa lo analizado después) y la barra de uso del disco; abajo una tarjeta blanca
+con las tres vistas (carpetas, archivos grandes, grandes y viejos) y las acciones."""
 from __future__ import annotations
 
 import os
@@ -9,30 +13,29 @@ import shutil
 import threading
 import time
 
-from PySide6.QtCore import QAbstractItemModel, QModelIndex, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPalette
+from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPalette
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QComboBox, QFileDialog,
-                               QHBoxLayout, QHeaderView, QLabel, QProgressBar, QSpinBox,
-                               QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
-                               QTreeView, QVBoxLayout, QWidget)
+                               QFrame, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QSizePolicy,
+                               QSpinBox, QStackedWidget, QStyle, QStyledItemDelegate,
+                               QStyleOptionViewItem, QTreeView, QVBoxLayout, QWidget)
 
 from ..core import espacio, sistema
 from . import efectos, tema
-from .comunes import ORDEN, Pagina, boton, celda, chip, en_fondo, informar, preguntar, tabla
+from .comunes import (ORDEN, Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, chip, en_fondo,
+                      informar, preguntar, sin_marco, tabla)
 
 FRACCION = Qt.UserRole + 7        # 0..1: largo de la barrita de tamaño
 MOTIVO = Qt.UserRole + 8          # por qué no se puede mandar a la papelera ("" si se puede)
 ELEGIR = "__elegir__"
 MAX_FILAS = 500
 ICONO = "espacio"
-
-
-def _colores() -> tuple[str, str, str]:
-    return tema.seccion("espacio")
+ALTO_BAJO = 700                   # con el visor más bajo que esto, la página se compacta
 
 
 def _legible(n: int) -> str:
-    return sistema.tamano_legible(max(0, n))
+    """Tamaño con coma decimal, como se escribe en español («8,3 GB»)."""
+    return sistema.tamano_legible(max(0, n)).replace(".", ",")
 
 
 def _numero(n: int) -> str:
@@ -55,9 +58,13 @@ def _hace(t: float) -> str:
     return f"hace {anios} año{'s' if anios != 1 else ''}"
 
 
+def _nombre_disco(d: espacio.Disco) -> str:
+    return f"{d.etiqueta or ('USB' if d.extraible else 'Disco local')} ({d.raiz.rstrip(chr(92))})"
+
+
 # ---------------------------------------------------------------- barrita de tamaño
 class _Barra(QStyledItemDelegate):
-    """Pinta una barrita proporcional detrás del texto (FRACCION 0..1) con el color de la sección."""
+    """Pinta una barrita proporcional debajo del texto (FRACCION 0..1), índigo sobre pista clara."""
 
     def paint(self, p: QPainter, opcion, indice):
         frac = indice.data(FRACCION)
@@ -69,29 +76,31 @@ class _Barra(QStyledItemDelegate):
         op.text = ""
         estilo = op.widget.style() if op.widget else QApplication.style()
         estilo.drawControl(QStyle.CE_ItemViewItem, op, p, op.widget)
-        c1, c2, _ = _colores()
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         p.setClipRect(op.rect)
-        r = op.rect.adjusted(8, 0, -8, 0)
-        alto = 6
-        pista = QRectF(r.left(), r.bottom() - alto - 5, r.width(), alto)
+        r = op.rect.adjusted(10, 0, -10, 0)
+        alto = 4
+        pista = QRectF(r.left(), r.bottom() - alto - 9, r.width(), alto)
         p.setPen(Qt.NoPen)
-        p.setBrush(tema.con_alfa("#FFFFFF", 0.06))
-        p.drawRoundedRect(pista, 3, 3)
+        p.setBrush(QColor(tema.HUNDIDO))
+        p.drawRoundedRect(pista, 2, 2)
         if frac > 0:
-            lleno = QRectF(pista.left(), pista.top(), max(3.0, pista.width() * min(1.0, frac)), alto)
-            p.setBrush(tema.con_alfa(c1, 0.85))
-            p.drawRoundedRect(lleno, 3, 3)
-        p.setPen(op.palette.text().color() if not indice.data(Qt.ForegroundRole)
-                 else indice.data(Qt.ForegroundRole))
+            lleno = QRectF(pista.left(), pista.top(), max(4.0, pista.width() * min(1.0, frac)), alto)
+            p.setBrush(QColor(tema.ACENTO))
+            p.drawRoundedRect(lleno, 2, 2)
+        color = indice.data(Qt.ForegroundRole)
+        p.setPen(color if color is not None else QColor(tema.TEXTO))
+        fuente = indice.data(Qt.FontRole)
+        if fuente is not None:
+            p.setFont(fuente)
         alin = indice.data(Qt.TextAlignmentRole) or (Qt.AlignLeft | Qt.AlignVCenter)
-        p.drawText(r.adjusted(0, 0, 0, -alto - 4), int(alin), texto)
+        p.drawText(r.adjusted(0, 0, 0, -alto - 8), int(alin), texto)
         p.restore()
 
     def sizeHint(self, opcion, indice):
         base = super().sizeHint(opcion, indice)
-        return QSize(max(base.width() + 16, 96), max(base.height(), 34))
+        return QSize(max(base.width() + 20, 96), max(base.height(), 44))
 
 
 # ---------------------------------------------------------------- árbol
@@ -101,6 +110,8 @@ class _ModeloArbol(QAbstractItemModel):
     def __init__(self, padre=None):
         super().__init__(padre)
         self.res: espacio.Resultado | None = None
+        self._negrita = QFont()
+        self._negrita.setWeight(QFont.DemiBold)
 
     def poner(self, res: espacio.Resultado | None):
         self.beginResetModel()
@@ -149,6 +160,8 @@ class _ModeloArbol(QAbstractItemModel):
             return self.COLUMNAS[seccion]
         if orientacion == Qt.Horizontal and rol == Qt.ToolTipRole and seccion == 2:
             return "Cuánto ocupa dentro de la carpeta que la contiene."
+        if orientacion == Qt.Horizontal and rol == Qt.TextAlignmentRole and seccion in (1, 3, 4):
+            return int(Qt.AlignRight | Qt.AlignVCenter)
         return None
 
     def indice_de(self, nodo: espacio.Nodo, col: int = 0) -> QModelIndex:
@@ -166,7 +179,7 @@ class _ModeloArbol(QAbstractItemModel):
             if col == 1:
                 return _legible(n.tamano)
             if col == 2:
-                return f"{n.porcentaje():.1f} %" if n.padre is not None else "100 %"
+                return f"{n.porcentaje():.1f} %".replace(".", ",") if n.padre is not None else "100 %"
             if col == 3:
                 return _numero(n.archivos)
             if col == 4:
@@ -177,9 +190,11 @@ class _ModeloArbol(QAbstractItemModel):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         elif rol == Qt.ForegroundRole:
             if n.sueltos or n.sin_acceso:
-                return QColor(tema.TENUE)
-            if col == 1 and n.padre is not None and n.porcentaje() >= 25:
-                return QColor(_colores()[0])
+                return QColor(tema.SECUNDARIO)
+        elif rol == Qt.FontRole:
+            # lo que pesa una cuarta parte o más de su carpeta va en semibold (sin color de sección)
+            if col == 1 and n.padre is not None and n.porcentaje() >= 25 and not n.sueltos:
+                return self._negrita
         elif rol == Qt.ToolTipRole:
             if n.sueltos:
                 return f"Archivos que están directo en {n.ruta} (no en una subcarpeta)."
@@ -212,17 +227,58 @@ class _ModeloArbol(QAbstractItemModel):
             nodo = nodo.padre
 
 
-# ---------------------------------------------------------------- aviso grande (vacío / cargando / error)
+# ---------------------------------------------------------------- barra de uso del disco
+class _BarraDisco(QWidget):
+    """Barra de 10 px: lo usado del disco en índigo (ámbar si queda poco) sobre la pista clara."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(10)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.frac = 0.0
+        self.color = tema.ACENTO
+
+    def poner(self, frac: float, color: str) -> None:
+        self.frac = max(0.0, min(1.0, frac))
+        self.color = color
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect())
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(tema.HUNDIDO))
+        p.drawRoundedRect(r, 5, 5)
+        if self.frac > 0:
+            p.setBrush(QColor(self.color))
+            p.drawRoundedRect(QRectF(r.left(), r.top(), max(10.0, r.width() * self.frac), r.height()), 5, 5)
+
+
+# ---------------------------------------------------------------- estados de la zona de contenido
+class _Vacio(EstadoVacio):
+    """EstadoVacio con el búho que se lo guarda cuando la zona es bajita (ventana mínima)."""
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        bajo = self.height() < 250
+        self.mascota.setVisible(not bajo)
+        m = 8 if bajo else 24
+        self.layout().setContentsMargins(m, m, m, m)
+
+
 class _Aviso(QWidget):
+    """Analizando (con el avance real) o no se pudo: mosaico, título, una línea y la ruta."""
+
     def __init__(self):
         super().__init__()
         capa = QVBoxLayout(self)
         capa.setAlignment(Qt.AlignCenter)
-        capa.setSpacing(8)
+        capa.setSpacing(6)
         self.icono = QLabel()
         self.icono.setAlignment(Qt.AlignCenter)
         self.titulo = QLabel()
-        self.titulo.setObjectName("total")
+        self.titulo.setObjectName("encabezado")
         self.titulo.setAlignment(Qt.AlignCenter)
         self.texto = QLabel()
         self.texto.setObjectName("tenue")
@@ -231,61 +287,58 @@ class _Aviso(QWidget):
         self.texto.setFixedWidth(460)
         self.barra = QProgressBar()
         self.barra.setTextVisible(False)
-        self.barra.setFixedWidth(320)
+        self.barra.setRange(0, 1000)
+        self.barra.setFixedWidth(340)
         self.barra.hide()
         self.ruta = QLabel()
         self.ruta.setObjectName("tenue")
         self.ruta.setAlignment(Qt.AlignCenter)
         self.ruta.setFixedWidth(460)
         capa.addWidget(self.icono, 0, Qt.AlignHCenter)
-        capa.addSpacing(4)
+        capa.addSpacing(6)
         capa.addWidget(self.titulo, 0, Qt.AlignHCenter)
         capa.addWidget(self.texto, 0, Qt.AlignHCenter)
-        capa.addSpacing(6)
+        capa.addSpacing(8)
         capa.addWidget(self.barra, 0, Qt.AlignHCenter)
         capa.addWidget(self.ruta, 0, Qt.AlignHCenter)
 
-    def poner(self, icono: str, titulo: str, texto: str, avance: float | None = None,
-              ruta: str = "", error: bool = False):
-        c1, c2, _ = _colores()
+    def poner(self, titulo: str, texto: str, avance: float | None = None, ruta: str = "",
+              error: bool = False):
+        """avance: 0..1 = avance real; None o < 0 = no se sabe cuánto falta (sin barra)."""
         if error:
-            c1, c2 = tema.ROJO, "#BE185D"
-        self.icono.setPixmap(efectos.mosaico(icono, c1, c2, 64))
+            self.icono.setPixmap(efectos.mosaico("aviso", tema.ERROR_TEXTO, tema.ERROR_TINTE, 56))
+        else:
+            self.icono.setPixmap(efectos.mosaico(ICONO, tam=56))
         self.titulo.setText(titulo)
         self.texto.setText(texto)
-        if avance is None:
-            self.barra.hide()
-        else:
-            self.barra.show()
-            if avance < 0:
-                self.barra.setRange(0, 0)
-            else:
-                self.barra.setRange(0, 1000)
-                self.barra.setValue(int(avance * 1000))
+        self.barra.setVisible(avance is not None and avance >= 0)
+        if avance is not None and avance >= 0:
+            self.barra.setValue(int(avance * 1000))
         self._ruta(ruta)
 
     def avanzar(self, texto: str, avance: float, ruta: str):
         """Solo cambia los números (sin volver a pintar el icono): llega varias veces por segundo."""
         self.texto.setText(texto)
-        if avance >= 0 and self.barra.maximum() > 0:
+        if avance >= 0 and self.barra.isVisibleTo(self):
             self.barra.setValue(int(avance * 1000))
         self._ruta(ruta)
 
     def _ruta(self, ruta: str):
         self.ruta.setText(self.ruta.fontMetrics().elidedText(ruta, Qt.ElideMiddle, 450))
         self.ruta.setToolTip(ruta)
+        self.ruta.setVisible(bool(ruta))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self.icono.setVisible(self.height() > 230)     # en ventanas bajitas solo el texto
+        self.icono.setVisible(self.height() > 230)     # en zonas bajitas solo el texto
 
 
 # ---------------------------------------------------------------- página
 class PaginaEspacio(Pagina):
     def __init__(self):
         super().__init__("Espacio en disco",
-                         "Qué carpetas y archivos llenan tu disco. Solo lee: lo que tú elijas "
-                         "quitar va a la papelera.", seccion="espacio")
+                         "Mira qué llena tu disco. Aquí solo se lee: lo que tú elijas quitar va a "
+                         "la papelera.", seccion="espacio")
         self.res: espacio.Resultado | None = None
         self.discos: dict[str, espacio.Disco] = {}
         self.analizando = False
@@ -294,30 +347,61 @@ class PaginaEspacio(Pagina):
         self._turno = 0
         self._origen = ""
         self._cargado = False
-        c1, _, _ = _colores()
+        self._bajo: bool | None = None
+        self._total_viejos = 0
 
-        # --- origen
-        fila = QHBoxLayout()
-        fila.setSpacing(10)
+        tarjetas = QVBoxLayout()
+        tarjetas.setSpacing(0)            # las tarjetas ya dejan su margen de sombra (16 px visibles)
+
+        # --- tarjeta protagonista: la cifra, la barra del disco y qué analizar
+        self.heroe = Tarjeta(relleno=24)
+        self.heroe.capa.setSpacing(14)
+        arriba = QHBoxLayout()
+        arriba.setSpacing(12)
+        self.cifra = Cifra("–", "Leyendo tus discos…", tam=tema.T_CIFRA_XL)
+        self.cifra.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.cifra.texto.setMinimumWidth(200)
+        arriba.addWidget(self.cifra, 1, Qt.AlignVCenter)
         self.origen = QComboBox()
-        self.origen.setMinimumWidth(240)
-        self.origen.setMaximumWidth(380)
+        self.origen.setMinimumWidth(270)
+        self.origen.setMaximumWidth(340)
         self.origen.setToolTip("El disco o la carpeta que quieres revisar.")
         self.origen.setAccessibleName("Qué analizar")
         self._poner_origenes([])
         self.origen.activated.connect(self._origen_elegido)
-        self.b_analizar = boton("Analizar", principal=True)
-        self.b_analizar.setMinimumWidth(120)
+        self.b_analizar = boton("Analizar", principal=True, icono="lupa")
+        self.b_analizar.setMinimumWidth(124)
         self.b_analizar.clicked.connect(self._analizar_o_detener)
-        self.b_carpeta = boton("Elegir carpeta…")
+        self.b_carpeta = boton("Elegir carpeta…", icono="carpeta")
         self.b_carpeta.clicked.connect(self._elegir_carpeta)
-        fila.addWidget(self.origen, 1)
-        fila.addWidget(self.b_analizar)
-        fila.addWidget(self.b_carpeta)
-        fila.addStretch(0)
-        self.capa.addLayout(fila)
+        arriba.addWidget(self.origen, 0, Qt.AlignVCenter)
+        arriba.addWidget(self.b_analizar, 0, Qt.AlignVCenter)
+        arriba.addWidget(self.b_carpeta, 0, Qt.AlignVCenter)
+        self.heroe.capa.addLayout(arriba)
 
-        # --- vistas
+        self.zona_barra = QWidget()
+        zb = QVBoxLayout(self.zona_barra)
+        zb.setContentsMargins(0, 0, 0, 0)
+        zb.setSpacing(8)
+        self.barra_disco = _BarraDisco()
+        zb.addWidget(self.barra_disco)
+        leyenda = QHBoxLayout()
+        leyenda.setSpacing(12)
+        self.leyenda = QLabel("")
+        self.leyenda.setObjectName("tenue")
+        self.b_viejos = boton("", fantasma=True)
+        self.b_viejos.setToolTip("Archivos grandes que nadie cambia desde hace meses.")
+        self.b_viejos.clicked.connect(lambda: self.c_viejos.click())
+        self.b_viejos.hide()
+        leyenda.addWidget(self.leyenda, 1)
+        leyenda.addWidget(self.b_viejos)
+        zb.addLayout(leyenda)
+        self.heroe.capa.addWidget(self.zona_barra)
+        tarjetas.addWidget(self.heroe)
+
+        # --- tarjeta de contenido: vistas, lista y acciones
+        self.contenido = Tarjeta(relleno=16)
+        self.contenido.capa.setSpacing(12)
         vistas = QHBoxLayout()
         vistas.setSpacing(8)
         self.c_carpetas = chip("Carpetas")
@@ -337,38 +421,44 @@ class PaginaEspacio(Pagina):
         self.filtro = QWidget()
         f = QHBoxLayout(self.filtro)
         f.setContentsMargins(0, 0, 0, 0)
-        f.setSpacing(6)
+        f.setSpacing(8)
         self.meses = QSpinBox()
         self.meses.setRange(1, 120)
         self.meses.setValue(12)
         self.meses.setSuffix(" meses")
         self.meses.setAccessibleName("Meses sin cambios")
-        self.meses.setFixedWidth(100)
+        self.meses.setFixedWidth(108)
         self.minimo = QSpinBox()
         self.minimo.setRange(20, 100000)
         self.minimo.setSingleStep(50)
         self.minimo.setValue(100)
         self.minimo.setSuffix(" MB")
         self.minimo.setAccessibleName("Tamaño mínimo")
-        self.minimo.setFixedWidth(100)
-        for w in (QLabel("Sin cambios hace"), self.meses, QLabel("y desde"), self.minimo):
+        self.minimo.setFixedWidth(108)
+        for w in (QLabel("Sin cambios hace"), self.meses, QLabel("y de"), self.minimo, QLabel("o más")):
             if isinstance(w, QLabel):
                 w.setObjectName("tenue")
             f.addWidget(w)
+        for caja in (self.meses, self.minimo):
+            # a la altura de los chips (34 px) para que la fila no brinque al cambiar de vista
+            caja.setStyleSheet("QSpinBox { min-height: 32px; max-height: 34px; padding-left: 10px; }")
+            caja.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.meses.valueChanged.connect(lambda *_: self._llenar_viejos())
         self.minimo.valueChanged.connect(lambda *_: self._llenar_viejos())
         self.filtro.hide()
         vistas.addWidget(self.filtro)
-        self.capa.addLayout(vistas)
-        self._total_viejos = 0
+        self.contenido.capa.addLayout(vistas)
 
         self.pila = QStackedWidget()
+        self.inicio = _Vacio("¿Qué te llena el disco?",
+                             "Elige un disco o una carpeta arriba y pulsa «Analizar». Un disco con "
+                             "medio millón de archivos tarda unos 15 segundos.")
         self.aviso = _Aviso()
         self.arbol = QTreeView()
         self.modelo = _ModeloArbol(self.arbol)
         self.arbol.setModel(self.modelo)
         self.arbol.setUniformRowHeights(True)
-        self.arbol.setAlternatingRowColors(True)
+        self.arbol.setAlternatingRowColors(False)
         self.arbol.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.arbol.setSelectionMode(QAbstractItemView.SingleSelection)
         self.arbol.setTextElideMode(Qt.ElideMiddle)
@@ -381,31 +471,37 @@ class PaginaEspacio(Pagina):
         for i in (1, 3, 4):
             cab.setSectionResizeMode(i, QHeaderView.ResizeToContents)
         cab.setSectionResizeMode(2, QHeaderView.Fixed)
-        cab.resizeSection(2, 150)
+        cab.resizeSection(2, 160)
         cab.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self._estilo_arbol()
 
         self.t_grandes = self._tabla_archivos()
         self.t_viejos = self._tabla_archivos()
-        self.vacio_viejos = QLabel()
-        self.vacio_viejos.setObjectName("tenue")
-        self.vacio_viejos.setAlignment(Qt.AlignCenter)
-        self.vacio_viejos.setWordWrap(True)
+        self.vacio_viejos = _Vacio("Nada grande y olvidado", "")
         caja_viejos = QStackedWidget()
         caja_viejos.addWidget(self.t_viejos)
         caja_viejos.addWidget(self.vacio_viejos)
         self.caja_viejos = caja_viejos
-        for w in (self.aviso, self.arbol, self.t_grandes, caja_viejos):
+        for w in (self.aviso, self.arbol, self.t_grandes, caja_viejos, self.inicio):
             self.pila.addWidget(w)
-        self.pila.setMinimumHeight(220)
-        self.capa.addWidget(self.pila, 1)
+        # los estados con búho no deben fijar el alto mínimo de la pila (a 1060x560 el búho se oculta)
+        for w in (self.aviso, self.inicio, self.vacio_viejos, caja_viejos):
+            w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+        self.pila.setMinimumHeight(130)
+        self.contenido.capa.addWidget(self.pila, 1)
 
-        # --- acciones
+        linea = QFrame()
+        linea.setObjectName("separador")
+        linea.setFixedHeight(1)
+        self.contenido.capa.addWidget(linea)
         acciones = QHBoxLayout()
+        acciones.setSpacing(10)
         self.resumen = QLabel("")
         self.resumen.setObjectName("tenue")
         self.resumen.setWordWrap(True)
-        self.b_abrir = boton("Abrir en el Explorador")
+        self.resumen.setMinimumWidth(120)
+        self.resumen.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.b_abrir = boton("Abrir en el Explorador", icono="carpeta")
         self.b_abrir.setToolTip("Abre la carpeta, o la carpeta del archivo con el archivo elegido.")
         self.b_abrir.clicked.connect(self._abrir)
         self.b_papelera = boton("Mandar a la papelera", peligro=True)
@@ -415,15 +511,11 @@ class PaginaEspacio(Pagina):
         acciones.addWidget(self.resumen, 1)
         acciones.addWidget(self.b_abrir)
         acciones.addWidget(self.b_papelera)
-        self.capa.addLayout(acciones)
-        self.terminar_capa()
+        self.contenido.capa.addLayout(acciones)
+        tarjetas.addWidget(self.contenido, 1)
 
-        self.cabecera.dato("analizado", "–", "analizado", color=c1,
-                           tooltip="Lo que suman los archivos que se revisaron.")
-        self.cabecera.dato("archivos", "–", "archivos", color=tema.SUAVE)
-        # la etiqueta ya trae la letra del disco: si cambiara de largo, la cabecera se recortaría
-        self.cabecera.dato("libre", "–", f"libre en {os.environ.get('SystemDrive', 'C:')}", color=tema.SUAVE,
-                           tooltip="Espacio libre del disco donde está lo que analizas.")
+        self.capa.addLayout(tarjetas, 1)
+        self.terminar_capa()
 
         self.arbol.selectionModel().selectionChanged.connect(lambda *_: self._botones())
         for t in (self.t_grandes, self.t_viejos):
@@ -441,35 +533,34 @@ class PaginaEspacio(Pagina):
 
     # ------------------------------------------------------------ armado
     def _estilo_arbol(self):
-        c1, _, _ = _colores()
         # Fusion pinta la zona de la flechita con el Highlight de la paleta: que sea el mismo
-        # tono translúcido de la fila elegida y no un bloque sólido
+        # tinte claro de la fila elegida y no un bloque sólido
         paleta = self.arbol.palette()
-        paleta.setColor(QPalette.Highlight, tema.con_alfa(c1, 0.20))
-        paleta.setColor(QPalette.HighlightedText, QColor("#FFFFFF"))
+        paleta.setColor(QPalette.Highlight, QColor(tema.ACENTO_TINTE))
+        paleta.setColor(QPalette.HighlightedText, QColor(tema.TEXTO))
         self.arbol.setPalette(paleta)
-        self.arbol.setStyleSheet(f"""
-QTreeView {{ background: {tema.VIDRIO}; border: 1px solid {tema.BORDE_VIDRIO}; border-radius: 14px;
-    outline: none; alternate-background-color: rgba(255,255,255,0.022); padding: 2px;
-    show-decoration-selected: 1;
-    selection-background-color: {tema.rgba(c1, 0.20)}; selection-color: #FFFFFF; }}
-QTreeView:focus {{ border-color: {tema.rgba(c1, 0.6)}; }}
-QTreeView::item {{ min-height: 32px; padding: 0 6px; border: none; }}
-QTreeView::item:hover {{ background: rgba(255,255,255,0.04); }}
-QTreeView::item:selected {{ background: {tema.rgba(c1, 0.20)}; color: #FFFFFF; }}
-QTreeView::branch:hover {{ background: transparent; }}
-""")
+        self.arbol.setFrameShape(QFrame.NoFrame)
+        # dentro de la tarjeta blanca: sin filo propio; filas de 44 px como el resto de las tablas
+        sin_marco(self.arbol)
+        self.arbol.setStyleSheet("QTreeView { show-decoration-selected: 1; }"
+                                 "QTreeView::item { min-height: 43px; }"
+                                 "QTreeView::branch:hover { background: transparent; }")
 
     def _tabla_archivos(self):
         t = tabla(["Archivo", "Tamaño", "Último cambio", "Carpeta"], estirar=0)
         t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         t.setTextElideMode(Qt.ElideMiddle)
         t.setSortingEnabled(True)
+        t.setFrameShape(QFrame.NoFrame)
+        sin_marco(t)
         cab = t.horizontalHeader()
         cab.setSectionResizeMode(0, QHeaderView.Stretch)
         cab.setSectionResizeMode(1, QHeaderView.Fixed)
-        cab.resizeSection(1, 130)
+        cab.resizeSection(1, 140)
         cab.setSectionResizeMode(3, QHeaderView.Stretch)
+        it = t.horizontalHeaderItem(1)
+        if it is not None:
+            it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         t.setItemDelegateForColumn(1, _Barra(t))
         t.doubleClicked.connect(lambda *_: self._abrir())
         return t
@@ -479,10 +570,9 @@ QTreeView::branch:hover {{ background: transparent; }}
         self.origen.blockSignals(True)
         self.origen.clear()
         for d in discos:
-            letra = d.raiz.rstrip("\\")
-            nombre = d.etiqueta or ("USB" if d.extraible else "Disco local")
-            self.origen.addItem(f"{nombre} ({letra})  ·  {_legible(d.libre)} libres de {_legible(d.total)}",
-                                d.raiz)
+            i = self.origen.count()
+            self.origen.addItem(f"{_nombre_disco(d)}  ·  {_legible(d.libre)} libres", d.raiz)
+            self.origen.setItemData(i, f"{_legible(d.libre)} libres de {_legible(d.total)}", Qt.ToolTipRole)
         perfil = os.environ.get("USERPROFILE", "")
         if perfil:
             self.origen.addItem("Tu carpeta de usuario", perfil)
@@ -496,15 +586,50 @@ QTreeView::branch:hover {{ background: transparent; }}
         self.origen.setCurrentIndex(i)
         self.origen.blockSignals(False)
 
-    # ------------------------------------------------------------ al abrir
+    # ------------------------------------------------------------ alto de la ventana
     def showEvent(self, e):
         super().showEvent(e)
+        self._acomodar_alto()
         if not self._cargado:
             self._cargado = True
             self._leer_discos()
 
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._acomodar_alto()
+
+    def eventFilter(self, obj, e):
+        if obj is self.parentWidget() and e.type() == QEvent.Resize:
+            self._acomodar_alto()
+        return super().eventFilter(obj, e)
+
+    def _acomodar_alto(self):
+        """En ventanas bajas se compacta la tarjeta de arriba (cifra más chica, sin la barra del
+        disco). Se mira el alto del visor, no el de la página, que crece hasta su mínimo."""
+        padre = self.parentWidget()
+        if padre is not None and not getattr(self, "_mirando_padre", False):
+            self._mirando_padre = True
+            padre.installEventFilter(self)
+        bajo = (padre.height() if padre is not None else self.height()) < ALTO_BAJO
+        if bajo == self._bajo:
+            return
+        self._bajo = bajo
+        tam = tema.T_CIFRA_M if bajo else tema.T_CIFRA_XL
+        self.cifra.valor.setFont(tema.fuente(tam, 600, -0.5 if bajo else -1.5))
+        self.cifra.layout().setSpacing(0 if bajo else 4)
+        self.heroe.relleno(14 if bajo else 24)
+        self.contenido.relleno(10 if bajo else 16)
+        self.contenido.capa.setSpacing(8 if bajo else 12)
+        self.zona_barra.setVisible(not bajo)
+        self.layout().setContentsMargins(24, 2 if bajo else 6, 24, 6 if bajo else 16)
+
+    # ------------------------------------------------------------ discos
     def _leer_discos(self):
-        en_fondo(lambda _: espacio.discos(), self._discos_leidos, lambda t: None)
+        en_fondo(lambda _: espacio.discos(), self._discos_leidos, lambda t: self._sin_discos())
+
+    def _sin_discos(self):
+        if self.res is None and not self.analizando:
+            self.cifra.poner("–", "No pude leer tus discos. Igual puedes elegir una carpeta.")
 
     def _discos_leidos(self, lista: list[espacio.Disco]):
         self.discos = {d.raiz.lower(): d for d in lista}
@@ -515,16 +640,22 @@ QTreeView::branch:hover {{ background: transparent; }}
         return self.discos.get(os.path.splitdrive(ruta)[0].lower() + "\\") if ruta else None
 
     def _datos_disco(self):
+        """Barra y leyenda del disco donde está lo que se analiza; antes de analizar, también la
+        cifra grande (lo libre)."""
         ruta = self._origen or self.origen.currentData() or ""
         d = self._disco_de(ruta if ruta != ELEGIR else "")
         if d is None:
             return
         usado = d.usado / d.total if d.total else 0
-        letra = d.raiz.rstrip("\\")
-        self.cabecera.dato("libre", _legible(d.libre), f"libre en {letra}",
-                           color=tema.AMBAR if d.libre < 0.10 * d.total else tema.SUAVE,
-                           tooltip=f"Disco {letra}: {_legible(d.total)} en total, lleno al "
-                                   f"{usado * 100:.0f} %.")
+        poco = d.libre < 0.10 * d.total
+        self.barra_disco.poner(usado, tema.AVISO if poco else tema.ACENTO)
+        self.leyenda.setText(f"{_nombre_disco(d)}: {_legible(d.usado)} usados de {_legible(d.total)} · "
+                             f"lleno al {usado * 100:.0f} %" + (" · queda poco" if poco else ""))
+        self.leyenda.setStyleSheet(f"color: {tema.AMBAR};" if poco else "")
+        self.barra_disco.setToolTip(f"{_legible(d.libre)} libres en {_nombre_disco(d)}.")
+        if self.res is None and not self.analizando:
+            self.cifra.poner(_legible(d.libre), f"libres en {_nombre_disco(d)}, de {_legible(d.total)}",
+                             color=tema.AMBAR if poco else "")
 
     # ------------------------------------------------------------ elegir qué analizar
     def _origen_elegido(self, _i: int):
@@ -579,9 +710,12 @@ QTreeView::branch:hover {{ background: transparent; }}
         es_disco = d is not None and len(ruta.rstrip("\\")) == 2
         usado = d.usado if es_disco else 0
         self.pila.setCurrentWidget(self.aviso)
-        self.aviso.poner(ICONO, "Analizando…", "Contando carpetas y archivos. Puedes seguir usando la app.",
-                         avance=0 if usado else -1, ruta=ruta)
-        self.ocupado("Analizando…")
+        self.aviso.poner("Contando lo que hay…", "Puedes seguir usando la app mientras tanto.",
+                         avance=0 if usado else None, ruta=ruta)
+        self.cifra.poner("0 B", f"contados en {ruta}", color="")
+        self.b_viejos.hide()
+        # el avance real va en la zona de contenido: abajo solo el texto (sin barra que gire)
+        self.estado.setText("Analizando…")
         self.filtro.hide()
         self._botones()
 
@@ -592,8 +726,9 @@ QTreeView::branch:hover {{ background: transparent; }}
                      f"{_legible(dato['bytes'])}")
             frac = min(0.99, dato["bytes"] / usado) if usado else -1
             self.aviso.avanzar(texto, frac, dato["actual"])
-            self.cabecera.dato("analizado", _legible(dato["bytes"]), "analizado")
-            self.cabecera.dato("archivos", _numero(dato["archivos"]), "archivos")
+            pct = f" · {frac * 100:.0f} %" if frac >= 0 else ""
+            self.cifra.poner(_legible(dato["bytes"]),
+                             f"contados en {ruta} · {_numero(dato['archivos'])} archivos{pct}")
             self.estado.setText(texto)
 
         def trabajo(avisar):
@@ -613,10 +748,14 @@ QTreeView::branch:hover {{ background: transparent; }}
             return
         self._terminar_analisis()
         self.libre("")
-        self.aviso.poner(ICONO, "No se pudo analizar",
+        self.aviso.poner("No se pudo analizar",
                          "Algo salió mal al leer las carpetas. Prueba otra vez o elige otra carpeta.",
                          error=True)
         self.pila.setCurrentWidget(self.aviso)
+        if self.res is not None:
+            self._cabecera()            # vuelve la cifra del análisis anterior
+        else:
+            self._datos_disco()
         self._botones()
         informar(self, "No se pudo analizar", texto, error=True)
 
@@ -631,48 +770,58 @@ QTreeView::branch:hover {{ background: transparent; }}
         self._llenar_grandes()
         self._llenar_viejos()
         self._cabecera()
-        nota = f"{_numero(res.archivos)} archivos en {res.segundos:.1f} s"
+        nota = f"{_numero(res.archivos)} archivos en {res.segundos:.1f} s".replace(".", ",")
         if res.cancelado:
             nota = "Lo detuviste: los números son parciales. " + nota
         self.libre(nota)
         if res.raiz.archivos == 0 and not res.raiz.hijos:
             texto = ("Windows no deja leer esta carpeta." if res.raiz.sin_acceso
                      else "No tiene archivos que ocupen espacio en este equipo.")
-            self.aviso.poner(ICONO, "Carpeta vacía", texto)
-            self.pila.setCurrentWidget(self.aviso)
+            self.inicio.poner("Esta carpeta está vacía", texto)
+            self.pila.setCurrentWidget(self.inicio)
         else:
             self._ver(self._vista())
         self._botones()
 
     def _cabecera(self):
+        """La cifra protagonista y el resumen después de analizar (antes iban en la cabecera)."""
         res = self.res
         if res is None:
             return
-        self.cabecera.dato("analizado", _legible(res.raiz.tamano), "analizado",
-                           tooltip=f"{res.raiz.ruta}\n{_numero(res.carpetas)} carpetas · "
-                                   f"{_numero(res.archivos)} archivos")
-        self.cabecera.dato("archivos", _numero(res.archivos), "archivos")
+        nombre = res.raiz.ruta
+        d = self._disco_de(nombre)
+        if d is not None and len(nombre.rstrip("\\")) == 2:
+            nombre = _nombre_disco(d)
+        self.cifra.poner(_legible(res.raiz.tamano),
+                         f"ocupa {nombre} · {_numero(res.archivos)} archivos"
+                         + (" (parcial)" if res.cancelado else ""), color="")
+        self.cifra.setToolTip(f"{res.raiz.ruta}\n{_numero(res.archivos)} archivos en "
+                              f"{_numero(res.carpetas)} carpetas")
         self._datos_disco()
-        partes = []
+        self._boton_viejos()
+        partes, ayuda = [], []
         if res.cancelado:
-            partes.append("Análisis detenido: faltan carpetas por contar.")
+            partes.append("Lo detuviste: faltan carpetas por contar.")
         if res.sin_acceso:
             partes.append(f"{_numero(res.sin_acceso)} carpetas no se pudieron leer (permisos).")
         if res.en_nube:
             partes.append(f"{_legible(res.en_nube)} de OneDrive están solo en la nube y no ocupan disco.")
-        d = self._disco_de(res.raiz.ruta)
         if d is not None and len(res.raiz.ruta.rstrip("\\")) == 2 and res.raiz.tamano > d.usado * 1.05:
-            partes.append("Suma más que lo usado del disco porque Windows guarda archivos compartidos "
-                          "en dos lugares (enlaces duros): se cuentan en ambos.")
+            partes.append("Suma más que lo usado del disco: hay archivos que cuentan doble.")
+            ayuda.append("Windows guarda algunos archivos compartidos en dos lugares (enlaces duros) "
+                         "y aquí se cuentan en ambos.")
         self.resumen.setText(" ".join(partes) or "Elige una carpeta o un archivo para abrirlo o "
                              "mandarlo a la papelera.")
+        self.resumen.setToolTip("\n".join(ayuda))
+
+    def _boton_viejos(self):
+        total = self._total_viejos if self.res is not None and not self.analizando else 0
+        self.b_viejos.setText(f"{_legible(total)} en archivos grandes y viejos  →")
+        self.b_viejos.setVisible(bool(total))
 
     def _mostrar_inicio(self):
-        self.aviso.poner(ICONO, "¿Qué te llena el disco?",
-                         "Elige un disco o una carpeta y pulsa «Analizar». Un disco con medio millón "
-                         "de archivos tarda unos 15 segundos.")
-        self.pila.setCurrentWidget(self.aviso)
-        self.resumen.setText("Solo lee. Nada se borra si no lo eliges tú.")
+        self.pila.setCurrentWidget(self.inicio)
+        self.resumen.setText("Solo leo. Nada se borra si no lo eliges tú.")
 
     # ------------------------------------------------------------ vistas
     def _vista(self) -> int:
@@ -698,7 +847,7 @@ QTreeView::branch:hover {{ background: transparent; }}
             t.insertRow(f)
             motivo = motivo_de(a.ruta)
             consejo = a.ruta + (f"\n\nNo se quita desde aquí: {motivo}" if motivo else "")
-            nombre = celda(a.nombre, tooltip=consejo, color=tema.TENUE if motivo else "")
+            nombre = celda(a.nombre, tooltip=consejo, color=tema.SECUNDARIO if motivo else "")
             nombre.setData(Qt.UserRole, a.ruta)
             nombre.setData(MOTIVO, motivo)
             t.setItem(f, 0, nombre)
@@ -708,6 +857,7 @@ QTreeView::branch:hover {{ background: transparent; }}
             t.setItem(f, 2, celda(_hace(a.modificado), orden=a.modificado, tooltip=_fecha(a.modificado)))
             t.setItem(f, 3, celda(a.carpeta, tooltip=a.carpeta))
         t.setSortingEnabled(True)
+        t.sortItems(1, Qt.DescendingOrder)       # de mayor a menor
 
     def _llenar_grandes(self):
         self._llenar(self.t_grandes, self.res.grandes if self.res else [])
@@ -721,12 +871,14 @@ QTreeView::branch:hover {{ background: transparent; }}
             self.caja_viejos.setCurrentWidget(self.t_viejos)
             self._total_viejos = sum(a.tamano for a in lista)
         else:
-            self.vacio_viejos.setText(
+            self.vacio_viejos.poner(
+                "Nada grande y olvidado",
                 f"No hay archivos de {self.minimo.value()} MB o más sin cambios en "
                 f"{self.meses.value()} meses. Prueba con menos meses o un tamaño menor.")
             self.caja_viejos.setCurrentWidget(self.vacio_viejos)
             self._total_viejos = 0
         self._texto_viejos()
+        self._boton_viejos()
         self._botones()
 
     def _texto_viejos(self):
@@ -857,21 +1009,22 @@ QTreeView::branch:hover {{ background: transparent; }}
             else:
                 self.res.quitar(ruta)
                 self.modelo.refrescar(espacio.buscar(self.res.raiz, os.path.dirname(ruta)))
-        if fuera:
-            self._llenar_grandes()
-            self._llenar_viejos()
-            self._cabecera()
         if libre is not None:
             d = self._disco_de(self.res.raiz.ruta) if self.res else None
             if d is not None:
                 d.libre = libre
-                self._datos_disco()
-        self.libre(f"Se mandaron {_legible(quitado)} a la papelera." if fuera else "")
+        if fuera:
+            self._llenar_grandes()
+            self._llenar_viejos()
+            self._cabecera()
+        elif libre is not None:
+            self._datos_disco()
+        self.libre(f"Listo: {_legible(quitado)} a la papelera." if fuera else "")
         self._botones()
         avisos = []
         if resultado.sin_papelera:
             nombres = "\n".join(f"• {r}" for r in resultado.sin_papelera[:6])
-            avisos.append("Estos NO se tocaron porque Windows los borraría para siempre (están en una "
+            avisos.append("Estos no se tocaron porque Windows los borraría para siempre (están en una "
                           "USB o unidad sin papelera, o no caben en ella):\n" + nombres +
                           "\n\nSi de verdad no los quieres, bórralos tú desde el Explorador.")
         faltan = [r for r, _, _ in libres if r not in idos and r not in resultado.sin_papelera]

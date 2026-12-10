@@ -9,11 +9,14 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
-def test_colores_de_seccion_distintos_de_los_de_estado():
+def test_un_solo_acento_para_todas_las_secciones():
+    """Bento amable: la interfaz no cambia de color por seccion; solo el mosaico pastel."""
     from nightkeeper.gui import tema
-    estados = {tema.VERDE.upper(), tema.ROJO.upper()}
-    for clave in ("limpieza", "desinstalador"):
-        assert tema.seccion(clave)[0].upper() not in estados, clave
+    estados = {tema.VERDE.upper(), tema.ROJO.upper(), tema.OK.upper(), tema.ERROR.upper()}
+    for clave in tema.SECCIONES:
+        assert tema.seccion(clave)[0] == tema.ACENTO, clave
+        tinte, trazo = tema.mosaico_de(clave)
+        assert trazo.upper() not in estados, clave
 
 
 @pytest.fixture

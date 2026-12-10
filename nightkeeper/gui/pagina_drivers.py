@@ -1,50 +1,61 @@
+"""Drivers «bento»: la tarjeta protagonista con cuantos drivers nuevos hay (y el boton para buscarlos)
+y, debajo, una tarjeta blanca con la lista de la vista elegida: actualizaciones, drivers instalados o
+versiones viejas."""
 from __future__ import annotations
 
 import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
-                               QLabel, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
+                               QMenu, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from ..core import drivers, sistema
 from . import efectos, tema
-from .comunes import Pagina, boton, celda, chip, en_fondo, informar, preguntar, tabla
+from .comunes import (Cifra, Pagina, Tarjeta, boton, celda, chip, en_fondo, informar, preguntar,
+                      sin_marco, tabla)
 
-C1, C2, SOBRE = tema.seccion("drivers")
-NUEVA = "#C4B5FD"        # violeta claro: la version nueva se lee bien sobre el vidrio oscuro
+BAJO = 700      # alto del visor por debajo del cual la pagina se compacta
+ANGOSTO = 1000  # ancho por debajo del cual se acortan los textos de los botones
+
+
+def _tam(n: int) -> str:
+    """Tamaño legible con coma decimal, como se escribe en español («1,2 GB»)."""
+    return sistema.tamano_legible(n).replace(".", ",")
 
 
 class _Vacio(QWidget):
-    """Aviso centrado encima de una tabla vacia (icono, titulo y una linea de explicacion)."""
+    """Estado vacio encima de una tabla sin filas: el buho (si cabe), un titulo y una linea de ayuda."""
 
     def __init__(self, tabla_padre):
         super().__init__(tabla_padre)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         capa = QVBoxLayout(self)
         capa.setAlignment(Qt.AlignCenter)
-        capa.setSpacing(8)
-        self.icono = QLabel()
-        self.icono.setAlignment(Qt.AlignCenter)
+        capa.setSpacing(6)
+        self.mascota = QLabel()
+        self.mascota.setAlignment(Qt.AlignCenter)
+        self.mascota.setPixmap(efectos.pintar_mascota(84))
         self.titulo = QLabel()
-        self.titulo.setObjectName("total")
+        self.titulo.setObjectName("encabezado")
         self.titulo.setAlignment(Qt.AlignCenter)
         self.texto = QLabel()
         self.texto.setObjectName("tenue")
         self.texto.setAlignment(Qt.AlignCenter)
         self.texto.setWordWrap(True)
-        self.texto.setMaximumWidth(440)
-        capa.addWidget(self.icono, 0, Qt.AlignHCenter)
-        capa.addSpacing(4)
+        capa.addWidget(self.mascota, 0, Qt.AlignHCenter)
+        capa.addSpacing(6)
         capa.addWidget(self.titulo, 0, Qt.AlignHCenter)
         capa.addWidget(self.texto, 0, Qt.AlignHCenter)
+        self._con_buho = True
         self._tabla = tabla_padre
         tabla_padre.installEventFilter(self)
         self.hide()
 
-    def poner(self, icono: str, titulo: str, texto: str, c1: str = C1, c2: str = C2):
-        self.icono.setPixmap(efectos.mosaico(icono, c1, c2, 64))
+    def poner(self, titulo: str, texto: str, buho: bool = True):
+        """`buho=False` para estados de espera («Leyendo…»): solo el texto."""
+        self._con_buho = buho
         self.titulo.setText(titulo)
         self.texto.setText(texto)
         self._ajustar()
@@ -54,9 +65,9 @@ class _Vacio(QWidget):
     def _ajustar(self):
         alto = self._tabla.horizontalHeader().height()
         libre = max(0, self._tabla.height() - alto)
-        self.icono.setVisible(libre > 240)      # en ventanas bajitas solo el texto
+        self.mascota.setVisible(self._con_buho and libre > 250)    # en ventanas bajas solo el texto
         # ancho fijo: sin esto el texto se envuelve en una columna muy angosta
-        self.texto.setFixedWidth(min(440, max(200, self._tabla.width() - 60)))
+        self.texto.setFixedWidth(min(460, max(200, self._tabla.width() - 60)))
         self.setGeometry(0, alto, self._tabla.width(), libre)
 
     def eventFilter(self, obj: QObject, ev: QEvent) -> bool:
@@ -68,19 +79,70 @@ class _Vacio(QWidget):
 class PaginaDrivers(Pagina):
     def __init__(self):
         super().__init__("Drivers",
-                         "Drivers nuevos desde Windows Update o el Catálogo de Microsoft (la fuente "
-                         "oficial de los fabricantes), respaldo de los tuyos y limpieza de versiones "
-                         "viejas.", seccion="drivers")
+                         "Busca versiones nuevas, guarda un respaldo de los tuyos y quita las viejas "
+                         "que ya no se usan.", seccion="drivers")
         self.lista: list[drivers.Driver] = []
         self.actualizaciones: list[drivers.Actualizacion] = []
         self.cargado = False
         self.buscado = False
+        self.buscando = False
         self._sin_revisar: list[str] = []  # dispositivos que el Catalogo no pudo revisar
         self._buscado_en = "wu"          # fuente de la ultima busqueda (la de la tabla)
-        self._txt_buscar = "Buscar actualizaciones"
+        self._txt_buscar = "Buscar drivers nuevos"
         self._nota_punto = ""            # como salio el punto de restauracion (va al informe)
+        self._bajo: bool | None = None
+        self._es_compacto: bool | None = None
 
+        # ---------------------------------------------------- tarjeta protagonista
+        self.heroe = Tarjeta(relleno=24)
+        fila = QHBoxLayout()
+        fila.setSpacing(24)
+        self.heroe.capa.addLayout(fila)
+        izq = QVBoxLayout()
+        izq.setSpacing(4)
+        self.h_titulo = QLabel("Actualizaciones de drivers")
+        self.h_titulo.setObjectName("rotulo")
+        self.cifra = Cifra("—", "", tema.T_CIFRA_XL)
+        self.cifra.texto.setMinimumWidth(10)
+        self.cifra.texto.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        izq.addWidget(self.h_titulo)
+        izq.addWidget(self.cifra)
+        fila.addLayout(izq, 1)
+
+        der = QVBoxLayout()
+        der.setSpacing(8)
+        der.addStretch(1)
+        self.fuente = QComboBox()
+        self.fuente.addItem("Windows Update", "wu")
+        self.fuente.addItem("Catálogo de Microsoft", "catalogo")
+        self.fuente.setToolTip(
+            "Windows Update: lo que Windows elegiría para tu PC (funciona aunque tengas las "
+            "actualizaciones en pausa).\nCatálogo de Microsoft: busca cada dispositivo por internet "
+            "sin usar el servicio de Windows Update y ofrece lo que sea más nuevo que lo tuyo.")
+        self.fuente.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.fuente.setAccessibleName("Buscar en")
+        self.b_buscar = boton(self._txt_buscar, principal=True, icono="lupa")
+        self.b_buscar.setToolTip("Busca drivers más nuevos en la fuente elegida. No instala nada.")
+        busca = QHBoxLayout()
+        busca.setSpacing(10)
+        self.etiqueta_fuente = QLabel("Buscar en")
+        self.etiqueta_fuente.setObjectName("tenue")
+        self.etiqueta_fuente.setBuddy(self.fuente)
+        busca.addWidget(self.etiqueta_fuente)
+        busca.addWidget(self.fuente)
+        busca.addWidget(self.b_buscar)
+        der.addLayout(busca)
+        self.h_nota = QLabel("No se instala nada sin preguntarte.")
+        self.h_nota.setObjectName("tenue")
+        self.h_nota.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        der.addWidget(self.h_nota)
+        fila.addLayout(der)
+        self.capa.addWidget(self.heroe)
+
+        # ---------------------------------------------------- vistas y herramientas
         barra = QHBoxLayout()
+        barra.setContentsMargins(tema.SOMBRA_MARGEN[0], 0, tema.SOMBRA_MARGEN[2], 0)
+        barra.setSpacing(8)
         self.c_act, self.c_inst = chip("Actualizaciones"), chip("Drivers instalados")
         self.c_viejos = chip("Versiones viejas")
         self.c_viejos.setToolTip("Las versiones anteriores que Windows guarda cada vez que se "
@@ -89,34 +151,31 @@ class PaginaDrivers(Pagina):
         g = QButtonGroup(self)
         for c in (self.c_act, self.c_inst, self.c_viejos):
             g.addButton(c)
-        self.b_respaldar = boton("Respaldar drivers")
-        self.b_restaurar = boton("Restaurar respaldo")
-        self.b_respaldar.setToolTip("Copia los drivers que tienes a una carpeta para reinstalarlos después.")
-        self.b_restaurar.setToolTip("Instala los drivers de un respaldo que hiciste antes.")
-        self.b_kit = boton("Kit sin internet ▾")
+            barra.addWidget(c)
+        barra.addStretch(1)
+        self.b_kit = boton("Kit sin internet ▾", fantasma=True)
         self.b_kit.setToolTip("Drivers de red (Wi-Fi y Ethernet) en una USB para PCs que se quedan "
                               "sin red después de formatear.")
-        from PySide6.QtWidgets import QMenu
         menu = QMenu(self.b_kit)
         menu.addAction("Preparar kit en una USB…", self.preparar_kit)
         menu.addAction("Instalar kit en esta PC…", self.instalar_kit)
         self.b_kit.clicked.connect(lambda: menu.exec(self.b_kit.mapToGlobal(self.b_kit.rect().bottomLeft())))
-        barra.addWidget(self.c_act)
-        barra.addWidget(self.c_inst)
-        barra.addWidget(self.c_viejos)
-        barra.addStretch(1)
-        barra.addWidget(self.b_kit)
-        barra.addWidget(self.b_respaldar)
-        barra.addWidget(self.b_restaurar)
+        self.b_respaldar = boton("Respaldar drivers", fantasma=True, icono="carpeta")
+        self.b_restaurar = boton("Restaurar respaldo", fantasma=True, icono="historial")
+        self.b_respaldar.setToolTip("Copia los drivers que tienes a una carpeta para reinstalarlos después.")
+        self.b_restaurar.setToolTip("Instala los drivers de un respaldo que hiciste antes.")
+        for b in (self.b_kit, self.b_respaldar, self.b_restaurar):
+            barra.addWidget(b)
         self.capa.addLayout(barra)
 
+        # ---------------------------------------------------- la lista (tarjeta blanca)
+        self.hoja = Tarjeta(relleno=0)
+        self.hoja.capa.setSpacing(0)
         self.pilas = QStackedWidget()
         # --- actualizaciones
         self.t_act = tabla(["Dispositivo", "Tienes", "Nueva", "Tipo", "Tamaño"], estirar=0)
         self.t_act.itemChanged.connect(lambda *_: self._contar())
-        cab_nueva = self.t_act.horizontalHeaderItem(2)
-        cab_nueva.setForeground(QColor(C1))
-        cab_nueva.setToolTip("La versión que te llega si la instalas (versión · fecha).")
+        self.t_act.horizontalHeaderItem(2).setToolTip("La versión que te llega si la instalas (versión · fecha).")
         # --- instalados
         self.t_inst = tabla(["Dispositivo", "Tipo", "Proveedor", "Versión", "Fecha", "Estado"],
                             estirar=0)
@@ -127,88 +186,34 @@ class PaginaDrivers(Pagina):
         self.t_viejos.itemChanged.connect(lambda *_: self._contar_viejos())
         self.viejos: list[drivers.PaqueteViejo] = []
         self.viejos_cargados = False
-        self.pilas.addWidget(self.t_act)
-        self.pilas.addWidget(self.t_inst)
-        self.pilas.addWidget(self.t_viejos)
-        self.capa.addWidget(self.pilas, 1)
+        for t in (self.t_act, self.t_inst, self.t_viejos):
+            sin_marco(t)
+            self.pilas.addWidget(t)
+        self.hoja.capa.addWidget(self.pilas, 1)
         self.vacio_act = _Vacio(self.t_act)
         self.vacio_inst = _Vacio(self.t_inst)
         self.vacio_viejos = _Vacio(self.t_viejos)
 
+        # pie de la tarjeta: resumen de lo marcado y la accion de la vista
         self.acciones = QHBoxLayout()
-        self.resumen = QLabel("Todavía no has buscado. No se instala nada sin preguntarte.")
+        self.acciones.setContentsMargins(20, 12, 16, 14)
+        self.acciones.setSpacing(12)
+        self.resumen = QLabel("Cuando busques, aquí eliges qué instalar.")
         self.resumen.setObjectName("tenue")
         self.resumen.setWordWrap(True)
         self.ocultar_ms = QCheckBox("Ocultar los drivers genéricos de Microsoft")
         self.ocultar_ms.setChecked(True)
         self.ocultar_ms.hide()
-        self.fuente = QComboBox()
-        self.fuente.addItem("Windows Update", "wu")
-        self.fuente.addItem("Catálogo de Microsoft", "catalogo")
-        self.fuente.setToolTip(
-            "Windows Update: lo que Windows elegiría para tu PC (funciona aunque tengas las "
-            "actualizaciones en pausa).\nCatálogo de Microsoft: busca cada dispositivo por internet "
-            "sin usar el servicio de Windows Update y ofrece lo que sea más nuevo que lo tuyo.")
-        self.b_buscar = boton("Buscar actualizaciones")
-        self.b_buscar.setIcon(efectos.icono("drivers", C1, 16))
-        self.b_buscar.setToolTip("Busca drivers más nuevos en la fuente elegida. No instala nada.")
         self.b_instalar = boton("Instalar las marcadas", principal=True)
         self.b_instalar.setEnabled(False)
-
-        # fuente + buscar: un solo control («Buscar en [fuente] | Buscar actualizaciones»)
-        self.grupo_buscar = QFrame()
-        self.grupo_buscar.setObjectName("grupoBuscar")
-        self.grupo_buscar.setStyleSheet(f"""
-QFrame#grupoBuscar {{ background: {tema.rgba(C1, 0.09)}; border: 1px solid {tema.rgba(C1, 0.38)};
-    border-radius: 12px; }}
-QFrame#grupoBuscar QLabel#etiquetaFuente {{ color: {tema.TENUE}; font-size: 10px; font-weight: 700;
-    letter-spacing: 1.2px; }}
-QFrame#grupoBuscar QComboBox {{ background: transparent; border: none; min-height: 34px;
-    padding: 0 4px 0 6px; font-weight: 600; }}
-QFrame#grupoBuscar QComboBox:hover {{ color: #FFFFFF; }}
-QFrame#grupoBuscar QFrame#rayaGrupo {{ background: {tema.rgba(C1, 0.38)}; min-width: 1px; max-width: 1px; }}
-QFrame#grupoBuscar QPushButton {{ background: {tema.rgba(C1, 0.20)}; border: none;
-    border-top-left-radius: 0; border-bottom-left-radius: 0; border-top-right-radius: 11px;
-    border-bottom-right-radius: 11px; min-height: 36px; padding: 0 16px; color: #FFFFFF; }}
-QFrame#grupoBuscar QPushButton:hover {{ background: {tema.rgba(C1, 0.34)}; }}
-QFrame#grupoBuscar QPushButton:pressed {{ background: {tema.rgba(C2, 0.40)}; }}
-QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); color: {tema.APAGADO}; }}
-""")
-        self.grupo_buscar.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.fuente.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-        self.fuente.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        # flechita del selector (el tema no dibuja la del QComboBox)
-        flecha = QLabel("▾")
-        flecha.setAttribute(Qt.WA_TransparentForMouseEvents)
-        flecha.setStyleSheet(f"color: {C1}; font-size: 13px;")
-        f_capa = QHBoxLayout(self.fuente)
-        f_capa.setContentsMargins(0, 0, 8, 0)
-        f_capa.addStretch(1)
-        f_capa.addWidget(flecha)
-        g_capa = QHBoxLayout(self.grupo_buscar)
-        g_capa.setContentsMargins(12, 1, 1, 1)
-        g_capa.setSpacing(4)
-        etiqueta = QLabel("BUSCAR EN")
-        etiqueta.setObjectName("etiquetaFuente")
-        self.etiqueta_fuente = etiqueta
-        raya = QFrame()
-        raya.setObjectName("rayaGrupo")
-        raya.setFixedHeight(22)
-        g_capa.addWidget(etiqueta)
-        g_capa.addWidget(self.fuente)
-        g_capa.addSpacing(4)
-        g_capa.addWidget(raya)
-        g_capa.addWidget(self.b_buscar)
-
-        self.acciones.addWidget(self.resumen, 1)
-        self.acciones.addWidget(self.ocultar_ms)
         self.b_quitar = boton("Quitar las marcadas", peligro=True)
         self.b_quitar.hide()
-        self.acciones.addWidget(self.grupo_buscar)
-        self.acciones.addSpacing(4)
+        self.acciones.addWidget(self.resumen, 1)
+        self.acciones.addWidget(self.ocultar_ms)
         self.acciones.addWidget(self.b_instalar)
         self.acciones.addWidget(self.b_quitar)
-        self.capa.addLayout(self.acciones)
+        self.hoja.capa.addLayout(self.acciones)
+        self.capa.addWidget(self.hoja, 1)
         self.terminar_capa()
 
         self.c_act.toggled.connect(lambda si: si and self._cambiar_vista(0))
@@ -229,88 +234,125 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
         # datos clave de la cabecera (se llenan cuando la pagina ya tiene los datos)
         self.cabecera.dato("dispositivos", "—", "Dispositivos", color=tema.APAGADO,
                            tooltip="Abre «Drivers instalados» para contarlos.")
-        self.cabecera.dato("problemas", "—", "Problemas", color=tema.APAGADO,
+        self.cabecera.dato("problemas", "—", "Con problemas", color=tema.APAGADO,
                            tooltip="Abre «Drivers instalados» para revisarlos.")
-        self.cabecera.dato("nuevos", "—", "Nuevos", color=tema.APAGADO,
-                           tooltip="Pulsa «Buscar actualizaciones» para saberlo.")
-        self._dato_fuente()
-        # la raya que separa «Fuente» del dato anterior (para ocultarla junto con el dato)
-        zona, v_fuente = self.cabecera.zona_datos, self.cabecera.datos["fuente"][0]
-        self._raya_fuente = None
-        for i in range(1, zona.count()):
-            caja = zona.itemAt(i).layout()
-            if caja is not None and caja.indexOf(v_fuente) >= 0:
-                self._raya_fuente = zona.itemAt(i - 1).widget()
-        self._es_compacto = None
+        self.cabecera.dato("viejas", "—", "En versiones viejas", color=tema.APAGADO,
+                           tooltip="Abre «Versiones viejas» para medirlas.")
+        for clave in ("dispositivos", "problemas", "viejas"):    # salen cuando hay datos de verdad
+            self.cabecera.quitar_dato(clave)
         self._aviso_busqueda()
+        self._pintar_heroe()
+        self.estado.hide()
 
-    # ------------------------------------------------------------ ventana chica
+    # ------------------------------------------------------------ tamaño de la ventana
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
-        compacto = self.width() < 1000
+        compacto = self.width() < ANGOSTO
         if compacto != self._es_compacto:
             self._es_compacto = compacto
             self._compactar(compacto)
+        self._acomodar_alto()
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._acomodar_alto()
+
+    def eventFilter(self, obj, e):
+        if obj is self.parentWidget() and e.type() == QEvent.Resize:
+            self._acomodar_alto()
+        return super().eventFilter(obj, e)
 
     def _compactar(self, si: bool):
-        """En la ventana minima se acortan textos para que todo quepa sin cortarse."""
+        """En la ventana angosta se acortan textos para que todo quepa sin cortarse."""
         textos = ((self.c_inst, "Drivers instalados", "Instalados"),
                   (self.b_kit, "Kit sin internet ▾", "Kit sin red ▾"),
                   (self.b_respaldar, "Respaldar drivers", "Respaldar"),
                   (self.b_restaurar, "Restaurar respaldo", "Restaurar"),
-                  (self.b_buscar, "Buscar actualizaciones", "Buscar"))
+                  (self.b_buscar, "Buscar drivers nuevos", "Buscar"))
         for w, largo, corto in textos:
             w.setText(corto if si else largo)
-        self._txt_buscar = "Buscar" if si else "Buscar actualizaciones"
+        self._txt_buscar = "Buscar" if si else "Buscar drivers nuevos"
         if not self.actualizaciones and not self.vacio_act.isHidden():
             self._aviso_busqueda()      # el aviso nombra el boton con su texto actual
         self.etiqueta_fuente.setVisible(not si)
-        # la fuente ya se ve en el selector de abajo: en chico se quita de la cabecera
-        for w in (*self.cabecera.datos["fuente"], self._raya_fuente):
-            if w is not None:
-                w.setVisible(not si)
 
-    # ------------------------------------------------------------ cabecera y avisos
-    def _dato_fuente(self):
-        catalogo = self.fuente.currentData() == "catalogo"
-        self.cabecera.dato("fuente", "Catálogo" if catalogo else "Windows Update", "Fuente",
-                           tooltip=self.fuente.toolTip())
-        # el nombre de la fuente es texto, no cifra: un poco mas chico para que quepa
-        self.cabecera.datos["fuente"][0].setStyleSheet(f"color: {C1}; font-size: 16px;")
-        if getattr(self, "_es_compacto", None):
-            # dato() lo vuelve a mostrar: en la ventana chica sigue oculto
-            for w in (*self.cabecera.datos["fuente"], self._raya_fuente):
-                if w is not None:
-                    w.setVisible(False)
+    def _acomodar_alto(self):
+        """En ventanas bajas la tarjeta protagonista se encoge para dejarle sitio a la lista. Se mira
+        el alto del visor (dentro de Desplazable), no el de la pagina."""
+        padre = self.parentWidget()
+        if padre is not None and not getattr(self, "_mirando_padre", False):
+            self._mirando_padre = True
+            padre.installEventFilter(self)
+        bajo = (padre.height() if padre is not None else self.height()) < BAJO
+        if bajo == self._bajo:
+            return
+        self._bajo = bajo
+        self.heroe.relleno(16 if bajo else 24)
+        self.cifra.valor.setFont(tema.fuente(tema.T_CIFRA_L if bajo else tema.T_CIFRA_XL, 600, -1.5))
+        self.h_nota.setVisible(not bajo)
+        self.h_titulo.setVisible(not bajo)
+        self.capa.setSpacing(8 if bajo else 12)
+        self.capa.setContentsMargins(24, 2 if bajo else 6, 24, 8 if bajo else 16)
+        self.acciones.setContentsMargins(20, 8 if bajo else 12, 16, 10 if bajo else 14)
+
+    # ------------------------------------------------------------ barra de estado
+    def ocupado(self, texto: str) -> None:
+        super().ocupado(texto)
+        self.estado.show()
+
+    def libre(self, texto: str = "") -> None:
+        super().libre(texto)
+        self.estado.setVisible(bool(texto))     # sin nada que decir no ocupa lugar
+
+    # ------------------------------------------------------------ tarjeta protagonista y avisos
+    def _pintar_heroe(self):
+        """La cifra protagonista: cuantos drivers nuevos hay en la ultima busqueda."""
+        fuente = self._nombre_fuente(self._buscado_en if self.buscado else None)
+        if self.buscando:
+            self.cifra.poner("Buscando…", f"Reviso {self._nombre_fuente()}: tarda de 30 segundos a "
+                                          "3 minutos.", color=tema.APAGADO)
+            return
+        n = len(self.actualizaciones)
+        if n:
+            peso = sum(a.tamano for a in self.actualizaciones)
+            self.cifra.poner("1 driver nuevo" if n == 1 else f"{n} drivers nuevos",
+                             f"Más recientes que los tuyos en {fuente}"
+                             + (f" · {_tam(peso)} en total" if peso else "")
+                             + (f" · {len(self._sin_revisar)} sin revisar" if self._sin_revisar else ""),
+                             color="")
+        elif self.buscado and self._sin_revisar:
+            self.cifra.poner("0 drivers nuevos", f"Lo que revisé está al día, pero faltaron "
+                                         f"{len(self._sin_revisar)} dispositivos. Vuelve a buscar en un rato.",
+                             color="")
+        elif self.buscado:
+            self.cifra.poner("Al día", f"{fuente} no tiene versiones más nuevas que las tuyas.",
+                             color=tema.VERDE)
+        else:
+            self.cifra.poner("Sin buscar", f"Reviso {fuente} y te enseño lo que haya para tu PC.",
+                             color=tema.APAGADO)
 
     def _cambio_fuente(self):
-        self._dato_fuente()
         if not self.actualizaciones:
             # sin resultados en pantalla: la busqueda anterior solo vale para su propia fuente
             self.buscado = self.buscado and self.fuente.currentData() == self._buscado_en
-            if not self.buscado:
-                self.cabecera.dato("nuevos", "—", "Nuevos", color=tema.APAGADO,
-                                   tooltip=f"Pulsa «{self._txt_buscar}» para saberlo.")
             self._aviso_busqueda()
             self._contar()
+            self._pintar_heroe()
 
     def _aviso_busqueda(self, al_dia: bool | None = None):
         if self.buscado if al_dia is None else al_dia:
-            self.vacio_act.poner("escudo", "Tus drivers están al día",
+            self.vacio_act.poner("Tus drivers están al día",
                                  f"{self._nombre_fuente(self._buscado_en)} no tiene versiones más "
-                                 "nuevas que las tuyas. "
-                                 "Puedes probar con la otra fuente.", tema.VERDE, "#0D9488")
+                                 "nuevas que las tuyas. Puedes probar con la otra fuente.")
         else:
-            self.vacio_act.poner("drivers", "¿Hay drivers nuevos para tu PC?",
+            self.vacio_act.poner("¿Hay drivers nuevos para tu PC?",
                                  f"Pulsa «{self._txt_buscar}» para revisar en "
                                  f"{self._nombre_fuente()}. Tarda de 30 segundos a 3 minutos y no "
                                  "instala nada hasta que tú lo digas.")
 
     def _cambiar_vista(self, vista: int):
         self.pilas.setCurrentIndex(vista)
-        self.grupo_buscar.setVisible(vista == 0)
-        for w in (self.b_buscar, self.b_instalar, self.fuente):
-            w.setVisible(vista == 0)
+        self.b_instalar.setVisible(vista == 0)
         self.ocultar_ms.setVisible(vista == 1)
         self.b_quitar.setVisible(vista == 2)
         if vista == 0:
@@ -338,9 +380,21 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
     def cargar_viejos(self):
         self._bloquear(True)
         self.ocupado("Buscando versiones viejas de drivers…")
-        en_fondo(lambda _: drivers.versiones_viejas(), self._llenar_viejos, self._fallo)
+        if not self.viejos:
+            self.vacio_viejos.poner("Buscando versiones viejas…",
+                                    "Reviso el almacén de drivers de Windows. Tarda unos segundos.",
+                                    buho=False)
+
+        def mal(texto):
+            self.viejos_cargados = False          # al volver a la vista se intenta otra vez
+            if not self.viejos:
+                self.vacio_viejos.poner("No pude revisar las versiones viejas",
+                                        "Vuelve a abrir esta vista para intentarlo otra vez.")
+            self._fallo(texto)
+        en_fondo(lambda _: drivers.versiones_viejas(), self._llenar_viejos, mal)
 
     def _llenar_viejos(self, lista):
+        lista = sorted(lista, key=lambda p: p.tamano or 0, reverse=True)     # lo que mas pesa arriba
         self.viejos = lista
         t = self.t_viejos
         t.blockSignals(True)
@@ -352,15 +406,18 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
             t.setItem(i, 1, celda(p.clase))
             t.setItem(i, 2, celda(p.version))
             t.setItem(i, 3, celda(p.fecha or "—"))
-            t.setItem(i, 4, celda(p.queda, color=tema.VERDE))
-            t.setItem(i, 5, celda(sistema.tamano_legible(p.tamano), orden=p.tamano, derecha=True))
+            t.setItem(i, 4, celda(p.queda, tooltip="La versión que usas: esta no se toca."))
+            t.setItem(i, 5, celda(_tam(p.tamano), orden=p.tamano, derecha=True))
         t.blockSignals(False)
         if lista:
             self.vacio_viejos.hide()
         else:
-            self.vacio_viejos.poner("escudo", "Nada que quitar",
-                                    "Windows no guarda versiones viejas de drivers que ya no se usen.",
-                                    tema.VERDE, "#0D9488")
+            self.vacio_viejos.poner("Nada que quitar",
+                                    "Windows no guarda versiones viejas de drivers que ya no se usen.")
+        total = sum(p.tamano for p in lista)
+        self.cabecera.dato("viejas", _tam(total) if lista else "0", "En versiones viejas", color="",
+                           tooltip=f"{len(lista)} versiones viejas que ya no usa ningún dispositivo."
+                           if lista else "No hay versiones viejas guardadas.")
         self._bloquear(False)
         self.libre("")
         self._contar_viejos()
@@ -374,11 +431,11 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
             return
         m = self._viejos_marcados()
         if not self.viejos:
-            self.resumen.setText("No hay versiones viejas de drivers guardadas: nada que quitar.")
+            self.resumen.setText("No hay versiones viejas guardadas: nada que quitar.")
         else:
             self.resumen.setText(
                 f"{len(self.viejos)} versiones viejas que ya no usa ningún dispositivo · {len(m)} "
-                f"marcadas · {sistema.tamano_legible(sum(p.tamano for p in m))}. La versión que "
+                f"marcadas · {_tam(sum(p.tamano for p in m))}. La versión que "
                 "usas se queda siempre.")
         self.b_quitar.setEnabled(bool(m) and sistema.es_admin() and self.c_act.isEnabled())
 
@@ -387,7 +444,7 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
         if not m or not preguntar(
                 self, "Quitar versiones viejas",
                 f"Se quitarán {len(m)} versiones viejas de drivers "
-                f"({sistema.tamano_legible(sum(p.tamano for p in m))}). Antes se copia cada una a "
+                f"({_tam(sum(p.tamano for p in m))}). Antes se copia cada una a "
                 "%LOCALAPPDATA%\\NightkeeperPC\\respaldos\\Drivers quitados (en esta PC, fuera "
                 "de OneDrive): con «Restaurar respaldo» se devuelven.", si="Quitar", peligro=True):
             return
@@ -399,7 +456,7 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
     def _quitados(self, r):
         informe, liberado, respaldo = r
         self._bloquear(False)
-        self.libre(f"Se liberaron {sistema.tamano_legible(liberado)}.")
+        self.libre(f"Se liberaron {_tam(liberado)}.")
         informar(self, "Versiones viejas", f"{informe}\n\nRespaldo en:\n{respaldo}")
         self.cargar_viejos()
 
@@ -410,7 +467,16 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
     # ------------------------------------------------------------ instalados
     def cargar_instalados(self):
         self.ocupado("Leyendo drivers instalados…")
-        en_fondo(lambda _: drivers.listar_drivers(), self._instalados, self._fallo)
+        if not self.lista:
+            self.vacio_inst.poner("Leyendo tus drivers…", "Tarda unos segundos.", buho=False)
+
+        def mal(texto):
+            self.cargado = False                  # al volver a la vista se intenta otra vez
+            if not self.lista:
+                self.vacio_inst.poner("No pude leer tus drivers",
+                                      "Vuelve a abrir esta vista para intentarlo otra vez.")
+            self._fallo(texto)
+        en_fondo(lambda _: drivers.listar_drivers(), self._instalados, mal)
 
     def _instalados(self, lista):
         self.lista = lista
@@ -439,20 +505,22 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
                 t.setItem(i, 5, celda("Funciona", orden=2, color=tema.VERDE))
         t.setSortingEnabled(True)
         problemas = sum(1 for d in self.lista if d.problema)
-        self.cabecera.dato("dispositivos", str(len(self.lista)), "Dispositivos",
+        self.cabecera.dato("dispositivos", str(len(self.lista)), "Dispositivos", color="",
                            tooltip="Drivers instalados en esta PC (contando los genéricos de Microsoft).")
-        self.cabecera.dato("problemas", str(problemas), "Problemas",
+        self.cabecera.dato("problemas", str(problemas), "Con problemas",
                            color=tema.ROJO if problemas else tema.VERDE,
                            tooltip="Dispositivos que Windows marca con error." if problemas
                            else "Ningún dispositivo tiene errores.")
         if lista:
             self.vacio_inst.hide()
         else:
-            self.vacio_inst.poner("drivers", "Sin drivers para mostrar",
+            self.vacio_inst.poner("Sin drivers para mostrar",
                                   "Quita la marca de «Ocultar los drivers genéricos de Microsoft» "
                                   "para verlos todos.")
-        self.resumen.setText(f"{len(lista)} drivers mostrados de {len(self.lista)}"
-                             + (f" · {problemas} con problemas" if problemas else ""))
+        if self.c_inst.isChecked():
+            self.resumen.setText(f"Ves {len(lista)} de {len(self.lista)} drivers"
+                                 + (f" · {problemas} con problemas" if problemas else
+                                    " · todos funcionan bien"))
 
     # ------------------------------------------------------------ actualizaciones
     def _nombre_fuente(self, clave: str | None = None) -> str:
@@ -463,19 +531,35 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
         self._bloquear(True)
         self.ocupado("Preparando…")
         self._buscado_en = self.fuente.currentData()
+        self.buscando = True
+        self._pintar_heroe()
+        if not self.actualizaciones:
+            self.vacio_act.poner(f"Buscando en {self._nombre_fuente()}…",
+                                 "Tarda de 30 segundos a 3 minutos. Puedes seguir usando la PC.",
+                                 buho=False)
         f = drivers.buscar_en_catalogo if self._buscado_en == "catalogo" else drivers.buscar_actualizaciones
-        en_fondo(f, self._encontradas, self._fallo, lambda t: self.estado.setText(t))
+        en_fondo(f, self._encontradas, self._fallo_busqueda, lambda t: self.estado.setText(t))
+
+    def _fallo_busqueda(self, texto):
+        self.buscando = False
+        self._pintar_heroe()
+        if not self.actualizaciones:
+            self.vacio_act.poner("No pude terminar la búsqueda",
+                                 "Revisa tu conexión a internet y vuelve a intentarlo.")
+        self._fallo(texto)
 
     def _encontradas(self, lista):
+        self._sin_revisar = list(getattr(lista, "sin_revisar", []))
+        lista = sorted(lista, key=lambda a: a.tamano or 0, reverse=True)     # lo que mas pesa arriba
         self.actualizaciones = lista
         self.buscado = True
-        self._sin_revisar = list(getattr(lista, "sin_revisar", []))
+        self.buscando = False
         t = self.t_act
         t.blockSignals(True)
         t.clearContents()
         t.setRowCount(len(lista))
         negrita = QFont(t.font())
-        negrita.setBold(True)
+        negrita.setWeight(QFont.DemiBold)
         for i, a in enumerate(lista):
             # del Catalogo solo vienen marcados los que reemplazan un driver que ya tienes: los
             # «no instalado» son complementos que no tenías
@@ -484,39 +568,35 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
                                   tooltip=f"{a.titulo}\n{a.hwid_exacto or a.hwid}".strip()))
             if a.tiene_version or a.tiene_fecha:
                 t.setItem(i, 1, celda(f"{a.tiene_version or '?'}  ·  {a.tiene_fecha or '?'}",
-                                      color=tema.TENUE))
+                                      color=tema.SECUNDARIO))
             else:
                 t.setItem(i, 1, celda("— no instalado", tooltip=(
                     "No hay una versión instalada de este paquete. Suelen ser complementos "
                     "(extensiones, componentes de audio o del panel del fabricante).")))
-            nueva = celda(f"{a.version or '?'}  ·  {a.fecha or '?'}", color=NUEVA,
+            nueva = celda(f"{a.version or '?'}  ·  {a.fecha or '?'}", color=tema.TEXTO,
                           tooltip="La versión que se instala si la marcas.")
             nueva.setFont(negrita)
             t.setItem(i, 2, nueva)
-            t.setItem(i, 3, celda(a.clase, color=tema.SUAVE))
-            t.setItem(i, 4, celda(sistema.tamano_legible(a.tamano) if a.tamano else "—",
+            t.setItem(i, 3, celda(a.clase, color=tema.SECUNDARIO))
+            t.setItem(i, 4, celda(_tam(a.tamano) if a.tamano else "—",
                                   orden=a.tamano, derecha=True))
         t.blockSignals(False)
-        self.cabecera.dato("nuevos", str(len(lista)), "Nuevos",
-                           color="" if lista or self._sin_revisar else tema.VERDE,
-                           tooltip=f"Drivers más nuevos que los tuyos en "
-                                   f"{self._nombre_fuente(self._buscado_en)}.")
         faltan = self._sin_revisar
         if lista:
             self.vacio_act.hide()
         elif faltan:
             # no decir «al día» si hubo dispositivos que no se pudieron revisar
-            self.vacio_act.poner("drivers", "No se pudo revisar todo",
+            self.vacio_act.poner("No pude revisar todo",
                                  f"Lo que sí se revisó está al día, pero no se pudo revisar: "
                                  f"{self._lista_corta(faltan)}. Vuelve a buscar en un rato.")
         else:
             self._aviso_busqueda()
+        self._pintar_heroe()
         self._bloquear(False)
         if faltan:
             self.libre(f"No se pudo revisar: {self._lista_corta(faltan)}. Vuelve a buscar.")
         else:
-            self.libre("" if lista else f"{self._nombre_fuente(self._buscado_en)} no tiene drivers "
-                       "más nuevos para esta computadora.")
+            self.libre("")       # la tarjeta de arriba ya lo dice
         self._contar()
 
     @staticmethod
@@ -532,13 +612,13 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
             return
         if not self.actualizaciones:
             self.resumen.setText(
-                f"Tus drivers están al día según {self._nombre_fuente(self._buscado_en)}."
-                if self.buscado else "Todavía no has buscado. No se instala nada sin preguntarte.")
+                "Nada por instalar: ya tienes lo más reciente."
+                if self.buscado else "Cuando busques, aquí eliges qué instalar.")
             self.b_instalar.setEnabled(False)
             return
         m = self._marcadas()
-        self.resumen.setText(f"{len(self.actualizaciones)} drivers nuevos · {len(m)} marcados · "
-                             f"{sistema.tamano_legible(sum(a.tamano for a in m))} a descargar"
+        self.resumen.setText(f"{len(m)} de {len(self.actualizaciones)} marcados · "
+                             f"{_tam(sum(a.tamano for a in m))} por descargar"
                              + (f" · {len(self._sin_revisar)} sin revisar" if self._sin_revisar else ""))
         self.resumen.setToolTip("No se pudo revisar:\n" + "\n".join(self._sin_revisar)
                                 if self._sin_revisar else "")
@@ -631,7 +711,7 @@ QFrame#grupoBuscar QPushButton:disabled {{ background: rgba(255,255,255,0.03); c
         chips = sum(len(p["chips"]) for p in m["paquetes"])
         informar(self, "Kit sin internet",
                  f"{len(m['paquetes'])} paquetes para {chips} chips de red "
-                 f"({sistema.tamano_legible(kit_red.tamano(carpeta))}).\n\nEn la PC sin red: copia junto "
+                 f"({_tam(kit_red.tamano(carpeta))}).\n\nEn la PC sin red: copia junto "
                  "a la carpeta «Drivers de red» el instalador de NightkeeperPC y se instalan solos al "
                  "instalarlo; o abre NightkeeperPC → Drivers → Kit sin internet → Instalar kit."
                  + (f"\n\nSin driver en el catálogo: {len(m['sin_driver'])} chips (ver kit.json)."

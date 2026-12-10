@@ -128,6 +128,22 @@ class BarraTitulo(QWidget):
         c.setContentsMargins(0, 0, 0, 0)
         c.setSpacing(0)
         c.addStretch(1)
+        if not sistema.es_admin():
+            aviso = QLabel("Sin administrador: algunas funciones están apagadas")
+            aviso.setObjectName("avisoAdmin")
+            aviso.setToolTip("Ciérralo y ábrelo otra vez aceptando el aviso de Windows.")
+            c.addWidget(aviso, 0, Qt.AlignVCenter)
+            c.addSpacing(8)
+        self.b_datos = QPushButton(" Respaldos y bitácoras")
+        self.b_datos.setObjectName("botonBarra")
+        self.b_datos.setIcon(efectos.icono("carpeta", tema.SECUNDARIO, 16))
+        self.b_datos.setCursor(Qt.PointingHandCursor)
+        self.b_datos.setFocusPolicy(Qt.TabFocus)
+        self.b_datos.setToolTip(f"Abre {sistema.carpeta_datos()}\nRespaldos de drivers: "
+                                f"{sistema.carpeta_respaldos_pesados(crear=False)}")
+        self.b_datos.clicked.connect(lambda: sistema.abrir_en_explorador(sistema.carpeta_datos()))
+        c.addWidget(self.b_datos, 0, Qt.AlignVCenter)
+        c.addSpacing(6)
         self.b_version = QPushButton("")
         self.b_version.setObjectName("botonVersion")
         self.b_version.setCursor(Qt.PointingHandCursor)
@@ -147,10 +163,17 @@ class BarraTitulo(QWidget):
         b.setAccessibleName(texto)
         b.setFocusPolicy(Qt.NoFocus)          # como en Windows: con el teclado se usa Alt+F4 o Win+flechas
         b.setIcon(efectos.icono(ico, tema.SUAVE, 16))
+        if nombre == "botonCerrar":          # icono blanco sobre el rojo de Windows al pasar el raton
+            b.installEventFilter(self)
         b.setIconSize(QSize(14, 14))
         b.setFixedHeight(40)
         b.clicked.connect(accion)
         return b
+
+    def eventFilter(self, obj, e):
+        if obj is self.b_cerrar and e.type() in (QEvent.Enter, QEvent.Leave):
+            obj.setIcon(efectos.icono("cerrar", "#FFFFFF" if e.type() == QEvent.Enter else tema.SUAVE, 16))
+        return super().eventFilter(obj, e)
 
     def alternar(self):
         if self.ventana.isMaximized():
@@ -162,6 +185,7 @@ class BarraTitulo(QWidget):
     def actualizar(self):
         maxima = self.ventana.isMaximized()
         self.b_max.setIcon(efectos.icono("restaurar" if maxima else "maximizar", tema.SUAVE, 16))
+        self.ventana.raiz.update()
         self.b_max.setToolTip("Restaurar" if maxima else "Maximizar")
         self.b_max.setAccessibleName(self.b_max.toolTip())
 
@@ -182,6 +206,14 @@ class Raiz(efectos.Fondo):
         self.ventana = ventana
         self.setMouseTracking(True)
         self.setContentsMargins(1, 1, 1, 1)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self.ventana.isMaximized():       # filo fino para que la ventana clara no se pierda
+            from PySide6.QtGui import QColor, QPainter
+            p = QPainter(self)
+            p.setPen(QColor(tema.BORDE))
+            p.drawRect(self.rect().adjusted(0, 0, -1, -1))
 
     def _orillas(self, pos: QPoint) -> Qt.Edges:
         if self.ventana.isMaximized():
@@ -217,6 +249,81 @@ class Raiz(efectos.Fondo):
             self.ventana.windowHandle().startSystemResize(o)
 
 
+class Riel(QFrame):
+    """Riel de navegacion de 88 px: el logo arriba y un boton de 48x48 (radio 14) por seccion.
+    Marcado = tinte indigo claro con el icono indigo; cada boton dice su nombre en el tooltip y se
+    alcanza con Tab. En ventanas bajas los botones se achican (hasta 40 px) y, si aun asi no caben,
+    el riel se desplaza con la rueda (y solo, al llegar con Tab a uno que no se ve)."""
+    ANCHO = 88
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("lateral")
+        self.setFixedWidth(self.ANCHO)
+        c = QVBoxLayout(self)
+        c.setContentsMargins(0, 18, 0, 12)
+        c.setSpacing(0)
+        self.logo = QLabel()
+        self.logo.setPixmap(efectos.pintar_logo(40))
+        self.logo.setFixedSize(40, 40)
+        self.logo.setToolTip("NightkeeperPC")
+        c.addWidget(self.logo, 0, Qt.AlignHCenter)
+        self.hueco_logo = c.itemAt(c.count() - 1)
+        c.addSpacing(14)
+        self.desplazar = QScrollArea()
+        self.desplazar.setObjectName("rielDesplazable")
+        self.desplazar.setFrameShape(QFrame.NoFrame)
+        self.desplazar.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.desplazar.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.desplazar.setWidgetResizable(True)
+        self.desplazar.setFocusPolicy(Qt.NoFocus)
+        interior = QWidget()
+        interior.setObjectName("rielInterior")
+        interior.setAttribute(Qt.WA_TranslucentBackground)
+        self.lista = QVBoxLayout(interior)
+        self.lista.setContentsMargins(0, 2, 0, 2)
+        self.lista.setSpacing(6)
+        self.lista.addStretch(1)
+        self.desplazar.setWidget(interior)
+        self.desplazar.viewport().setAutoFillBackground(False)
+        interior.setAutoFillBackground(False)
+        interior.setStyleSheet("QWidget#rielInterior { background: transparent; }")
+        c.addWidget(self.desplazar, 1)
+        self.botones: list[QPushButton] = []
+
+    def agregar(self, b: QPushButton) -> None:
+        b.setFixedSize(48, 48)
+        b.installEventFilter(self)
+        self.lista.insertWidget(self.lista.count() - 1, b, 0, Qt.AlignHCenter)
+        self.botones.append(b)
+
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.FocusIn and obj in self.botones:
+            self.desplazar.ensureWidgetVisible(obj, 0, 8)
+        return super().eventFilter(obj, e)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._acomodar()
+
+    def _acomodar(self):
+        n = len(self.botones)
+        if not n:
+            return
+        alto = self.desplazar.viewport().height() - 4
+        # 48 px y 6 de separacion si cabe; si no, se achica la separacion y luego el boton
+        esp, lado = 6, 48
+        while n * lado + (n - 1) * esp > alto and esp > 2:
+            esp -= 1
+        while n * lado + (n - 1) * esp > alto and lado > 40:
+            lado -= 1
+        self.lista.setSpacing(esp)
+        for b in self.botones:
+            if b.width() != lado:
+                b.setFixedSize(lado, lado)
+                b.setIconSize(QSize(22 if lado >= 44 else 20, 22 if lado >= 44 else 20))
+
+
 class VentanaPrincipal(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -235,29 +342,9 @@ class VentanaPrincipal(QMainWindow):
         capa.setContentsMargins(1, 1, 1, 1)
         capa.setSpacing(0)
 
-        # ---------------- barra lateral
-        lateral = QFrame()
-        lateral.setObjectName("lateral")
-        lateral.setFixedWidth(236)
-        lc = QVBoxLayout(lateral)
-        lc.setContentsMargins(16, 14, 16, 14)       # compacta: debe caber en 560 de alto (ver MINIMO)
-        lc.setSpacing(2)            # 11 secciones: el menu cabe en 560 de alto con botones de 34
-        marca = QHBoxLayout()
-        logo = QLabel()
-        logo.setPixmap(efectos.pintar_logo(36))
-        textos = QVBoxLayout()
-        textos.setSpacing(0)
-        n = QLabel("NightkeeperPC")
-        n.setObjectName("marca")
-        s = QLabel("MANTENIMIENTO")
-        s.setObjectName("marcaSub")
-        textos.addWidget(n)
-        textos.addWidget(s)
-        marca.addWidget(logo)
-        marca.addSpacing(6)
-        marca.addLayout(textos, 1)
-        lc.addLayout(marca)
-        lc.addSpacing(10)
+        # ---------------- riel de iconos (88 px)
+        lateral = Riel()
+        self.lateral = lateral
 
         self.rendimiento = PaginaRendimiento()
         self.desinstalador = PaginaDesinstalador()
@@ -280,39 +367,23 @@ class VentanaPrincipal(QMainWindow):
         self.botones: list[QPushButton] = []
         for i, (nombre, ico, pagina) in enumerate(self.paginas):
             self.pilas.addWidget(Desplazable(pagina))
-            b = teclado(QPushButton("  " + nombre))
+            b = teclado(QPushButton())
             b.setObjectName("nav")
             tecla = atajo(i)
             b.setToolTip(f"{nombre} (Ctrl+{tecla})" if tecla else nombre)
             b.setAccessibleName(nombre)
             b.setCheckable(True)
             b.setProperty("seccion", ico)
-            b.setIcon(efectos.icono_doble(ico, color=tema.seccion(ico)[0]))
-            b.setIconSize(QSize(20, 20))
+            b.setIcon(efectos.icono_doble(ico))
+            b.setIconSize(QSize(22, 22))
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=i: self.pilas.setCurrentIndex(k))
             grupo.addButton(b)
-            lc.addWidget(b)
+            lateral.agregar(b)
             self.botones.append(b)
             if tecla:
                 QShortcut(QKeySequence(f"Ctrl+{tecla}"), self, lambda k=i: self.ir_a(k))
         self.botones[0].setChecked(True)
-        self.pilas.currentChanged.connect(self._color_de_seccion)
-        lc.addStretch(1)
-        if not sistema.es_admin():
-            # corto: con 11 secciones el menu debe seguir cabiendo en 560 de alto
-            aviso = QLabel("Sin administrador: algunas funciones están apagadas.")
-            aviso.setToolTip("Ciérralo y ábrelo otra vez aceptando el aviso de Windows.")
-            aviso.setObjectName("avisoAdmin")
-            aviso.setWordWrap(True)
-            lc.addWidget(aviso)
-        nota = QLabel('Respaldos y bitácoras en<br><a href="#" style="color:#22D3EE; '
-                      'text-decoration:none">Documentos\\NightkeeperPC</a>')
-        nota.setObjectName("notaLateral")
-        nota.setToolTip(f"{sistema.carpeta_datos()}\nRespaldos de drivers: "
-                        f"{sistema.carpeta_respaldos_pesados(crear=False)}")
-        nota.linkActivated.connect(lambda _: sistema.abrir_en_explorador(sistema.carpeta_datos()))
-        lc.addWidget(nota)
         capa.addWidget(lateral)
 
         # ---------------- contenido
@@ -340,20 +411,15 @@ class VentanaPrincipal(QMainWindow):
     # ------------------------------------------------------------ ventana
     def showEvent(self, e):
         super().showEvent(e)
-        if not getattr(self, "_vidrio_listo", False):
-            self._vidrio_listo = True
-            self.raiz.vidrio = efectos.aplicar_vidrio(int(self.winId()))
+        if not getattr(self, "_marco_listo", False):
+            self._marco_listo = True
+            self.raiz.clara = efectos.ventana_clara(int(self.winId()))
             self.raiz.update()
 
     def changeEvent(self, e):
         super().changeEvent(e)
         if e.type() == e.Type.WindowStateChange:
             self.barra.actualizar()
-
-    def _color_de_seccion(self, indice: int) -> None:
-        """El fondo toma los colores de la seccion abierta."""
-        c1, c2, _ = tema.seccion(self.paginas[indice][1])
-        self.raiz.poner_acento(c1, c2)
 
     def ir_a(self, indice: int) -> None:
         self.botones[indice].setChecked(True)
