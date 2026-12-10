@@ -232,7 +232,7 @@ class Bitacora(QWidget):
         self.lista.setStyleSheet(
             f"QListWidget#bitacora {{ background: {tema.SUPERFICIE_SUAVE}; border: 1px solid {tema.LINEA};"
             f" border-radius: 12px; padding: 6px 10px; color: {tema.SUAVE};"
-            " font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; }"
+            f" font-family: '{tema.familia_mono()}'; font-size: 12px; }}"
             " QListWidget#bitacora::item { padding: 1px 0; border: none; }"
             " QListWidget#bitacora::item:hover { background: transparent; }")
         c.addWidget(self.lista, 1)

@@ -1,13 +1,12 @@
 @echo off
+setlocal
 rem Genera NightkeeperPC.exe (un solo archivo) en esta carpeta.
 rem Necesita una vez: python -m pip install pyinstaller
 cd /d "%~dp0"
-python -m PyInstaller --noconfirm --clean --onefile --windowed ^
-  --uac-admin --name NightkeeperPC --icon "%~dp0recursos\nightkeeper.ico" --add-data "%~dp0recursos;recursos" ^
-  --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick ^
-  --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtMultimedia --exclude-module PySide6.QtPdf ^
-  --exclude-module tkinter --exclude-module pytest ^
-  --distpath "%~dp0." --workpath "%~dp0build" --specpath "%~dp0build" "%~dp0app.py"
+rem Lo que entra y lo que se deja fuera (plugins y DLLs de Qt sin usar) esta en NightkeeperPC.spec
+set NK_UN_ARCHIVO=1
+python -m PyInstaller --noconfirm --clean ^
+  --distpath "%~dp0." --workpath "%~dp0build" "%~dp0NightkeeperPC.spec"
 if errorlevel 1 (
   echo No se pudo generar el ejecutable.
   pause

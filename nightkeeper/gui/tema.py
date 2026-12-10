@@ -140,6 +140,10 @@ def familia_titulos() -> str:
     return _primera(("Segoe UI Variable", "Segoe UI Variable Display", "Segoe UI"))
 
 
+def familia_mono() -> str:
+    return _primera(("Cascadia Mono", "Consolas", "Courier New"))
+
+
 def fuente(px: int, peso: int = 400, espaciado: float = 0.0) -> QFont:
     """Fuente del tema en pixeles. peso: 400 normal, 600 semibold. `espaciado` en px (las cifras
     grandes usan -1.5). Pensada para pintar a mano o para widgets sin hoja de estilo propia."""
@@ -165,6 +169,9 @@ def _qss(fam: str, titulos: str) -> str:
     palomita = _recurso("palomita.svg")
     flecha = _recurso("flecha_abajo.svg")
     arriba = _recurso("flecha_arriba.svg")
+    # Una familia por regla, ya resuelta a una instalada: con lista de respaldo («"X", "Y"») Qt
+    # arma la cadena de respaldos al primer pintado y el arranque se alarga (~250 ms en 1.9).
+    mono = familia_mono()
     return f"""
 /* la letra base (familia y 14 px) la pone app.setFont: asi setFont() de cada widget sigue valiendo */
 * {{ color: {TEXTO}; }}
@@ -335,7 +342,7 @@ QProgressBar {{ background: {HUNDIDO}; border: none; border-radius: 3px; max-hei
 QProgressBar::chunk {{ background: {ACENTO}; border-radius: 3px; }}
 QPlainTextEdit, QTextEdit, QTextBrowser {{ background: {SUPERFICIE_SUAVE}; border: 1px solid {LINEA}; border-radius: {RADIO}px;
     padding: 10px; selection-background-color: {ACENTO_TINTE}; selection-color: {TEXTO}; }}
-QPlainTextEdit {{ font-family: "Cascadia Mono", "Consolas"; font-size: 12px; }}
+QPlainTextEdit {{ font-family: "{mono}"; font-size: 12px; }}
 
 QTabWidget::pane {{ border: none; }}
 QTabBar::tab {{ background: transparent; color: {SECUNDARIO}; border: none; border-radius: 10px; padding: 8px 14px;

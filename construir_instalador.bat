@@ -11,13 +11,11 @@ if errorlevel 1 (
   goto fallo
 )
 
-rem Version «carpeta» (onedir): abre mucho mas rapido que el .exe de un solo archivo en PCs viejas
-python -m PyInstaller --noconfirm --clean --onedir --windowed --uac-admin ^
-  --name NightkeeperPC --icon "%~dp0recursos\nightkeeper.ico" --add-data "%~dp0recursos;recursos" ^
-  --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick ^
-  --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtMultimedia --exclude-module PySide6.QtPdf ^
-  --exclude-module tkinter --exclude-module pytest ^
-  --distpath "%~dp0dist" --workpath "%~dp0build" --specpath "%~dp0build" "%~dp0app.py"
+rem Version «carpeta» (onedir): abre mucho mas rapido que el .exe de un solo archivo en PCs viejas.
+rem Lo que entra y lo que se deja fuera (plugins y DLLs de Qt sin usar) esta en NightkeeperPC.spec
+set NK_UN_ARCHIVO=
+python -m PyInstaller --noconfirm --clean ^
+  --distpath "%~dp0dist" --workpath "%~dp0build" "%~dp0NightkeeperPC.spec"
 if errorlevel 1 goto fallo
 
 set ISCC=
