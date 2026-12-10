@@ -99,6 +99,8 @@ def _abrir() -> int:
     sys.excepthook = sin_capturar
     threading.excepthook = hilo_sin_capturar
     ventana = VentanaPrincipal()
+    if os.environ.get("NK_SALIR_AL_PINTAR"):
+        _medir_y_salir_al_pintar(ventana, os.environ["NK_SALIR_AL_PINTAR"])
     ventana.show()
     if "--reinstalar-programas" in sys.argv:    # el instalador, al terminar, si el usuario lo dejo marcado
         i = sys.argv.index("--reinstalar-programas")
@@ -106,9 +108,71 @@ def _abrir() -> int:
             from pathlib import Path
             from PySide6.QtCore import QTimer
             ventana.ir_a_nombre("Herramientas")
-            herramientas = ventana.paginas[-1][2]
+            herramientas = ventana.herramientas     # (antes paginas[-1]: desde 1.9.0 es «Mi equipo»)
             QTimer.singleShot(600, lambda: herramientas.reinstalar_programas(Path(sys.argv[i + 1])))
     return app.exec()
+
+
+def _medir_y_salir_al_pintar(ventana, destino: str) -> None:
+    """Solo para medir el arranque. NK_SALIR_AL_PINTAR=1 (imprime) o =<archivo> (agrega una linea,
+    para el .exe sin consola): al primer pintado de la ventana mide los ms desde que nacio el
+    proceso y la memoria, y sale sin mas. Con NK_MEDIR_TODAS=1 espera ademas a que esten creadas
+    todas las paginas (ver VentanaPrincipal._crear_siguiente) y anota ese tiempo tambien.
+    Linea del archivo: «ms_pintado RSS_MB privada_MB modulos [ms_todas RSS_MB_todas]»."""
+    from PySide6.QtCore import QEvent, QObject, QTimer
+
+    k32 = ctypes.windll.kernel32
+    k32.GetCurrentProcess.restype = ctypes.c_void_p
+    yo = ctypes.c_void_p(k32.GetCurrentProcess())
+
+    class _Mem(ctypes.Structure):
+        _fields_ = [("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong)] + [
+            (n, ctypes.c_size_t) for n in (
+                "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
+                "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage",
+                "PagefileUsage", "PeakPagefileUsage", "PrivateUsage")]
+
+    def medida() -> tuple[float, float, float]:
+        """(ms desde que nacio el proceso, RSS MB, memoria privada MB)"""
+        t = (ctypes.c_ulonglong * 4)()
+        k32.GetProcessTimes(yo, ctypes.byref(t, 0), ctypes.byref(t, 8),
+                            ctypes.byref(t, 16), ctypes.byref(t, 24))
+        ahora = ctypes.c_ulonglong()
+        k32.GetSystemTimePreciseAsFileTime(ctypes.byref(ahora))
+        m = _Mem()
+        m.cb = ctypes.sizeof(m)
+        ctypes.windll.psapi.GetProcessMemoryInfo(yo, ctypes.byref(m), m.cb)
+        return (ahora.value - t[0]) / 10_000, m.WorkingSetSize / 2**20, m.PrivateUsage / 2**20
+
+    def terminar(linea: str) -> None:
+        if destino == "1":       # desde consola (python app.py): a la salida estandar
+            if sys.stdout is not None:
+                print(linea, flush=True)
+        else:                    # el .exe no tiene consola: a un archivo
+            with open(destino, "a", encoding="utf-8") as f:
+                f.write(linea + "\n")
+        k32.TerminateProcess(yo, 0)     # sin limpiar: os._exit a veces truena con hilos de Qt vivos
+
+    class _Filtro(QObject):
+        def eventFilter(self, obj, ev):
+            if ev.type() == QEvent.Paint and not hasattr(self, "pintado"):
+                ms, rss, priv = medida()
+                self.pintado = f"{ms:.0f} {rss:.1f} {priv:.1f} {len(sys.modules)}"
+                if not os.environ.get("NK_MEDIR_TODAS"):
+                    terminar(self.pintado)
+                else:
+                    QTimer.singleShot(0, self.esperar)
+            return False
+
+        def esperar(self):
+            if not ventana._todas_creadas:
+                QTimer.singleShot(5, self.esperar)
+                return
+            ms, rss, _ = medida()
+            terminar(f"{self.pintado} {ms:.0f} {rss:.1f}")
+
+    ventana._filtro_medir = _Filtro(ventana)
+    ventana.installEventFilter(ventana._filtro_medir)
 
 
 def _al_desinstalar() -> int:
@@ -209,8 +273,10 @@ def main() -> int:
             return 0
         except Exception:     # noqa: BLE001
             return 1
-    _migrar_de_cleanpc()
-    if len(sys.argv) == 1 or sys.argv[1:] == ["--sin-admin"]:
+    midiendo = bool(os.environ.get("NK_SALIR_AL_PINTAR"))     # medir el arranque: no tocar tareas
+    if not midiendo:
+        _migrar_de_cleanpc()
+    if not midiendo and (len(sys.argv) == 1 or sys.argv[1:] == ["--sin-admin"]):
         try:     # tareas creadas por versiones anteriores (ver programada.reparar)
             from nightkeeper.core import programada, sistema as _s
             if _s.es_admin():

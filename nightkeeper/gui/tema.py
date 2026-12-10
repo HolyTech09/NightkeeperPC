@@ -94,10 +94,12 @@ def familia_titulos() -> str:
 
 
 def _qss(fam: str, titulos: str) -> str:
+    # «fam» ya es una familia instalada (ver familia()). Una sola: con lista de respaldo
+    # («"X", "Segoe UI"») Qt arma la cadena de respaldos al primer pintado: ~250 ms al abrir.
     grad_principal = f"qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {ACENTO}, stop:0.55 {AZUL}, stop:1 {VIOLETA})"
     grad_hover = f"qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {ACENTO_CLARO}, stop:0.55 #60A5FA, stop:1 #A78BFA)"
     return f"""
-* {{ font-family: "{fam}", "Segoe UI"; font-size: 13px; color: {TEXTO}; }}
+* {{ font-family: "{fam}"; font-size: 13px; color: {TEXTO}; }}
 QWidget#raiz, QStackedWidget, QStackedWidget > QWidget {{ background: transparent; }}
 QScrollArea#paginaDesplazable, QScrollArea#paginaDesplazable > QWidget#qt_scrollarea_viewport {{
     background: transparent; border: none; }}

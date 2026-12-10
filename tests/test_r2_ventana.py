@@ -174,3 +174,24 @@ def test_texto_papelera_sin_cuenta_si_otros_fallaron():
     from nightkeeper.gui.pagina_herramientas import texto_papelera
     t = texto_papelera(ResultadoPapelera(False, [r"E:\a.lnk"]), 3)
     assert "2 de 3" not in t and "no se pudieron" in t and r"E:\a.lnk" in t
+
+
+# ---------------------------------------------------------------- arranque: paginas bajo demanda
+def test_cada_seccion_tiene_su_pagina():
+    """Las paginas se importan al crearlas (ventana.clase_de_pagina): cada seccion debe tener la suya
+    y ser distinta, y el orden de creacion debe incluirlas todas una vez."""
+    from PySide6.QtWidgets import QWidget
+    from nightkeeper.gui.ventana import ORDEN_DE_CREACION, SECCIONES, clase_de_pagina
+    clases = [clase_de_pagina(clave) for _, clave in SECCIONES]
+    assert all(issubclass(c, QWidget) for c in clases)
+    assert len(set(clases)) == len(SECCIONES)
+    assert sorted(ORDEN_DE_CREACION) == sorted(c for _, c in SECCIONES)
+    with pytest.raises(KeyError):
+        clase_de_pagina("no existe")
+
+
+def test_tema_usa_una_sola_familia_en_el_estilo_general():
+    """Con lista de respaldo en «* { font-family }» Qt tarda ~250 ms mas en el primer pintado."""
+    from nightkeeper.gui import tema
+    general = tema._qss("Segoe UI", "Segoe UI").split("* {", 1)[1].split("}", 1)[0]
+    assert general.count('"') == 2

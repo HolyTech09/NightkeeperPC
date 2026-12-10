@@ -10,21 +10,59 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, 
                                QMainWindow, QMenu, QPushButton, QScrollArea, QStackedWidget,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from ..core import desinstalador as des
 from ..core import sistema
 from . import efectos, tema
 from .comunes import en_fondo, preguntar, tareas_ocupadas, teclado
-from .pagina_actualizar import PaginaActualizar
-from .pagina_desinstalador import PaginaDesinstalador
-from .pagina_drivers import PaginaDrivers
-from .pagina_equipo import PaginaEquipo
-from .pagina_espacio import PaginaEspacio
-from .pagina_herramientas import PaginaHerramientas
-from .pagina_inicio import PaginaInicio
-from .pagina_limpieza import PaginaLimpieza
 from .pagina_panel import PaginaPanel
-from .pagina_privacidad import PaginaPrivacidad
-from .pagina_rendimiento import PaginaRendimiento
+
+# (titulo, clave). Al abrir solo se crea el Panel; las demas se importan y se crean una por una
+# despues del primer pintado (ver VentanaPrincipal._crear_siguiente), o en el momento si alguien
+# las pide antes: la ventana aparece sin esperar a las 11 paginas.
+SECCIONES = [("Panel", "panel"), ("Limpieza", "limpieza"), ("Espacio en disco", "espacio"),
+             ("Rendimiento", "rendimiento"), ("Desinstalador", "desinstalador"),
+             ("Actualizar programas", "actualizar"), ("Drivers", "drivers"),
+             ("Inicio de Windows", "inicio"), ("Privacidad", "privacidad"),
+             ("Herramientas", "herramientas"), ("Mi equipo", "equipo")]
+# rendimiento primero: arranca la vigilancia y la liberacion automatica de RAM
+ORDEN_DE_CREACION = ["rendimiento"] + [c for _, c in SECCIONES if c != "rendimiento"]
+
+
+def clase_de_pagina(clave: str) -> type[QWidget]:
+    """Importa la pagina recien cuando hace falta. Imports escritos tal cual (no importlib) para
+    que PyInstaller y Nuitka los vean y metan esos modulos en el .exe."""
+    if clave == "panel":
+        return PaginaPanel
+    if clave == "limpieza":
+        from .pagina_limpieza import PaginaLimpieza
+        return PaginaLimpieza
+    if clave == "espacio":
+        from .pagina_espacio import PaginaEspacio
+        return PaginaEspacio
+    if clave == "rendimiento":
+        from .pagina_rendimiento import PaginaRendimiento
+        return PaginaRendimiento
+    if clave == "desinstalador":
+        from .pagina_desinstalador import PaginaDesinstalador
+        return PaginaDesinstalador
+    if clave == "actualizar":
+        from .pagina_actualizar import PaginaActualizar
+        return PaginaActualizar
+    if clave == "drivers":
+        from .pagina_drivers import PaginaDrivers
+        return PaginaDrivers
+    if clave == "inicio":
+        from .pagina_inicio import PaginaInicio
+        return PaginaInicio
+    if clave == "privacidad":
+        from .pagina_privacidad import PaginaPrivacidad
+        return PaginaPrivacidad
+    if clave == "herramientas":
+        from .pagina_herramientas import PaginaHerramientas
+        return PaginaHerramientas
+    if clave == "equipo":
+        from .pagina_equipo import PaginaEquipo
+        return PaginaEquipo
+    raise KeyError(clave)
 
 BORDE_REDIMENSION = 6
 # 1366x768 al 125 % deja unos 1092x566 utiles (sin la barra de tareas): la ventana minima cabe ahi
@@ -84,16 +122,22 @@ class Desplazable(QScrollArea):
     se acomoda como antes. (Con setWidgetResizable la pagina tomaria su alto *preferido* y las
     tablas dejarian de encogerse: siempre habria barra.)"""
 
-    def __init__(self, pagina: QWidget):
+    def __init__(self, pagina: QWidget | None = None):
         super().__init__()
         self.setObjectName("paginaDesplazable")      # fondo transparente: ver tema._qss
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        if pagina is not None:
+            self.poner(pagina)
+
+    def poner(self, pagina: QWidget) -> None:
         self.setWidget(pagina)
         pagina.installEventFilter(self)
 
     def _acomodar(self):
         pagina = self.widget()
+        if pagina is None:             # pagina que aun no se crea (ver VentanaPrincipal._crear)
+            return
         ancho = self.viewport().width()
         capa = pagina.layout()
         minimo = capa.totalMinimumHeightForWidth(ancho) if capa else pagina.minimumSizeHint().height()
@@ -231,6 +275,10 @@ class VentanaPrincipal(QMainWindow):
         raiz = Raiz(self)
         raiz.setObjectName("raiz")
         self.raiz = raiz
+        # Arranque: con la hoja de estilo de la app, cada vez que un widget cambia de padre Qt le
+        # vuelve a aplicar el estilo a el y a todo lo que lleva dentro. Por eso el esqueleto
+        # (raiz, lateral, pilas) entra a la ventana primero y cada pagina se cuelga una sola vez.
+        self.setCentralWidget(raiz)
         capa = QHBoxLayout(raiz)
         capa.setContentsMargins(1, 1, 1, 1)
         capa.setSpacing(0)
@@ -258,28 +306,28 @@ class VentanaPrincipal(QMainWindow):
         marca.addLayout(textos, 1)
         lc.addLayout(marca)
         lc.addSpacing(10)
-
-        self.rendimiento = PaginaRendimiento()
-        self.desinstalador = PaginaDesinstalador()
-        self.panel = PaginaPanel()
-        self.herramientas = PaginaHerramientas()
-        self.espacio = PaginaEspacio()
+        capa.addWidget(lateral)
+        derecha = QVBoxLayout()
+        derecha.setContentsMargins(0, 0, 0, 0)
+        derecha.setSpacing(0)
+        self.barra = BarraTitulo(self)
+        derecha.addWidget(self.barra)
         self.pilas = QStackedWidget()
-        self.paginas = [("Panel", "panel", self.panel),
-                        ("Limpieza", "limpieza", PaginaLimpieza()),
-                        ("Espacio en disco", "espacio", self.espacio),
-                        ("Rendimiento", "rendimiento", self.rendimiento),
-                        ("Desinstalador", "desinstalador", self.desinstalador),
-                        ("Actualizar programas", "actualizar", PaginaActualizar()),
-                        ("Drivers", "drivers", PaginaDrivers()),
-                        ("Inicio de Windows", "inicio", PaginaInicio()),
-                        ("Privacidad", "privacidad", PaginaPrivacidad()),
-                        ("Herramientas", "herramientas", self.herramientas),
-                        ("Mi equipo", "equipo", PaginaEquipo())]
+        derecha.addWidget(self.pilas, 1)
+        capa.addLayout(derecha, 1)
+
+        # (titulo, clave, pagina o None si aun no se crea): ver SECCIONES y _pagina
+        self.paginas: list[tuple[str, str, QWidget | None]] = []
+        self._cajas: list[Desplazable] = []
+        self._todas_creadas = False
+        self._pintada = False
         grupo = QButtonGroup(self)
         self.botones: list[QPushButton] = []
-        for i, (nombre, ico, pagina) in enumerate(self.paginas):
-            self.pilas.addWidget(Desplazable(pagina))
+        for i, (nombre, ico) in enumerate(SECCIONES):
+            caja = Desplazable()
+            self.pilas.addWidget(caja)
+            self._cajas.append(caja)
+            self.paginas.append((nombre, ico, None))
             b = teclado(QPushButton("  " + nombre))
             b.setObjectName("nav")
             tecla = atajo(i)
@@ -290,12 +338,13 @@ class VentanaPrincipal(QMainWindow):
             b.setIcon(efectos.icono_doble(ico, color=tema.seccion(ico)[0]))
             b.setIconSize(QSize(20, 20))
             b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False, k=i: self.pilas.setCurrentIndex(k))
+            b.clicked.connect(lambda _=False, k=i: self.ir_a(k))
             grupo.addButton(b)
             lc.addWidget(b)
             self.botones.append(b)
             if tecla:
                 QShortcut(QKeySequence(f"Ctrl+{tecla}"), self, lambda k=i: self.ir_a(k))
+        self._crear(0)
         self.botones[0].setChecked(True)
         self.pilas.currentChanged.connect(self._color_de_seccion)
         lc.addStretch(1)
@@ -313,29 +362,60 @@ class VentanaPrincipal(QMainWindow):
                         f"{sistema.carpeta_respaldos_pesados(crear=False)}")
         nota.linkActivated.connect(lambda _: sistema.abrir_en_explorador(sistema.carpeta_datos()))
         lc.addWidget(nota)
-        capa.addWidget(lateral)
-
-        # ---------------- contenido
-        derecha = QVBoxLayout()
-        derecha.setContentsMargins(0, 0, 0, 0)
-        derecha.setSpacing(0)
-        self.barra = BarraTitulo(self)
-        derecha.addWidget(self.barra)
-        derecha.addWidget(self.pilas, 1)
-        capa.addLayout(derecha, 1)
-        self.setCentralWidget(raiz)
         # sin esto, al abrir Qt le da el foco al primer boton del menu y su borde de foco (el del
         # teclado) se queda pintado junto a la seccion elegida aunque solo se use el raton
         raiz.setFocusPolicy(Qt.ClickFocus)
         raiz.setFocus(Qt.OtherFocusReason)
 
-        self.panel.ir_a.connect(self.ir_a_nombre)
-        self.herramientas.ir_a.connect(self.ir_a_nombre)
         self._bandeja()
         self._vigilar_instalaciones()
         self.version_nueva: dict | None = None
         self.barra.b_version.clicked.connect(self._actualizar_app)
         QTimer.singleShot(8000, self._revisar_version)
+
+    # ------------------------------------------------------------ paginas
+    panel = property(lambda self: self._pagina("panel"))
+    espacio = property(lambda self: self._pagina("espacio"))
+    rendimiento = property(lambda self: self._pagina("rendimiento"))
+    desinstalador = property(lambda self: self._pagina("desinstalador"))
+    herramientas = property(lambda self: self._pagina("herramientas"))
+
+    def _pagina(self, clave: str) -> QWidget:
+        """La pagina `clave` de SECCIONES; si aun no existe, se crea ahora."""
+        for i, (_, c) in enumerate(SECCIONES):
+            if c == clave:
+                return self._crear(i)
+        raise KeyError(clave)
+
+    def _crear(self, indice: int) -> QWidget:
+        nombre, clave, pagina = self.paginas[indice]
+        if pagina is not None:
+            return pagina
+        pagina = clase_de_pagina(clave)()
+        self.paginas[indice] = (nombre, clave, pagina)
+        self._cajas[indice].poner(pagina)     # la caja ya esta en la ventana: un solo repulido
+        if clave in ("panel", "herramientas"):
+            pagina.ir_a.connect(self.ir_a_nombre)
+        if clave == "rendimiento" and hasattr(self, "_menu_perfiles"):
+            self._llenar_perfiles(pagina)
+        return pagina
+
+    def _crear_siguiente(self) -> None:
+        """Crea la siguiente pagina pendiente y deja que la ventana respire entre una y otra."""
+        for clave in ORDEN_DE_CREACION:
+            i = next(k for k, (_, c) in enumerate(SECCIONES) if c == clave)
+            if self.paginas[i][2] is None:
+                self._crear(i)
+                QTimer.singleShot(0, self._crear_siguiente)
+                return
+        self._todas_creadas = True
+        self._revisar_instalaciones()
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self._pintada:            # ya se ve la ventana: ahora si, el resto de las paginas
+            self._pintada = True
+            QTimer.singleShot(0, self._crear_siguiente)
 
     # ------------------------------------------------------------ ventana
     def showEvent(self, e):
@@ -356,6 +436,7 @@ class VentanaPrincipal(QMainWindow):
         self.raiz.poner_acento(c1, c2)
 
     def ir_a(self, indice: int) -> None:
+        self._crear(indice)
         self.botones[indice].setChecked(True)
         self.pilas.setCurrentIndex(indice)
 
@@ -385,12 +466,9 @@ class VentanaPrincipal(QMainWindow):
         menu.addAction("Abrir NightkeeperPC", self.mostrar)
         # Rendimiento avisa el resultado en un globo si la ventana esta oculta; al pulsarlo, a Rendimiento
         menu.addAction("Liberar RAM ahora", lambda: self._desde_bandeja(self.rendimiento.liberar))
-        perfiles = menu.addMenu("Perfil")
-        for p in self.rendimiento.cfg["perfiles"]:
-            a = QAction(p.nombre, perfiles)
-            a.triggered.connect(lambda _=False, k=p.clave:
-                                self._desde_bandeja(lambda: self.rendimiento.activar(k)))
-            perfiles.addAction(a)
+        self._menu_perfiles = menu.addMenu("Perfil")     # se llena al crear Rendimiento
+        if (rendimiento := dict((c, p) for _, c, p in self.paginas)["rendimiento"]) is not None:
+            self._llenar_perfiles(rendimiento)
         menu.addSeparator()
         menu.addAction("Salir", self.salir)
         self.bandeja.setContextMenu(menu)
@@ -399,6 +477,13 @@ class VentanaPrincipal(QMainWindow):
                                                         QSystemTrayIcon.DoubleClick) else None)
         self.bandeja.messageClicked.connect(self._aviso_pulsado)
         self.bandeja.show()
+
+    def _llenar_perfiles(self, rendimiento) -> None:
+        for p in rendimiento.cfg["perfiles"]:
+            a = QAction(p.nombre, self._menu_perfiles)
+            a.triggered.connect(lambda _=False, k=p.clave:
+                                self._desde_bandeja(lambda: self.rendimiento.activar(k)))
+            self._menu_perfiles.addAction(a)
 
     def _desde_bandeja(self, accion) -> None:
         self.bandeja.siguiente = "rendimiento"
@@ -443,11 +528,12 @@ class VentanaPrincipal(QMainWindow):
         self._vigia.timeout.connect(self._revisar_instalaciones)
         self._vigia.timeout.connect(self._revisar_informe)
         self._vigia.start(60_000)
-        self._revisar_instalaciones()
+        # la primera lectura (la de referencia) espera a que esten todas las paginas: ver _crear_siguiente
         QTimer.singleShot(15_000, self._revisar_informe)
 
     def _revisar_instalaciones(self):
         def trabajo(_):
+            from ..core import desinstalador as des      # aqui: no hace falta para abrir la ventana
             return {p.clave.lower(): p.nombre for p in des.listar_programas()}
 
         def listo(actuales: dict[str, str]):
