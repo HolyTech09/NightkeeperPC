@@ -1,7 +1,6 @@
 # Documentación técnica de NightkeeperPC
 
-Serie de artículos con estructura de artículo científico (resumen, problema, método, evaluación,
-discusión, amenazas a la validez). Todo lo medido es reproducible con los scripts de
+Cómo está hecha NightkeeperPC, por temas. Lo que se midió se puede repetir con los scripts de
 [`investigacion/`](../investigacion).
 
 | # | Artículo | Tipo |

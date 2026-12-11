@@ -309,19 +309,18 @@ respaldan en `%LOCALAPPDATA%\NightkeeperPC\respaldos` (pesan mucho: así no se s
 
 `python -m pytest tests` revisa la lógica sin borrar nada fuera de carpetas temporales.
 
-## Documentación técnica e investigación
+## Cómo funciona por dentro
 
-[`docs/`](docs/README.md) tiene la documentación técnica con formato de artículo (resumen, método,
-resultados, amenazas a la validez): arquitectura, limpieza, desinstalación, elevación, los
-experimentos, ingeniería inversa, lecciones (fallos, red/green flags, caminos descartados) y
-trabajo relacionado.
+En [`docs/`](docs/README.md) está explicado cómo está hecha la app: cómo limpia sin borrar de más,
+cómo encuentra los restos de un programa, cómo trabaja en PCs de empresa, qué se midió, qué salió
+mal y qué se descartó.
 
-[`investigacion/`](investigacion/) tiene el código y los datos de los experimentos con Gurobi:
+En [`investigacion/`](investigacion/) están el código y los datos de dos experimentos con Gurobi:
 
-| | Pregunta | Resultado | Lo que cambió en la app |
+| | Pregunta | Qué salió | Qué cambió en la app |
 |---|---|---|---|
-| [E1](docs/05-inicio-escalonado.md) | ¿Cuánto retrasar cada programa de inicio? | voraz a < 1 % del MILP; en PC moderna, no retrasar | *Escalonar automáticamente* |
-| [E2](docs/06-ventana-mantenimiento.md) | ¿A qué hora conviene el mantenimiento? | la «hora óptima» del historial generaliza peor que una fija | mantenimiento al estar inactiva + comprobación previa |
+| [E1](docs/05-inicio-escalonado.md) | ¿Cuánto retrasar cada programa que arranca con Windows? | Una regla simple queda a menos de 1 % de la solución exacta, y en una PC moderna conviene no retrasar nada | El botón *Calcular turnos* de Al iniciar Windows |
+| [E2](docs/06-ventana-mantenimiento.md) | ¿A qué hora conviene el mantenimiento automático? | Adivinar la «mejor hora» con el historial falla más que una hora fija | El mantenimiento espera a que la PC esté sin usar y revisa antes de empezar |
 
-Para reproducirlos: `pip install gurobipy psutil` (la licencia restringida de PyPI alcanza para
-estos modelos; para modelos más grandes activa tu licencia con `grbgetkey`).
+Para repetirlos: `pip install gurobipy psutil`. La licencia gratuita que viene con el paquete
+alcanza para estos modelos.
