@@ -1,11 +1,11 @@
 # 18. Lo nuevo de la 1.9: espacio, Mi equipo, restauración, hibernación y más
 
-**Resumen.** La auditoría de la 1.8.0 dejó seis hallazgos de «falta esto» que un usuario espera de
-un programa de mantenimiento. Para la 1.9.0 los hicieron cinco agentes en paralelo, uno por
-función y cada uno en sus propios archivos. Después, un integrador los conectó al menú, al tema y al
+La auditoría de la 1.8.0 dejó seis puntos de «falta esto»: cosas que un usuario espera de
+un programa de mantenimiento. Para la 1.9.0 las hicieron cinco agentes al mismo tiempo, uno por
+función y cada uno en sus propios archivos. Después, otro agente las conectó al menú, al tema y al
 Panel, y revisó cada sección en capturas a 1400×900 y a 1060×560.
 
-| Hallazgo | Función | Dónde vive | ¿Cambia el sistema? |
+| Punto de la auditoría | Función | Dónde vive | ¿Cambia el sistema? |
 |---|---|---|---|
 | n=17 | Analizador de espacio | sección nueva **Espacio en disco** | solo manda a la papelera lo que elijas |
 | n=40, n=52 | Ficha del equipo, batería y Windows Update | sección nueva **Mi equipo** | no: solo lee |
@@ -14,7 +14,7 @@ Panel, y revisó cada sección en capturas a 1400×900 y a 1060×560.
 | n=74 | Archivo de hibernación | Rendimiento, tarjeta *Archivo de hibernación* | `powercfg`, solo con un botón |
 | n=19 | Tareas programadas que arrancan con la sesión | Inicio de Windows | activa o desactiva (reversible) |
 
-## 18.1 Integración
+## 18.1 Cómo entraron al menú y al resto de la app
 
 - **Menú.** Ahora hay 11 secciones: Panel, Limpieza, **Espacio en disco**, Rendimiento,
   Desinstalador, Actualizar programas, Drivers, Inicio de Windows, Privacidad, Herramientas y **Mi
@@ -47,7 +47,7 @@ Panel, y revisó cada sección en capturas a 1400×900 y a 1060×560.
   - En la bitácora del Panel, las tareas de inicio salen como «Tarea:» y la ficha dice «programas y
     tareas».
 
-## 18.2 Espacio en disco (`core/espacio.py`, `gui/pagina_espacio.py`)
+## 18.2 Espacio en disco: qué te llena el disco (`core/espacio.py`, `gui/pagina_espacio.py`)
 
 **Cómo funciona.**
 - Recorre con `os.scandir` y una pila propia, sin recursión, y avisa el avance cada 0.15 s.
@@ -80,7 +80,7 @@ apunta a `C:\ProgramData`), cuenta a dónde apunta, no el nombre del atajo.
 | Perfil del usuario (40.6 GB) | 167 852 | 27 764 | 6.1 s | 4.7 s |
 | C: completo | 465 831 | 82 774 | 15.1 s | 10.1–10.4 s |
 
-## 18.3 Mi equipo (`core/equipo.py`, `gui/pagina_equipo.py`)
+## 18.3 Mi equipo: la ficha de tu PC, la batería y Windows Update (`core/equipo.py`, `gui/pagina_equipo.py`)
 
 - `leer_ficha()` hace **una** llamada a PowerShell (unos 4 s). Cada parte va en su propio `try`:
   Windows (la edición sale de `Caption`, porque `ProductName` dice «Windows 10» en Windows 11), CPU,
@@ -96,7 +96,7 @@ apunta a `C:\ProgramData`), cuenta a dónde apunta, no el nombre del atajo.
 - Ningún botón pausa, reanuda ni instala. Si las actualizaciones están en pausa hasta 2077, la
   página lo avisa y sugiere reanudarlas desde Configuración.
 
-## 18.4 Puntos de restauración (`core/restauracion.py`, Herramientas)
+## 18.4 Ver, crear y borrar puntos de restauración (`core/restauracion.py`, Herramientas)
 
 - `leer()` hace una llamada a PowerShell (0.8 s) con `Get-ComputerRestorePoint`, `Win32_ShadowStorage`
   y `Win32_ShadowCopy`. No usa `vssadmin list`, que escribe en el idioma de Windows y con fechas
@@ -107,12 +107,12 @@ apunta a `C:\ProgramData`), cuenta a dónde apunta, no el nombre del atajo.
 - *Borrar los viejos* conserva siempre la instantánea más reciente de C:. Pregunta con el número
   exacto y «No» por defecto, y antes de borrar vuelve a leer: si la lista cambió desde que el
   usuario la vio, no borra nada.
-  - **Diferencia con el hallazgo:** n=39 pedía no ofrecer borrar. Se ofreció con esas protecciones;
+  - **Diferencia con lo que pedía la auditoría:** n=39 pedía no ofrecer borrar. Se ofreció con esas protecciones;
     para quitarlo basta con ocultar `b_borrar`.
 - De paso se arregló un bug de estilo: un `background: transparent` sin selector se heredaba a todos
   los hijos de Herramientas. Por eso los botones de peligro salían sin rojo y las tarjetas sin vidrio.
 
-## 18.5 Restos de actualizaciones de Windows (`core/limpieza.py`)
+## 18.5 Borrar Windows.old y los restos de actualizaciones (`core/limpieza.py`)
 
 - Hay cinco categorías nuevas: `Windows.old`, `$WINDOWS.~BT`, `$Windows.~WS`, `$WINDOWS.~Q` y `ESD`,
   en la letra de `%SystemDrive%`. Solo aparecen si la carpeta existe.
@@ -131,7 +131,7 @@ apunta a `C:\ProgramData`), cuenta a dónde apunta, no el nombre del atajo.
   su destino. `comprobar_raiz` solo acepta exactamente una de las rutas de `rutas_restos()` y
   rechaza enlaces y rutas que pasen por uno.
 
-## 18.6 Archivo de hibernación (`core/rendimiento.py`, Rendimiento)
+## 18.6 Achicar o apagar el archivo de hibernación (`core/rendimiento.py`, Rendimiento)
 
 - `hibernacion()` solo lee el registro, el tamaño de `hiberfil.sys` y si hay batería.
 - Los botones cambian según el estado:
@@ -148,7 +148,7 @@ apunta a `C:\ProgramData`), cuenta a dónde apunta, no el nombre del atajo.
   el Inicio rápido. En portátiles avisa en ámbar. Nunca corre desde «Arreglar todo» ni desde la
   tarea automática.
 
-## 18.7 Tareas de inicio de otros programas (`core/inicio.py`, Inicio de Windows)
+## 18.7 Tareas de otros programas que arrancan con Windows (`core/inicio.py`, Inicio de Windows)
 
 - Lee `System32\Tasks` directo (0.09 s); sin permiso, usa `Get-ScheduledTask` (1.6 s). Solo entran:
   - tareas con LogonTrigger o BootTrigger encendido;
@@ -162,7 +162,7 @@ apunta a `C:\ProgramData`), cuenta a dónde apunta, no el nombre del atajo.
 - En la PC de desarrollo aparecen 4: Brave, Google Updater, Edge Update y el watchdog de Proton VPN.
   El conteo del Panel subió de 6 a 8 activos, lo cual es correcto: también arrancan solas.
 
-## 18.8 Evaluación
+## 18.8 Cómo lo probamos
 
 - **Pruebas unitarias.** `python -m pytest tests -q` da 274 pasadas:
   - `test_f_espacio` (38) y `test_f_equipo` (33);
@@ -170,13 +170,13 @@ apunta a `C:\ProgramData`), cuenta a dónde apunta, no el nombre del atajo.
   - `test_f_limpieza` (15), con *junction*, enlace duro y archivo de solo lectura reales en una
     carpeta temporal;
   - `test_f_integracion` (6).
-- **Humo.** `VentanaPrincipal` offscreen recorre las 11 secciones y los enlaces nuevos sin
+- **Prueba rápida de que todo abre** (prueba de humo). `VentanaPrincipal` offscreen recorre las 11 secciones y los enlaces nuevos sin
   excepciones ni tareas colgadas. Se arregló una advertencia de Qt previa: Limpieza calculaba la
   letra de los títulos de grupo con `pointSizeF()`, que vale −1 cuando la letra se fija en píxeles.
 - **Capturas** con `herramientas_dev/capturas.py` a 1400×900 y 1060×560, más el menú sin
   administrador. `NK_ESPERA=7000` deja que Mi equipo termine de leer.
 
-## 18.9 Amenazas a la validez
+## 18.9 Lo que no pudimos probar de verdad y dónde las cifras pueden engañar
 
 - **Nada que cambie el sistema se corrió de verdad.** Ni crear o borrar puntos, ni `powercfg`, ni
   `Enable-`/`Disable-ScheduledTask`, ni borrar Windows.old. Todo eso está probado con
@@ -189,4 +189,4 @@ apunta a `C:\ProgramData`), cuenta a dónde apunta, no el nombre del atajo.
   escritorio. Una portátil o un Windows en otro idioma pueden dar datos distintos. Por eso las
   lecturas no dependen de textos localizados.
 - **Revisión visual.** Las capturas no pulsan botones: los estados después de analizar, borrar o
-  cambiar se revisaron con datos de prueba en el humo de cada agente.
+  cambiar se revisaron con datos de prueba en la prueba rápida de cada agente.

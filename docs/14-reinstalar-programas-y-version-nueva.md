@@ -1,14 +1,14 @@
 # 14. Reinstalar tus programas en otra PC y avisar de versiones nuevas
 
-**Resumen.** Con el kit de red (cap. 12) y la configuración clonada (§11.4), a una PC recién
-formateada le faltaban sus programas. Ahora `nightkeeper.json` puede llevar la lista de programas
-(idea de UniGetUI) y la otra PC instala con winget los que falten. Además, NightkeeperPC avisa
-cuando hay una versión nueva en GitHub Releases y se actualiza con un clic. En la PC de desarrollo:
+**En corto.** Con el kit de red (cap. 12) y la configuración clonada (§11.4), a una PC recién
+formateada todavía le faltaban sus programas. Ahora `nightkeeper.json` puede llevar la lista de
+programas (idea sacada de UniGetUI) y la otra PC instala con winget los que falten. Además,
+NightkeeperPC avisa cuando hay una versión nueva en GitHub Releases y se actualiza con un clic. En la PC de desarrollo:
 75 programas reinstalables, 46 marcados (las dependencias van desmarcadas); armar la lista tarda 3–4 s.
 
-## 14.1 Lista de programas
+## 14.1 Llevarte la lista de tus programas
 
-### Método
+### Cómo se arma y cómo se reinstala
 
 1. **Qué se puede reinstalar**: `winget export` (solo lo que winget sabe instalar desde un origen;
    en esta PC dejó fuera Notepad++, WinRAR, Zed, Spotify y Realtek Audio Control por no
@@ -23,13 +23,13 @@ cuando hay una versión nueva en GitHub Releases y se actualiza con un clic. En 
    falta (`winget list`), el usuario confirma y se corre `winget install --id … --exact
    --source … --silent` uno por uno, con el resultado de cada uno.
 
-### Seguridad
+### Por qué un nightkeeper.json ajeno no puede colar comandos
 
 `nightkeeper.json` puede venir de cualquier lado. Los ids se validan con `[\w.+-]+` antes de
 llegar a la línea de comandos (un id `x & del *` se descarta) y la fuente solo puede ser
 `winget` o `msstore`. Nada se instala sin que el usuario lo vea en la lista.
 
-### Fallo encontrado: la tabla de `winget list` se cortaba en la fila 5
+### Un error que apareció: la tabla de `winget list` se cortaba en la fila 5
 
 El lector de tablas de winget (§ actualizador) terminaba la tabla en el primer renglón más corto
 que la última columna, para no leer el pie «27 actualizaciones disponibles.». En `winget list`
@@ -38,15 +38,15 @@ en el quinto programa y «faltaban» 43 de 46 programas que sí estaban. Correcc
 fila si tiene texto en la columna del id y un espacio justo antes; el pie es texto corrido que
 cruza esa frontera. Con eso, `winget list` da 164 filas y `winget upgrade` sigue dando las mismas.
 
-### «Ya estaba instalado»
+### Qué pasa si el programa «ya estaba instalado»
 
 `winget install` de algo instalado devuelve `0x8A15002B` (no hay versión más nueva) o
-`0x8A150061` (ya instalado). Se cuentan como éxito. Nota: el código llega **sin signo**
-(2316632107), así que se compara `código & 0xFFFFFFFF`. En la primera prueba, `winget install
+`0x8A150061` (ya instalado). Los contamos como éxito. Nota: el código llega **sin signo**
+(2316632107), así que comparamos `código & 0xFFFFFFFF`. En la primera prueba, `winget install
 7zip.7zip` con 7-Zip ya instalado lo **actualizó** de 26.03 a 26.06 (había versión nueva): instalar
 no es idempotente si hay actualización. Por eso solo se instala lo que falta.
 
-## 14.2 Aviso de versión nueva
+## 14.2 Avisar cuando sale una versión nueva de NightkeeperPC
 
 - Al abrir la ventana (a los 8 s, en segundo plano), como mucho **una vez al día**:
   `GET api.github.com/repos/HolyTech09/NightkeeperPC/releases/latest`. No se envía nada de la PC.
@@ -59,13 +59,13 @@ no es idempotente si hay actualización. Por eso solo se instala lo que falta.
 - **Sin firma digital** (decisión: no pagar un certificado): el instalador bajado así no lleva la
   marca «descargado de internet», por lo que SmartScreen no lo detiene; sí aparece la UAC.
 
-**Prueba.** Con la versión local simulada en 1.3.0: detecta 1.4.0, elige
+**Cómo lo probamos.** Con la versión local simulada en 1.3.0: detecta 1.4.0, elige
 `Instalar.NightkeeperPC.1.4.0.exe` (36 313 464 bytes) y lo baja completo en 31 s. Con 1.4.0 no
 muestra nada.
 
-## 14.3 Amenazas a la validez
+## 14.3 Lo que no está probado y lo que puede fallar
 
-- No se probó la reinstalación completa en una PC formateada (instalar 46 programas toma su rato y
+- No probamos la reinstalación completa en una PC formateada (instalar 46 programas toma su rato y
   cambia la PC).
 - Los paquetes de la Microsoft Store (`msstore`) pueden pedir iniciar sesión con una cuenta de
   Microsoft en la otra PC; si falla, queda en el informe.

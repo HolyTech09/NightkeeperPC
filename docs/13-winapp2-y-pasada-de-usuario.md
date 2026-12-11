@@ -1,16 +1,17 @@
 # 13. Limpiezas de la comunidad (winapp2.ini) y actualizar con tu usuario
 
-**Resumen.** Dos ideas pendientes de la revisión del capítulo 9. (1) Leer
-[winapp2.ini](https://github.com/MoscaDotTo/Winapp2), la lista comunitaria (CC BY-SA 4.0) que usan
-CCleaner y BleachBit, para limpiar miles de programas sin escribirlos a mano, y un
-`limpiadores.json` propio con el mismo lenguaje. (2) Una segunda pasada de winget con la cuenta
-del usuario de la sesión, para cuando NightkeeperPC se abre con otra cuenta de administrador
-(idea de Winget-AutoUpdate). En la PC de desarrollo: de 4 068 entradas, 135 aplican; la pasada de
-usuario da la misma lista que la directa (misma cuenta) en 9 s.
+**En corto.** Aquí van dos ideas que quedaron pendientes al revisar otros programas (cap. 9).
+(1) Leer [winapp2.ini](https://github.com/MoscaDotTo/Winapp2), la lista que mantiene la comunidad
+(CC BY-SA 4.0) y que usan CCleaner y BleachBit, para limpiar miles de programas sin escribirlos a
+mano, más un `limpiadores.json` propio con el mismo formato. (2) Pasar winget una segunda vez con
+la cuenta del usuario que tiene la sesión abierta, para cuando NightkeeperPC se abre con otra
+cuenta de administrador (idea sacada de Winget-AutoUpdate). En la PC de desarrollo: de 4 068
+entradas, 135 aplican; la pasada con la cuenta del usuario da la misma lista que la normal (es la
+misma cuenta) en 9 s.
 
-## 13.1 winapp2.ini
+## 13.1 winapp2.ini: miles de limpiezas escritas por la comunidad
 
-### Decisiones
+### Qué opciones había y por qué elegimos esta
 
 | Alternativa | Por qué no |
 |---|---|
@@ -19,10 +20,10 @@ usuario da la misma lista que la directa (misma cuenta) en 9 s.
 | Marcar por defecto lo que winapp2 trae | son 4 000 entradas escritas por voluntarios; algunas borran datos (ver abajo) |
 | **Bajarlo a pedido, solo archivos, todo desmarcado, con vetos propios** | el usuario decide, la licencia queda intacta (no lo redistribuimos) y lo peligroso no llega a la lista |
 
-Se usa la variante `Non-CCleaner/Winapp2.ini` (la de BleachBit), que incluye también lo que
-CCleaner ya trae integrado.
+Usamos la variante `Non-CCleaner/Winapp2.ini` (la de BleachBit), que también trae lo que
+CCleaner ya tiene integrado.
 
-### Semántica implementada
+### Qué partes del formato entiende la app
 
 - `Detect` (clave del registro, vista de 64 y 32 bits), `DetectFile` (ruta con comodines),
   `SpecialDetect` (`DET_CHROME`…), `DetectOS=min|max`. Sin ninguna: aplica siempre.
@@ -34,7 +35,7 @@ CCleaner ya trae integrado.
 - `Warning=` → la fila lleva ⚠, el aviso en la descripción, y **nunca** entra en la limpieza
   automática aunque esté marcada.
 
-### Invariantes de seguridad (lo que winapp2 no garantiza)
+### Reglas que nunca se rompen (winapp2 no las garantiza)
 
 Al revisar qué borraría cada entrada en la PC de desarrollo encontramos, entre otras:
 
@@ -46,7 +47,7 @@ Al revisar qué borraría cada entrada en la PC de desarrollo encontramos, entre
 | *Python* | `%ProgramFiles%\Python*`, `%SystemDrive%\Python*` | esas dos rutas se descartan (base demasiado amplia); queda la caché de pip |
 | *… Web Storage*, *… Cookies*, *… Session*, *… History* | datos de páginas, sesiones | se ofrecen con ⚠ y fuera de la automática |
 
-Reglas:
+Las reglas que la app aplica siempre:
 
 1. **Nombres vetados**: contraseñas, usuarios, credenciales, logins, monederos, favoritos,
    sincronización, partidas guardadas, papelera, certificados.
@@ -64,7 +65,7 @@ Reglas:
    se cuenta ni se borra otra vez desde winapp2.
 5. Fuera del perfil (Program Files, ProgramData) la categoría pide administrador.
 
-### Resultados
+### Lo que encontró en la PC de desarrollo
 
 | | |
 |---|---|
@@ -74,9 +75,9 @@ Reglas:
 | Tiempo de lectura + detección | 0.5 s (se hace al abrir *Limpieza*) |
 | Encontrado sin doble conteo | ≈ 22 GB, sobre todo actualizaciones viejas de NVIDIA (4.2 GB), caché de Spotify de la Tienda (2.1 GB), paquetes del instalador de Visual Studio (1.3 GB), registros de DaVinci Resolve (1.1 GB) |
 
-### limpiadores.json
+### limpiadores.json: tus propias limpiezas
 
-Mismo lenguaje, para lo que winapp2 no tiene. En `Documentos\NightkeeperPC\limpiadores.json`:
+Mismo formato, para lo que winapp2 no tiene. En `Documentos\NightkeeperPC\limpiadores.json`:
 
 ```json
 [{"nombre": "Mi programa", "descripcion": "Caché que se vuelve a crear",
@@ -86,42 +87,42 @@ Mismo lenguaje, para lo que winapp2 no tiene. En `Documentos\NightkeeperPC\limpi
   "procesos": ["miprog"], "marcada": false}]
 ```
 
-Aplican los mismos vetos y rutas prohibidas.
+Le aplican los mismos vetos y las mismas rutas prohibidas.
 
-## 13.2 Segunda pasada del actualizador con la cuenta del usuario
+## 13.2 Actualizar también lo que el usuario instaló «solo para mí»
 
-**Problema.** En la PC de un usuario sin derechos, el técnico abre NightkeeperPC con *su* cuenta de
+**El problema.** En la PC de un usuario sin derechos, el técnico abre NightkeeperPC con *su* cuenta de
 administrador. El capítulo 4 ya resolvió el perfil (HKCU, AppData) para limpieza y privacidad,
 pero winget no lee variables de entorno para saber de quién es: corre con el token del proceso y
 solo ve lo instalado para la máquina y para el técnico. Lo que el usuario instaló «solo para mí»
 (Discord, VS Code de usuario, Spotify, Zoom…) no aparece.
 
-**Método.** Si `perfil.USUARIO_REAL` está definido:
+**Cómo lo hace la app.** Si `perfil.USUARIO_REAL` está definido:
 
-1. Se escribe un `.cmd` en la carpeta temporal **del usuario** que corre
+1. Escribe un `.cmd` en la carpeta temporal **del usuario** que corre
    `winget upgrade …` con la salida a un archivo y el código de salida a otro.
-2. Se registra una tarea de una sola vez con principal = la cuenta del usuario, `LogonType
+2. Registra una tarea de una sola vez con principal = la cuenta del usuario, `LogonType
    Interactive` (no hace falta su contraseña: corre en su sesión abierta), `RunLevel Limited` (sin
    elevar), acción `conhost.exe --headless cmd /c …` (sin ventana).
-3. `Start-ScheduledTask`, se espera el archivo del código, se lee la salida y se **borra la tarea y
+3. Corre `Start-ScheduledTask`, espera el archivo del código, lee la salida y **borra la tarea y
    la carpeta** pase lo que pase.
 4. Los paquetes de esa lista que no estaban en la del proceso se agregan con «(de usuario)» y se
    actualizan por el mismo camino (`winget upgrade --id … --silent`, alcance del usuario).
 
 El mantenimiento automático no lo necesita: su tarea ya corre con la cuenta de la sesión.
 
-**Prueba** (la PC de desarrollo tiene una sola cuenta, así que se probó el mecanismo con la misma):
+**Cómo lo probamos** (la PC de desarrollo tiene una sola cuenta, así que probamos el mecanismo con esa misma):
 `winget --version` → código 0, `v1.29.380`, 5 s; `winget upgrade` → 27 paquetes, idéntica a la
 pasada directa, 9 s; un comando inválido devuelve el código de error de winget; no queda ninguna
 tarea en `\NightkeeperPC\`.
 
-**Fallo encontrado.** `echo %errorlevel%> archivo` con código 0 se convierte en `echo 0> archivo`,
-que cmd interpreta como «redirigir el descriptor 0»: el archivo queda vacío. Se escribe al revés:
+**Un error que apareció.** `echo %errorlevel%> archivo` con código 0 se convierte en `echo 0> archivo`,
+que cmd interpreta como «redirigir el descriptor 0»: el archivo queda vacío. Lo escribimos al revés:
 `>"archivo" echo %errorlevel%`.
 
-## 13.3 Amenazas a la validez y pendientes
+## 13.3 Lo que no está probado y lo que puede fallar
 
-- No se probó la pasada de usuario con **dos cuentas reales** (técnico + usuario sin derechos).
+- No probamos la pasada de usuario con **dos cuentas reales** (técnico + usuario sin derechos).
 - `conhost --headless` existe desde Windows 10 1809, que es el mínimo del programa.
 - winapp2 cambia: una entrada nueva puede traer un patrón peligroso que los vetos no cubran. Por
   eso todo viene desmarcado y la descripción lista las rutas que borraría.

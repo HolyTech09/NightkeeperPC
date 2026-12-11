@@ -1,10 +1,10 @@
 # 17. Un color por sección y el logo nuevo
 
-**Resumen.** NightkeeperPC junta tres programas: un limpiador, un desinstalador y un actualizador de
+NightkeeperPC junta tres programas: un limpiador, un desinstalador y un actualizador de
 drivers y programas, más otras herramientas. En la versión 1.7 todas las secciones se veían
 iguales. El usuario pidió «darle su toque a cada una de sus secciones» y rediseñar el logo.
 
-## 17.1 Base común (`tema.py`, `comunes.py`, `efectos.py`, `ventana.py`)
+## 17.1 Lo que comparten todas las secciones (`tema.py`, `comunes.py`, `efectos.py`, `ventana.py`)
 
 - **`tema.SECCIONES`**: cada sección tiene un color principal, uno secundario y el color del texto
   que va encima de ellos. El ámbar, la menta, el acero, la lima y el fucsia llevan texto oscuro por contraste.
@@ -38,9 +38,9 @@ iguales. El usuario pidió «darle su toque a cada una de sus secciones» y redi
 - **`Medidor`**: acepta `colores=` y `alto_es_bueno=`, porque la puntuación de salud y el % protegido
   se leen al revés que la RAM.
 
-## 17.2 Cada sección
+## 17.2 Qué cambió en cada sección
 
-Lo hicieron 9 agentes en paralelo, uno por archivo de página, sin tocar archivos compartidos. Después,
+Lo hicieron 9 agentes al mismo tiempo, uno por archivo de página, sin tocar archivos compartidos. Después,
 un revisor independiente por sección miró capturas a 1400×900 y a 1060×660 y el diff, y corrigió
 lo que encontró. Los datos de cada cabecera salen de lo que la página ya carga: no se agregaron
 llamadas lentas al abrirla.
@@ -59,7 +59,7 @@ llamadas lentas al abrirla.
 | Espacio en disco (1.9) | Analizado · archivos · libre en C: (ámbar con menos del 10 %) | Árbol con barrita de %, cifras en vivo con % real del disco |
 | Mi equipo (1.9) | Encendida · RAM · por instalar (· batería) | Ficha en dos columnas con «Copiar ficha»; anillo de salud de la batería; avisos de Windows Update |
 
-## 17.3 Logo
+## 17.3 Por qué el logo es un búho
 
 **Cómo se eligió.** Cuatro diseñadores independientes hicieron una propuesta cada uno: escudo con
 luna, búho, luna con rayo y monograma N. Cada propuesta se dibujó en una hoja de prueba: 256, 48,
@@ -84,16 +84,16 @@ Además hay un dibujo simplificado para 16 a 24 px (`nightkeeper_chico.svg`).
 `herramientas_dev/generar_icono.py` arma el `.ico` con nueve tamaños (en hasta 24 px usa el dibujo
 chico). Las imágenes del asistente del instalador están en `instalador/asistente_*.bmp`.
 
-## 17.4 Herramientas de desarrollo
+## 17.4 Scripts para sacar capturas y armar el icono
 
 - `herramientas_dev/capturas.py <carpeta> [secciones]`: captura cada sección sin pulsar nada.
   `NK_TAM=1060x660` la captura en el tamaño mínimo.
 - `herramientas_dev/render_logo.py <svg> <carpeta>`: hoja de prueba de un logo.
 - `herramientas_dev/generar_icono.py <svg> [svg_chico]`: escribe los archivos de `recursos/`.
 
-## 17.5 Amenazas a la validez
+## 17.5 Lo que no se revisó del todo
 
 - Las capturas no pulsan botones: los estados después de buscar, limpiar o instalar se revisaron
   con datos de prueba o leyendo el código. El análisis del Panel sí se corrió real, porque solo lee.
-- Algunas páginas resuelven en su propio archivo cosas que pidieron a la base común. La subclase de
+- Algunas páginas resuelven en su propio archivo cosas que pidieron a la parte común. La subclase de
   `Medidor` para «alto es bueno» quedó en Panel y en Privacidad antes de que existiera el parámetro.

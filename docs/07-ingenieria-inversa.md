@@ -1,14 +1,15 @@
 # 7. Qué instala un «optimizador» comercial y cómo quitarlo todo
 
-**Resumen.** Antes de desinstalar los tres productos que NightkeeperPC reemplaza, inventariamos lo que
-habían instalado y configurado, sin desensamblar código: archivos ejecutables y sus descripciones
-de versión, servicios, controladores, tareas, extensiones de shell y archivos de configuración
-del usuario. El objetivo era doble: (1) no perder configuración del usuario que dependiera de ellos
-y (2) decidir qué funciones valía la pena replicar. El hallazgo principal es una **dependencia
-oculta**: el optimizador había sacado 8 programas del inicio de Windows para lanzarlos él mismo con
-retraso; desinstalarlo los habría dejado sin arrancar, sin aviso.
+Antes de desinstalar los tres productos que NightkeeperPC reemplaza, hicimos una lista de todo lo
+que habían instalado y cambiado. No desensamblamos código: miramos los ejecutables y sus
+descripciones de versión, los servicios, los controladores, las tareas programadas, las extensiones
+del Explorador y los archivos de configuración del usuario. Queríamos dos cosas: (1) no perder
+configuración del usuario que dependiera de esos productos y (2) decidir qué funciones valía la pena
+copiar. Lo más importante que encontramos fue una **dependencia escondida**: el optimizador había
+sacado 8 programas del inicio de Windows para lanzarlos él mismo con retraso. Si lo desinstalábamos
+sin más, esos programas dejaban de arrancar y nadie avisaba.
 
-## 7.1 Método
+## 7.1 Dónde buscamos
 
 1. Claves `Uninstall` (versión, desinstalador, `QuietUninstallString`).
 2. `VersionInfo.FileDescription` de cada `.exe` bajo la carpeta del editor (172 ejecutables).
@@ -17,7 +18,7 @@ retraso; desinstalarlo los habría dejado sin arrancar, sin aviso.
 4. Datos en `%ProgramData%\<editor>` y `%APPDATA%\<editor>` con tamaños.
 5. Lectura de archivos `.ini` de configuración del usuario (UTF-16 LE con BOM).
 
-## 7.2 Hallazgos
+## 7.2 Lo que encontramos instalado
 
 | Categoría | Encontrado | Comentario |
 |---|---|---|
@@ -27,14 +28,14 @@ retraso; desinstalarlo los habría dejado sin arrancar, sin aviso.
 | Ejecutables de «tips»/promoción | ≥ 12 (`*Tips.exe`, `TrialPromote.exe`, `UninstallPromote.exe`) | |
 | Componentes de estadística | `ProductStat3.exe`, `DSPut.exe` | telemetría |
 | Extensiones de shell | 3 DLL en `explorer.exe` | impiden borrar la carpeta sin reiniciar |
-| Inicio retrasado | 8 entradas `ItemDelayState:1` en `OptimizeRecord.ini` | **dependencia oculta** (7.3) |
+| Inicio retrasado | 8 entradas `ItemDelayState:1` en `OptimizeRecord.ini` | **dependencia escondida** (7.3) |
 | Servicios cambiados a Manual | p. ej. el de dispositivos móviles de Apple | el desinstalador no los revierte |
 | Respaldos de drivers | 3.7 GB + 1.5 GB de descargas | no se borran al desinstalar |
 | Driver quitado por «incompatible con integridad de memoria» | 1 (filtro de un ratón) | respaldo en JSON con hash |
 
-## 7.3 La dependencia oculta del inicio retrasado
+## 7.3 Los 8 programas que dejarían de arrancar
 
-Formato observado (una línea por elemento, campos `clave:valor` separados por `|`):
+Así se ve el archivo (una línea por programa, campos `clave:valor` separados por `|`):
 
 ```
 <timestamp OLE>=ItemHash:07C5486C|ItemType:1|RegPathType:1|RegFullPath:HKEY_CURRENT_USER\…\Run|
@@ -42,23 +43,24 @@ Formato observado (una línea por elemento, campos `clave:valor` separados por `
 ```
 
 `ItemType` 1 = valor `Run`, 2 = servicio, 3 = tarea, 5 = tarea de inicio de app de la Tienda. Con
-`ItemDelayState:1` la entrada original se **elimina** de `Run` y el producto la lanza tras el inicio.
-Al desinstalar el producto, esos programas dejan de arrancar. NightkeeperPC implementó el inicio retrasado
-con tareas programadas propias (`AtLogOn` + `Delay`), importó los 5 que seguían instalados y guarda
-el valor original para devolverlo (`inicio_retrasado.json`); su desinstalador también los devuelve.
+`ItemDelayState:1` el producto **borra** la entrada original de `Run` y lanza el programa él mismo
+después del inicio. Si quitas el producto, esos programas ya no arrancan. NightkeeperPC hace el
+inicio retrasado con sus propias tareas programadas (`AtLogOn` + `Delay`), importó los 5 programas
+que seguían instalados y guarda el valor original para poder devolverlo (`inicio_retrasado.json`).
+Su desinstalador también los devuelve.
 
-## 7.4 Implicaciones de diseño para NightkeeperPC
+## 7.4 Qué copiamos y qué evitamos
 
-- **Red flag**: una herramienta de mantenimiento que, al quitarla, rompe el sistema. NightkeeperPC deja
-  todo como estaba al desinstalarse (gancho `--al-desinstalar`).
-- **Red flag**: controladores de kernel para tareas que la API de usuario resuelve (monitorear una
-  instalación se hace bien con fotos antes/después; §3.4).
-- **Red flag**: tareas que saltan la UAC. NightkeeperPC se eleva con la UAC normal; solo su tarea de
-  mantenimiento corre elevada, apuntando a `Archivos de programa`.
-- **Green flag a copiar**: el inicio retrasado (ver §5 para el experimento que lo optimiza),
-  respaldo de drivers, reparaciones de un clic, salud de discos.
+- **Señal de alarma**: una herramienta de mantenimiento que, al quitarla, rompe el sistema.
+  NightkeeperPC deja todo como estaba al desinstalarse (gancho `--al-desinstalar`).
+- **Señal de alarma**: controladores de kernel para cosas que se resuelven sin ellos, desde un
+  programa normal (para vigilar una instalación bastan fotos del sistema antes y después; §3.4).
+- **Señal de alarma**: tareas que se saltan la UAC. NightkeeperPC pide permisos con la UAC normal;
+  solo su tarea de mantenimiento corre elevada, apuntando a `Archivos de programa`.
+- **Señal buena, para copiar**: el inicio retrasado (en §5 está el experimento que lo ajusta), el
+  respaldo de drivers, las reparaciones de un clic y la salud de discos.
 
-## 7.5 Ética y alcance
+## 7.5 Qué no hicimos
 
-No se desensambló ni se copió código, recursos ni marcas. Se leyeron metadatos públicos de
-archivos y la configuración del propio usuario en su propio equipo, con el fin de migrarla.
+No desensamblamos ni copiamos código, recursos ni marcas. Solo leímos metadatos públicos de los
+archivos y la configuración del propio usuario en su propio equipo, para poder pasarla a NightkeeperPC.

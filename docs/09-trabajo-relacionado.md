@@ -1,12 +1,12 @@
 # 9. Qué hacen bien otros programas libres parecidos
 
-**Método.** Revisamos 18 proyectos de código abierto del mismo dominio (metadatos de la API de
-GitHub a dic-2026) y extrajimos mecanismos concretos que NightkeeperPC no tenía, ordenados por
-valor/seguridad para un usuario no técnico con PCs viejas y ejecución desatendida. Algunos
-detalles provienen de la documentación conocida de cada proyecto y deben confirmarse en su código
-antes de implementarlos.
+Revisamos 18 proyectos de código abierto que hacen cosas parecidas (datos de la API de GitHub a
+dic-2026) y anotamos funciones concretas que NightkeeperPC no tenía. Las ordenamos según cuánto le
+sirven y qué tan seguras son para alguien que no sabe de computadoras, con PCs viejas y con la
+limpieza corriendo sola. Algunos detalles salen de la documentación de cada proyecto y hay que
+confirmarlos en su código antes de copiarlos.
 
-## 9.1 Proyectos
+## 9.1 Los proyectos que revisamos
 
 | Proyecto | ★ | Lenguaje | Licencia | Qué destaca |
 |---|---|---|---|---|
@@ -26,7 +26,7 @@ antes de implementarlos.
 | [WinDirStat](https://github.com/windirstat/windirstat) | 4.7k | C++ | GPL-3.0 | compresión NTFS / CompactOS |
 | [System Informer](https://github.com/winsiderss/systeminformer) | 17k | C | MIT | firma digital de servicios, tareas y drivers |
 
-## 9.2 Ideas adoptadas
+## 9.2 Lo que ya copiamos
 
 | Idea | Origen | Estado en NightkeeperPC |
 |---|---|---|
@@ -47,11 +47,10 @@ antes de implementarlos.
 | Firma digital de servicios, drivers y tareas | System Informer, Sigcheck | **implementada** (§15.2), solo lectura |
 | Duplicados con prehash | czkawka | **implementada** (§15.3), sin caché |
 
-## 9.3 Ideas pendientes
+## 9.3 Lo que falta copiar
 
-Ninguna de la revisión original: winapp2.ini y la pasada de usuario se implementaron en el
-capítulo 13; el informe de Tron, las firmas de System Informer y los duplicados de czkawka, en el
-capítulo 15.
+Nada de la lista original: winapp2.ini y la pasada de usuario quedaron hechas en el capítulo 13;
+el informe de Tron, las firmas de System Informer y los duplicados de czkawka, en el capítulo 15.
 
 ## 9.4 Lo que la comunidad reporta que rompe Windows (y NightkeeperPC no hace)
 
