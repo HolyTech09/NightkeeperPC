@@ -1,4 +1,4 @@
-"""Panel: que «Arreglar todo» limpie lo marcado en Limpieza y nunca la papelera."""
+"""Panel: que «Arreglar todo» limpie lo marcado en Limpieza y nunca la Papelera."""
 from types import SimpleNamespace as N
 
 from nightkeeper.gui.pagina_panel import elegir_categorias

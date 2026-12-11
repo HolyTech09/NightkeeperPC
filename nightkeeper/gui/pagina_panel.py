@@ -1,4 +1,4 @@
-"""Panel principal «bento»: saludo, la tarjeta grande de Limpieza inteligente con el boton redondo
+"""Panel principal «bento»: saludo, la tarjeta grande de Limpieza con el boton redondo
 de Analizar (avance real) y tarjetas chicas con los datos de la PC, cada una puerta a su seccion."""
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from .comunes import (Cifra, MosaicoIcono, Tarjeta, boton, coma, en_fondo, fecha
 # a que seccion lleva cada tarjeta (su mosaico lleva el pastel de esa seccion)
 DESTINO = {"basura": "limpieza", "ram": "rendimiento", "inicio": "inicio",
            "restos": "desinstalador", "drivers": "drivers"}
-ANTES = "Pulsa «Analizar» primero."     # tooltip de los botones apagados antes de analizar
+ANTES = "Disponible después de analizar."     # tooltip de los botones apagados antes de analizar
 POCO_LIBRE = 0.10      # menos de esto libre en el disco de Windows: se sugiere «Espacio en disco»
 
 
@@ -28,8 +28,7 @@ def poco_espacio(libre: int, total: int) -> bool:
     return total > 0 and (libre / total < POCO_LIBRE or libre < 5 * 1024 ** 3)
 
 
-PRIMER_USO = ("Pulsa «Analizar», mira lo que encuentro y luego «Arreglar todo». "
-              "Nada se borra sin que lo veas antes.")
+PRIMER_USO = "Nada se borra sin confirmar."
 
 PASOS = (("basura", "Archivos basura"), ("ram", "Memoria"), ("inicio", "Arranque"),
          ("restos", "Restos"), ("drivers", "Drivers"))
@@ -141,7 +140,7 @@ class Ficha(Tarjeta):
     def revisando(self):
         self.valor.setText("…")
         self.valor.setStyleSheet(f"color: {tema.APAGADO};")
-        self.detalle.setText(f"{self.titulo}: revisando…")
+        self.detalle.setText("Revisando…")
         self._activar(False, ANTES)
 
     def reiniciar(self):
@@ -169,26 +168,25 @@ class _FichaBasura:
     def __init__(self, cifra: Cifra, b):
         self.cifra = cifra
         self.valor, self.detalle, self.boton = cifra.valor, cifra.texto, b
-        self.inicial = ("Temporales, caché y restos que solo ocupan lugar. Pulsa «Analizar» y te "
-                        "digo cuánto hay.")
+        self.inicial = "Archivos temporales y caché"
         self.boton.setToolTip(ANTES)
 
     def compactar(self, bajo: bool):
         self.valor.setFont(tema.fuente(tema.T_CIFRA_L if bajo else tema.T_CIFRA_XL, 600, -1.5))
 
     def revisando(self):
-        self.cifra.poner("…", "Buscando archivos que sobran…", "")
+        self.cifra.poner("…", "Buscando…", "")
         self.boton.setEnabled(False)
 
     def reiniciar(self):
-        self.cifra.poner("Sin revisar", self.inicial, tema.APAGADO)
+        self.cifra.poner("Sin analizar", self.inicial, tema.APAGADO)
         self.boton.setEnabled(False)
         self.boton.setToolTip(ANTES)
 
     def poner(self, valor: str, detalle: str, color: str = "", activo: bool = True):
         self.cifra.poner(valor, detalle, color)
         self.boton.setEnabled(activo)
-        self.boton.setToolTip("Borra solo los archivos basura (no toca la RAM)")
+        self.boton.setToolTip("Borrar solo los archivos basura, sin liberar la RAM")
 
 
 # ---------------------------------------------------------------- bitacora en vivo
@@ -272,10 +270,10 @@ class Bitacora(QWidget):
             return
         for clave in self.pasos:
             if self._sub.get(clave) == "revisando…":
-                self._sub[clave] = "no se pudo"
-                self._pastilla(clave, "✕", tema.ROJO, "no se pudo", tema.ERROR_TINTE)
+                self._sub[clave] = "error"
+                self._pastilla(clave, "✕", tema.ROJO, "error", tema.ERROR_TINTE)
         self.ahora.setStyleSheet(f"color: {tema.ROJO};")
-        self.ahora.setText("El análisis no pudo terminar.")
+        self.ahora.setText("Análisis interrumpido.")
 
     def poner_ahora(self, texto: str):
         m = self.ahora.fontMetrics()
@@ -383,11 +381,7 @@ class PaginaPanel(QWidget):
         textos.setSpacing(2)
         self.titulo = QLabel(saludo(nombre_de_pila()))
         self.titulo.setObjectName("titulo")
-        self.sub = QLabel("Revisemos tu PC. Pulsa «Analizar» y te digo qué se puede ordenar.")
-        self.sub.setObjectName("subtitulo")
-        self.sub.setWordWrap(True)
         textos.addWidget(self.titulo)
-        textos.addWidget(self.sub)
         cab.addLayout(textos, 1)
         self.b_historial = boton("Ver historial", fantasma=True, icono="historial")
         self.b_historial.clicked.connect(self.ver_historial)
@@ -397,11 +391,11 @@ class PaginaPanel(QWidget):
         # ---------------- avisos importantes (disco con fallas, poco espacio)
         self.fila_disco, self.aviso_disco, self.b_discos = self._aviso(
             tema.ERROR_TINTE, tema.ERROR_TEXTO, "aviso", "Ver salud de los discos",
-            "Te lleva a Herramientas → Salud de los discos")
+            "Herramientas > Salud de los discos")
         self.b_discos.clicked.connect(lambda: self.ir_a.emit("Salud de los discos"))
         capa.addWidget(self.fila_disco)
         self.fila_espacio, self.aviso_espacio, self.b_espacio = self._aviso(
-            tema.AVISO_TINTE, tema.AVISO_TEXTO, "espacio", "Ver qué lo ocupa", "Te lleva a «Espacio en disco»")
+            tema.AVISO_TINTE, tema.AVISO_TEXTO, "espacio", "Ver qué lo ocupa", "Abrir Espacio en disco")
         self.b_espacio.clicked.connect(lambda: self.ir_a.emit("Espacio en disco"))
         capa.addWidget(self.fila_espacio)
 
@@ -413,27 +407,27 @@ class PaginaPanel(QWidget):
         rejilla.addWidget(grande, 0, 0, 2, 2)
 
         self.f_espacio = Ficha("espacio", "Espacio libre", "", "espacio",
-                               "Te lleva a «Espacio en disco» para ver qué ocupa tu disco")
+                               "Abrir Espacio en disco")
         self.f_ram = Ficha("memoria", "Memoria en uso", "Liberar", DESTINO["ram"],
-                           "Libera aquí mismo la memoria RAM que no se está usando", solo_ir=False)
+                           "Liberar la RAM que no se está usando", solo_ir=False)
         self.f_actualizar = Ficha("actualizar", "Actualizaciones de programas", "Buscar", "actualizar",
-                                  "Te lleva a «Actualizar programas» para buscar versiones nuevas",
+                                  "Abrir Actualizar programas",
                                   inicial="Sin buscar")
         self.f_drivers = Ficha("drivers", "Drivers con problemas", "Revisar", DESTINO["drivers"],
-                               "Te lleva a Drivers para ver qué dispositivo falla")
-        self.f_inicio = Ficha("inicio", "Arrancan con Windows", "Revisar", DESTINO["inicio"],
-                              "Te lleva a «Inicio de Windows» para elegir qué arranca solo")
+                               "Abrir Drivers")
+        self.f_inicio = Ficha("inicio", "Programas al iniciar", "Revisar", DESTINO["inicio"],
+                              "Abrir Inicio de Windows")
         self.f_privacidad = Ficha("privacidad", "Ajustes de privacidad", "", "privacidad",
-                                  "Te lleva a Privacidad")
+                                  "Abrir Privacidad")
         self.f_restos = Ficha("desinstalador", "Programas instalados", "Revisar", DESTINO["restos"],
-                              "Te lleva al Desinstalador para revisar los restos")
+                              "Abrir Desinstalador")
         bat = _bateria()
         if bat is not None:
-            self.f_extra = Ficha("bateria", "Batería", "", "equipo", "Te lleva a «Mi equipo»")
+            self.f_extra = Ficha("bateria", "Batería", "", "equipo", "Abrir Mi equipo")
             self._destino_extra = "Mi equipo"
         else:
-            self.f_extra = Ficha("historial", "Liberado con NightkeeperPC", "", "limpieza",
-                                 "Abre el historial de limpiezas")
+            self.f_extra = Ficha("historial", "Espacio liberado", "", "limpieza",
+                                 "Abrir historial de limpiezas")
             self._destino_extra = ""
         self.f_actualizar.boton.setEnabled(True)
         self.f_actualizar.boton.setToolTip(self.f_actualizar.ayuda)
@@ -518,7 +512,7 @@ class PaginaPanel(QWidget):
         c = t.capa
         c.setSpacing(6)
         arriba = QHBoxLayout()
-        etiqueta = QLabel("Limpieza inteligente")
+        etiqueta = QLabel("Limpieza")
         etiqueta.setObjectName("rotulo")
         arriba.addWidget(etiqueta, 0, Qt.AlignTop)
         arriba.addStretch(1)
@@ -529,7 +523,7 @@ class PaginaPanel(QWidget):
         self.b_detalle.clicked.connect(self._alternar_detalle)
         arriba.addWidget(self.b_detalle, 0, Qt.AlignTop)
         self.medidor = MedidorSalud(56, 5, alto_es_bueno=True)
-        self.medidor.setToolTip("Salud de tu PC según el último análisis (100 = perfecta)")
+        self.medidor.setToolTip("Puntuación del último análisis, de 0 a 100")
         self.medidor.hide()
         arriba.addWidget(self.medidor, 0, Qt.AlignTop)
         c.addLayout(arriba)
@@ -553,7 +547,7 @@ class PaginaPanel(QWidget):
         abajo.addWidget(self.boton, 0, Qt.AlignVCenter)
         txt = QVBoxLayout()
         txt.setSpacing(2)
-        self.accion_titulo = QLabel("Se revisan 5 cosas")
+        self.accion_titulo = QLabel("Basura, memoria, arranque, restos y drivers")
         self.accion_titulo.setObjectName("fuerte")
         self.estado = QLabel(PRIMER_USO)
         self.estado.setObjectName("caption")
@@ -648,10 +642,10 @@ class PaginaPanel(QWidget):
             self.f_restos.dato(str(d["programas"]), "Programas instalados")
         if "privacidad" in d:
             hechos, total = d["privacidad"]
-            self.f_privacidad.dato(f"{hechos} de {total}", "Ajustes de privacidad puestos",
+            self.f_privacidad.dato(f"{hechos} de {total}", "Ajustes de privacidad aplicados",
                                    tema.VERDE if hechos == total else "")
         if "inicio" in d and not self.f_inicio.boton.isEnabled() and not self._analizando:
-            self.f_inicio.dato(f"{d['inicio']} programas", "Arrancan con Windows",
+            self.f_inicio.dato(f"{d['inicio']} programas", "Al iniciar Windows",
                                tema.AMBAR if d["inicio"] > 8 else "")
 
     def _poner_auto(self, frec: str):
@@ -661,20 +655,20 @@ class PaginaPanel(QWidget):
     def poner_resumen(self):
         total, n, ultima = historial.resumen()
         if n:
-            self.resumen.setText(f"NightkeeperPC ha liberado {_tam(total)} en {n} "
-                                 f"limpieza{'s' if n != 1 else ''} · la última, el {fecha_corta(ultima)}")
+            self.resumen.setText(f"Liberado: {_tam(total)} en {n} limpieza{'s' if n != 1 else ''}. "
+                                 f"Última: {fecha_corta(ultima)}.")
         else:
-            self.resumen.setText("Aún no hay limpiezas registradas.")
+            self.resumen.setText("")
         if not self._destino_extra:
             self.f_extra.dato(_tam(total) if n else "0 B",
-                              f"Liberados en {n} limpieza{'s' if n != 1 else ''}" if n else "Aún sin limpiezas")
+                              f"Liberados en {n} limpieza{'s' if n != 1 else ''}" if n else "Sin limpiezas")
         try:
             from ..core import salud
             malos = salud.ultima_alerta()
         except Exception:     # noqa: BLE001
             malos = []
-        self.aviso_disco.setText(f"Un disco tiene avisos: {', '.join(malos)}. Conviene revisarlo y "
-                                 "tener copia de tus archivos." if malos else "")
+        self.aviso_disco.setText(f"Disco con advertencias: {', '.join(malos)}. Haz una copia de seguridad "
+                                 "de tus archivos." if malos else "")
         self.fila_disco.setVisible(bool(malos))
         try:
             from ..core import informe
@@ -687,13 +681,12 @@ class PaginaPanel(QWidget):
             if self._auto:
                 incluye = "limpieza" + (" y actualizaciones"
                                         if actualizador.politicas().get("automatico") else "")
-                lineas.append(f"Mantenimiento automático: {programada.NOMBRES[self._auto].lower()}. "
-                              f"Incluye {incluye}.")
+                lineas.append(f"Mantenimiento automático: {programada.NOMBRES[self._auto].lower()} "
+                              f"({incluye}).")
             else:
-                lineas.append("Mantenimiento automático apagado: lo enciendes en Limpieza, arriba a "
-                              "la derecha.")
+                lineas.append("Mantenimiento automático desactivado (se activa en Limpieza).")
         if c:
-            lineas.append(f"El último, el {fecha_corta(c['inicio'])}: "
+            lineas.append(f"Última ejecución: {fecha_corta(c['inicio'])}, "
                           f"{coma(informe.resumen(c)).removeprefix('Hecho: ')}.")
         self.ultima_auto.setText(" ".join(lineas))
         self.ultima_auto.setStyleSheet(f"color: {tema.AMBAR};" if c and informe.problemas(c) else "")
@@ -761,7 +754,7 @@ class PaginaPanel(QWidget):
     def _reactivar(self):
         """Vuelve a encender los botones con los datos que ya hay (tras un fallo)."""
         for f in self.fichas:
-            activo = f.valor.text() not in ("—", "…", "Sin revisar") and (not isinstance(f, Ficha) or bool(self.datos))
+            activo = f.valor.text() not in ("—", "…", "Sin analizar") and (not isinstance(f, Ficha) or bool(self.datos))
             if isinstance(f, Ficha):
                 f._activar(activo, f.ayuda if activo else ANTES)
             else:
@@ -785,7 +778,7 @@ class PaginaPanel(QWidget):
         self.boton.progreso(0)
         self._apagar_botones()
         self.zona_botones.hide()
-        self._trabajando("Revisando tu PC…", "Puedes seguir usando la PC mientras tanto.")
+        self._trabajando("Analizando…", "")
         admin = sistema.es_admin()
 
         self.bitacora.reiniciar()
@@ -827,7 +820,7 @@ class PaginaPanel(QWidget):
             avance(2)
             # --- arranque
             avisar(("paso", "inicio"))
-            avisar(("ahora", "Leyendo lo que arranca con Windows…"))
+            avisar(("ahora", "Leyendo programas al iniciar…"))
             activos = 0
             for e in inicio.listar():         # incluye las tareas de otros programas al iniciar
                 activos += bool(e.activo)
@@ -847,7 +840,7 @@ class PaginaPanel(QWidget):
                             tema.AMBAR))
                 d["restos"] = len(seguros)
             except Exception as e:     # noqa: BLE001
-                avisar(("log", f"Restos: no se pudo revisar ({e})", tema.ROJO))
+                avisar(("log", f"Restos: error ({e})", tema.ROJO))
                 d["restos"] = 0
             try:
                 d["programas"] = len(des.listar_programas())
@@ -857,7 +850,7 @@ class PaginaPanel(QWidget):
             avance(4)
             # --- drivers
             avisar(("paso", "drivers"))
-            avisar(("ahora", "Revisando el estado de cada dispositivo…"))
+            avisar(("ahora", "Revisando dispositivos…"))
             try:
                 lista = drivers.listar_drivers()
                 malos = [x for x in lista if x.problema]
@@ -887,7 +880,7 @@ class PaginaPanel(QWidget):
             self.bitacora.recibir(m)
             if isinstance(m, tuple) and m[0] == "paso":
                 fichas[m[1]].revisando()
-                self.estado.setText(f"Ahora: {dict(PASOS)[m[1]].lower()}.")
+                self.estado.setText(f"Revisando: {dict(PASOS)[m[1]].lower()}")
 
         en_fondo(trabajo, self._resultado, self._fallo, avance)
 
@@ -912,47 +905,39 @@ class PaginaPanel(QWidget):
         archivos = sum(a.elementos for a in self.analisis.values())
         n_archivos = f"{archivos:,}".replace(",", " ")
         self.f_basura.poner(_tam(basura),
-                            f"en {n_archivos} archivos temporales, caché y restos que se pueden borrar "
-                            "sin problema" if basura else "No hay archivos basura que valga la pena borrar.",
+                            f"en {n_archivos} archivos temporales y de caché" if basura
+                            else "Sin archivos basura",
                             "", basura > 0)
         self.f_ram.poner(f"{ram.porcentaje} %", "Memoria en uso",
                          tema.ROJO if ram.porcentaje >= 85 else tema.AMBAR if ram.porcentaje >= 70 else "")
         self.f_ram.setToolTip(f"{_tam(ram.en_uso)} de {_tam(ram.total)} en uso. {self.f_ram.ayuda}")
-        self.f_inicio.poner(f"{d['inicio']} programas", "Arrancan con Windows",
+        self.f_inicio.poner(f"{d['inicio']} programas", "Al iniciar Windows",
                             tema.AMBAR if d["inicio"] > 8 else "")
         progs = d.get("programas")
         self.f_restos.poner(f"{d['restos']} restos" if d["restos"] else (str(progs) if progs else "0 restos"),
-                            "De programas quitados" if d["restos"] else
-                            ("Programas instalados, sin restos" if progs else "Sin restos de programas"),
+                            "De programas desinstalados" if d["restos"] else
+                            ("Programas instalados. Sin restos" if progs else "Sin restos de programas"),
                             tema.AMBAR if d["restos"] else "")
-        self.f_drivers.poner("Todo bien" if not d["drivers"] else f"{d['drivers']} con fallas",
+        self.f_drivers.poner("Sin fallas" if not d["drivers"] else f"{d['drivers']} con fallas",
                              "Drivers" if not d["drivers"] else "Drivers con problemas",
                              tema.ROJO if d["drivers"] else tema.VERDE)
         self.f_drivers.setToolTip(f"{d.get('dispositivos', 0)} dispositivos revisados. {self.f_drivers.ayuda}")
-        if puntos >= 90:
-            self.sub.setText("Tu PC está en muy buen estado. Igual te dejo lo que encontré.")
-        elif puntos >= 70:
-            self.sub.setText("Tu PC está bien. Hay un par de cosas que puedo ordenar.")
-        else:
-            self.sub.setText("Tu PC necesita una limpieza. Abajo te digo qué encontré.")
         esp = d.get("espacio")
         if esp and poco_espacio(esp[1], esp[2]):
             letra, libre, total = esp
-            self.aviso_espacio.setText(f"Queda poco espacio en {letra} {_tam(libre)} libres de {_tam(total)}.")
+            self.aviso_espacio.setText(f"Poco espacio en {letra} {_tam(libre)} libres de {_tam(total)}.")
             self.fila_espacio.show()
         else:
             self.fila_espacio.hide()
         self.b_arreglar.setEnabled(basura > 0 or ram.porcentaje >= 50)
-        self.b_arreglar.setToolTip("Borra los archivos basura que tienes marcados en Limpieza (nunca la "
-                                   "papelera) y libera la RAM. Lo demás se revisa en su sección."
-                                   if self.b_arreglar.isEnabled() else "No hay nada que arreglar aquí.")
+        self.b_arreglar.setToolTip("Borra la basura marcada en Limpieza (nunca la Papelera de reciclaje) "
+                                   "y libera la RAM." if self.b_arreglar.isEnabled() else "Nada que arreglar.")
         self.zona_botones.setVisible(self.b_arreglar.isEnabled() or self.b_limpiar.isEnabled())
         self.vista.setCurrentIndex(0)
         self.b_detalle.setText("Ver detalle")
         self.b_detalle.show()
-        self.accion_titulo.setText(self.mensaje or "Análisis listo")
-        self.estado.setText("Nada se borra sin que lo veas antes." if self.zona_botones.isVisible()
-                            else "No hace falta limpiar nada por ahora.")
+        self.accion_titulo.setText(self.mensaje or "Análisis terminado")
+        self.estado.setText(PRIMER_USO if self.zona_botones.isVisible() else "Nada que limpiar.")
         self.mensaje = ""
         self._datos_rapidos()
 
@@ -967,8 +952,8 @@ class PaginaPanel(QWidget):
         # y lo que ya tenia datos (o la limpieza que fallo) vuelve a poder usarse
         self._reactivar()
         self.bitacora.fallo()
-        self.accion_titulo.setText("Algo salió mal")
-        self.estado.setText("Puedes volver a intentarlo.")
+        self.accion_titulo.setText("Error")
+        self.estado.setText("")
         self.zona_botones.setVisible(self.b_arreglar.isEnabled() or self.b_limpiar.isEnabled())
         informar(self, "No se pudo", texto, error=True)
 
@@ -1011,29 +996,29 @@ class PaginaPanel(QWidget):
             return
         nombres = "\n".join(f"• {n}" for n in self._a_borrar())
         if not nombres or not preguntar(
-                self, "Limpiar", f"Se va a borrar:\n\n{nombres}\n\nLa papelera no se toca. ¿Continuar?",
+                self, "Limpiar", f"Se borrará:\n\n{nombres}\n\nLa Papelera de reciclaje no se toca.",
                 si="Limpiar"):
             return
         self._empezar("Limpiando")
         cats, analisis = list(self.cats), dict(self.analisis)
         en_fondo(lambda avisar: self._limpiar(avisar, cats, analisis),
-                 lambda t: self._hecho(f"Listo: se liberaron {_tam(t)} de disco."),
+                 lambda t: self._hecho(f"{_tam(t)} de disco liberados"),
                  self._fallo, self._avance_limpieza)
 
     def liberar_ram(self):
         if self._ocupado():
             return
-        self._empezar("Liberando", "Memoria RAM que no se está usando.")
+        self._empezar("Liberando RAM")
         en_fondo(lambda _: rendimiento.liberar_ram(),
-                 lambda r: self._hecho(f"Listo: se liberaron {_tam(r[0])} de RAM."),
+                 lambda r: self._hecho(f"{_tam(r[0])} de RAM liberados"),
                  self._fallo)
 
     def arreglar(self):
         if self._ocupado():
             return
         nombres = "\n".join(f"• {n}" for n in self._a_borrar()) if self.analisis else ""
-        texto = (f"Se va a borrar:\n\n{nombres}\n\nY se liberará la RAM. La papelera no se toca. ¿Continuar?"
-                 if nombres else "Se liberará la RAM. ¿Continuar?")
+        texto = (f"Se borrará:\n\n{nombres}\n\nTambién se liberará la RAM. La Papelera de reciclaje no se toca."
+                 if nombres else "Se liberará la RAM.")
         if not preguntar(self, "Arreglar todo", texto, si="Arreglar"):
             return
         self._empezar("Arreglando")
@@ -1046,7 +1031,7 @@ class PaginaPanel(QWidget):
             return disco, ram
 
         en_fondo(trabajo, lambda r: self._hecho(
-            f"Listo: {_tam(r[0])} de disco y {_tam(r[1])} de RAM liberados."), self._fallo,
+            f"{_tam(r[0])} de disco y {_tam(r[1])} de RAM liberados"), self._fallo,
             lambda m: self._avance_limpieza(m, 0.9))
 
     def _hecho(self, texto: str):

@@ -82,7 +82,7 @@ Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' -and $_
 }
 $r -join "`n"
 """
-    avisar("Optimizando discos… (en discos duros normales puede tardar bastante)")
+    avisar("Optimizando discos (en discos duros puede tardar bastante)…")
     return sistema.powershell(script, tiempo=None).strip() or "No hay discos que optimizar."
 
 
@@ -117,10 +117,10 @@ def compactos_conviene() -> tuple[bool, str]:
     u = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\")
     gb = lambda b: b / 1024**3
     if gb(u.total) <= 70 or gb(u.free) < 10:
-        return True, (f"El disco del sistema es de {gb(u.total):.0f} GB con {gb(u.free):.1f} GB libres: "
-                      "comprimir Windows ayuda.")
-    return False, (f"El disco del sistema es de {gb(u.total):.0f} GB con {gb(u.free):.0f} GB libres: no "
-                   "hace falta, pero se puede.")
+        return True, (f"Disco del sistema: {gb(u.total):.0f} GB, {gb(u.free):.1f} GB libres. Conviene "
+                      "comprimir Windows.")
+    return False, (f"Disco del sistema: {gb(u.total):.0f} GB, {gb(u.free):.0f} GB libres. No hace "
+                   "falta comprimir Windows.")
 
 
 def compactos(activar: bool, avisar=lambda _: None) -> str:

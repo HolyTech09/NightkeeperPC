@@ -190,7 +190,7 @@ def buscar(carpetas: list[Path] | None = None, minimo: int = MINIMO,
             continue
         for parcial in _partir(lista, completo=False):
             hechos += len(parcial)
-            avisar(f"Comparando contenido… {hechos} de {total} posibles")
+            avisar(f"Comparando contenido… {hechos} de {total}")
             # si el archivo cabe en el hash parcial, ese hash ya es el del contenido completo
             iguales = [parcial] if parcial[0].tamano <= 2 * BLOQUE else _partir(parcial, completo=True)
             for g in iguales:
@@ -204,7 +204,7 @@ def buscar(carpetas: list[Path] | None = None, minimo: int = MINIMO,
 
 
 def a_la_papelera(grupos: list[Grupo], elegidos: list[Archivo]) -> tuple[int, int, list[str]]:
-    """Manda a la papelera los elegidos, pero nunca todas las copias de un grupo, y solo si el
+    """Manda a la Papelera los elegidos, pero nunca todas las copias de un grupo, y solo si el
     archivo sigue igual que cuando se comparo. Devuelve (archivos, bytes, errores)."""
     from . import sistema
     elegidos_ids = {id(a) for a in elegidos}
@@ -214,8 +214,8 @@ def a_la_papelera(grupos: list[Grupo], elegidos: list[Archivo]) -> tuple[int, in
         if not quitar:
             continue
         if len(quitar) == len(g.archivos):
-            errores.append(f"Se conservó una copia de «{Path(g.archivos[0].ruta).name}»: "
-                           "estaban marcadas todas.")
+            errores.append(f"«{Path(g.archivos[0].ruta).name}»: estaban marcadas todas las copias; "
+                           "se conservó una.")
             queda = conservar(g)
             quitar = [a for a in quitar if a is not queda]
         for a in quitar:
@@ -224,15 +224,15 @@ def a_la_papelera(grupos: list[Grupo], elegidos: list[Archivo]) -> tuple[int, in
             except OSError:
                 continue
             if st.st_size != a.tamano or abs(st.st_mtime - a.modificado) > 2:
-                errores.append(f"«{a.ruta}» cambió desde la búsqueda: no se tocó.")
+                errores.append(f"«{a.ruta}» cambió desde la búsqueda; no se tocó.")
                 continue
             mandar.append(a)
     if not mandar:
         return 0, 0, errores
     res = sistema.a_la_papelera([a.ruta for a in mandar])
     for ruta in getattr(res, "sin_papelera", []):
-        errores.append(f"«{ruta}»: no cabe en la papelera o la unidad no tiene papelera: no se tocó.")
+        errores.append(f"«{ruta}»: no cabe en la Papelera o la unidad no tiene Papelera; no se tocó.")
     if not getattr(res, "ok", res):
-        errores.append("Windows no dejó mandar algunos archivos a la papelera (¿abiertos?).")
+        errores.append("Windows no pudo mover algunos archivos a la Papelera; puede que estén abiertos.")
     hechos = [a for a in mandar if not os.path.exists(a.ruta)]
     return len(hechos), sum(a.tamano for a in hechos), errores

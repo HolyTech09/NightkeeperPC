@@ -87,8 +87,8 @@ def _abrir() -> int:
         _anotar("Error sin capturar", tipo, valor, tb)
         from nightkeeper.gui.comunes import informar
         ruta = ruta_log()
-        informar(None, "NightkeeperPC", f"Ocurrió un error inesperado:\n\n{valor}"
-                 + (f"\n\nLos detalles quedaron en:\n{ruta}" if ruta else ""),
+        informar(None, "NightkeeperPC", f"Error inesperado:\n\n{valor}"
+                 + (f"\n\nDetalles en:\n{ruta}" if ruta else ""),
                  error=True, detalle=texto)
 
     def hilo_sin_capturar(a):
@@ -310,11 +310,11 @@ def main() -> int:
         return _abrir()
     except ImportError as e:
         if str(getattr(e, "name", "") or e).startswith("PySide6"):
-            _avisar_fallo("Falta PySide6, la parte del programa que dibuja la ventana.\n\n"
-                          "Instálala abriendo una consola y escribiendo:\n"
+            _avisar_fallo("Falta PySide6.\n\n"
+                          "Para instalarlo, ejecuta en una consola:\n"
                           "    python -m pip install PySide6")
         else:
-            _avisar_fallo(f"Falta una parte del programa:\n\n{traceback.format_exc()}")
+            _avisar_fallo(f"Falta un módulo:\n\n{traceback.format_exc()}")
         return 1
     except Exception:     # noqa: BLE001
         _avisar_fallo(f"NightkeeperPC no pudo abrirse:\n\n{traceback.format_exc()}")

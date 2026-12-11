@@ -105,7 +105,7 @@ def test_nunca_y_saltar_sin_seleccion_explican_lo_mismo(pagina, monkeypatch):
     monkeypatch.setattr(mod, "preguntar", lambda *a, **k: pytest.fail("no debia preguntar"))
     p.conservar()
     p.saltar()
-    assert len(avisos) == 2 and "selecciona" in avisos[0][2] and avisos[0][2] == avisos[1][2]
+    assert len(avisos) == 2 and "selecciona" in avisos[0][2].lower() and avisos[0][2] == avisos[1][2]
     assert len(p.lista) == 3
 
 
@@ -198,8 +198,8 @@ def test_privacidad_explica_la_casilla(app, monkeypatch):
     monkeypatch.setattr(privacidad, "estados", lambda: [])
     from nightkeeper.gui.pagina_privacidad import PaginaPrivacidad
     p = PaginaPrivacidad()
-    assert "Protegido" in p.t.horizontalHeaderItem(0).text()
-    assert "apagado" in p.t.horizontalHeaderItem(0).text()
+    assert p.t.horizontalHeaderItem(0).text() == "Desactivar"
+    assert "Aplicar" in p.t.horizontalHeaderItem(0).toolTip()
     p.deleteLater()
 
 
@@ -208,11 +208,11 @@ def test_panel_explica_el_primer_uso(app, monkeypatch):
     monkeypatch.setattr(programada, "frecuencia", lambda: "")
     from nightkeeper.gui import pagina_panel
     p = pagina_panel.PaginaPanel()
-    assert "Analizar" in p.estado.text()
+    assert p.estado.text() == pagina_panel.PRIMER_USO
     assert p.b_arreglar.toolTip() == pagina_panel.ANTES
     assert all(f.boton.toolTip() == pagina_panel.ANTES for f in p.fichas)
     p._poner_auto("")
-    assert "Mantenimiento automático apagado" in p.ultima_auto.text()
+    assert "Mantenimiento automático desactivado" in p.ultima_auto.text()
     p._poner_auto("semanal")
     assert "Mantenimiento automático: cada semana" in p.ultima_auto.text()
     p.deleteLater()

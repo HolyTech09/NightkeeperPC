@@ -681,7 +681,7 @@ def eliminar_restos(restos: list[Resto], nombre_programa: str) -> ResultadoResto
     for x in archivos:
         papelera = sistema.a_la_papelera([x.ruta])
         if getattr(papelera, "sin_papelera", None):
-            resultado(False, x, "no cabe en la papelera o la unidad no tiene papelera: no se borró")
+            resultado(False, x, "no cabe en la Papelera o la unidad no tiene Papelera: no se borró")
             continue
         ok = bool(papelera) and not os.path.exists(x.ruta)
         resultado(ok, x, "está en uso o no se tiene permiso")

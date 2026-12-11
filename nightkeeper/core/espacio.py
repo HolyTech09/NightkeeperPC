@@ -110,7 +110,7 @@ class Resultado:
                 if a.tamano >= minimo and a.modificado <= limite and not motivo(a.ruta)]
 
     def quitar(self, ruta: str) -> bool:
-        """Olvida un archivo o carpeta que ya no está (se mandó a la papelera): descuenta su
+        """Olvida un archivo o carpeta que ya no está (se mandó a la Papelera): descuenta su
         tamaño de sus carpetas y lo quita de las listas. Devuelve si lo encontró en el árbol."""
         clave = _clave(ruta)
         dentro = clave + "\\"
@@ -331,7 +331,7 @@ def _perfiles() -> tuple[str, str]:
 
 def _carpetas_usuario(perfil: str) -> set[str]:
     """Las carpetas de primer nivel del usuario (Documentos, Escritorio…): borrarlas enteras es
-    demasiado. Su contenido sí se puede mandar a la papelera."""
+    demasiado. Su contenido sí se puede mandar a la Papelera."""
     nombres = ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "AppData",
                "OneDrive", "Favorites", "Contacts", "Links", "Saved Games", "Searches")
     r = {_clave(os.path.join(perfil, n)) for n in nombres}
@@ -373,7 +373,7 @@ def _reglas() -> _Reglas:
 
 
 def protegida(ruta: str | Path) -> str:
-    """Por qué NO se debe mandar a la papelera desde aquí ("" si se puede)."""
+    """Por qué NO se debe mandar a la Papelera desde aquí ("" si se puede)."""
     return _motivo(ruta, _reglas(), {})
 
 
@@ -430,26 +430,26 @@ _REGISTRO_USUARIO = ("ntuser.dat", "ntuser.ini", "ntuser.pol", "usrclass.dat")
 
 def _motivo_clave(c: str, r: _Reglas) -> str:
     if not c or (len(c) <= 3 and c[1:2] == ":"):
-        return "Es un disco completo."
+        return "Disco completo."
     nombre = os.path.basename(c)
     if nombre in ARCHIVOS_SISTEMA:
-        return "Es un archivo que usa Windows (memoria virtual o hibernación)."
+        return "Archivo de Windows (memoria virtual o hibernación)."
     if nombre.startswith(_REGISTRO_USUARIO):
-        return "Es parte del registro de un perfil de usuario."
+        return "Parte del registro de un perfil de usuario."
     if c[1:3] == ":\\" and c[3:].split("\\", 1)[0] in _RAIZ_DISCO:
-        return "Es la papelera o una carpeta del sistema del disco."
+        return "Papelera o carpeta de sistema del disco."
     for s in r.sistema:
         if c == s or c.startswith(s + "\\"):
-            return "Es parte de Windows o de los programas instalados. Usa Limpieza o el Desinstalador."
+            return "Carpeta de Windows o de programas instalados. Para eso están Limpieza y Desinstalador."
     if c == r.usuarios or os.path.dirname(c) == r.usuarios:
-        return "Es la carpeta de un perfil de usuario completo."
+        return "Perfil de usuario completo."
     if c == r.perfil or r.perfil.startswith(c + "\\"):
-        return "Es tu carpeta de usuario o una carpeta que la contiene."
+        return "Carpeta de usuario o una carpeta que la contiene."
     if c in r.principales:
-        return "Es una de tus carpetas principales. Entra y elige lo que quieras quitar."
+        return "Carpeta principal del usuario. Lo que tiene adentro sí se puede quitar."
     for p in r.propias:
         if c == p or p.startswith(c + "\\"):
-            return "Es la carpeta de NightkeeperPC o la contiene (ahí están tus respaldos)."
+            return "Carpeta de NightkeeperPC o una que la contiene (guarda los respaldos)."
     return ""
 
 

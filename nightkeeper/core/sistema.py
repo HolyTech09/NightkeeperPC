@@ -76,10 +76,10 @@ def crear_punto_restauracion(descripcion: str) -> tuple[bool, str]:
         texto = descripcion.replace("'", "''")      # comilla simple de PowerShell
         powershell(f"Checkpoint-Computer -Description '{texto}' -RestorePointType MODIFY_SETTINGS",
                    tiempo=300)
-        return True, "Punto de restauración creado (o ya había uno de hoy)."
+        return True, "Punto de restauración creado (o ya existía uno de las últimas 24 horas)."
     except Exception as e:     # noqa: BLE001
-        return False, ("No se pudo crear el punto de restauración. Puede que «Protección del "
-                       f"sistema» esté apagada en el disco C:.\n\nDetalle: {e}")
+        return False, ("No se pudo crear el punto de restauración. Revisa que «Protección del "
+                       f"sistema» esté activada en C:.\n\nDetalle: {e}")
 
 
 # ---------------------------------------------------------------- papelera de reciclaje

@@ -26,11 +26,14 @@ from .comunes import (ORDEN, Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, 
                       informar, preguntar, sin_marco, tabla)
 
 FRACCION = Qt.UserRole + 7        # 0..1: largo de la barrita de tamaño
-MOTIVO = Qt.UserRole + 8          # por qué no se puede mandar a la papelera ("" si se puede)
+MOTIVO = Qt.UserRole + 8          # por qué no se puede mandar a la Papelera ("" si se puede)
 ELEGIR = "__elegir__"
 MAX_FILAS = 500
 ICONO = "espacio"
 ALTO_BAJO = 700                   # con el visor más bajo que esto, la página se compacta
+AYUDA_VIEJOS = "Archivos grandes sin cambios en meses: instaladores, videos, copias viejas."
+AYUDA_PAPELERA = ("Se puede recuperar mientras no se vacíe la Papelera. Las carpetas de Windows "
+                  "y de programas están protegidas.")
 
 
 def _legible(n: int) -> str:
@@ -105,7 +108,7 @@ class _Barra(QStyledItemDelegate):
 
 # ---------------------------------------------------------------- árbol
 class _ModeloArbol(QAbstractItemModel):
-    COLUMNAS = ["Carpeta", "Tamaño", "% de la de arriba", "Archivos", "Último cambio"]
+    COLUMNAS = ["Carpeta", "Tamaño", "% en su carpeta", "Archivos", "Último cambio"]
 
     def __init__(self, padre=None):
         super().__init__(padre)
@@ -159,7 +162,7 @@ class _ModeloArbol(QAbstractItemModel):
         if orientacion == Qt.Horizontal and rol == Qt.DisplayRole:
             return self.COLUMNAS[seccion]
         if orientacion == Qt.Horizontal and rol == Qt.ToolTipRole and seccion == 2:
-            return "Cuánto ocupa dentro de la carpeta que la contiene."
+            return "Porcentaje que ocupa dentro de la carpeta que la contiene."
         if orientacion == Qt.Horizontal and rol == Qt.TextAlignmentRole and seccion in (1, 3, 4):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         return None
@@ -197,13 +200,13 @@ class _ModeloArbol(QAbstractItemModel):
                 return self._negrita
         elif rol == Qt.ToolTipRole:
             if n.sueltos:
-                return f"Archivos que están directo en {n.ruta} (no en una subcarpeta)."
+                return f"Archivos fuera de subcarpetas en {n.ruta}."
             texto = (f"{n.ruta}\n{_legible(n.tamano)} · {_numero(n.archivos)} archivos · "
                      f"{_numero(n.carpetas)} carpetas")
             if n.modificado:
                 texto += f"\nÚltimo cambio: {_fecha(n.modificado)}"
             if n.sin_acceso:
-                texto += "\nWindows no deja leerla: no se cuenta lo de adentro."
+                texto += "\nSin acceso: su contenido no se cuenta."
             return texto
         return None
 
@@ -336,9 +339,8 @@ class _Aviso(QWidget):
 # ---------------------------------------------------------------- página
 class PaginaEspacio(Pagina):
     def __init__(self):
-        super().__init__("Espacio en disco",
-                         "Mira qué llena tu disco. Aquí solo se lee: lo que tú elijas quitar va a "
-                         "la papelera.", seccion="espacio")
+        super().__init__("Espacio en disco", "Lo que se quita va a la Papelera de reciclaje.",
+                         seccion="espacio")
         self.res: espacio.Resultado | None = None
         self.discos: dict[str, espacio.Disco] = {}
         self.analizando = False
@@ -358,14 +360,13 @@ class PaginaEspacio(Pagina):
         self.heroe.capa.setSpacing(14)
         arriba = QHBoxLayout()
         arriba.setSpacing(12)
-        self.cifra = Cifra("–", "Leyendo tus discos…", tam=tema.T_CIFRA_XL)
+        self.cifra = Cifra("–", "Leyendo discos…", tam=tema.T_CIFRA_XL)
         self.cifra.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.cifra.texto.setMinimumWidth(200)
         arriba.addWidget(self.cifra, 1, Qt.AlignVCenter)
         self.origen = QComboBox()
         self.origen.setMinimumWidth(270)
         self.origen.setMaximumWidth(340)
-        self.origen.setToolTip("El disco o la carpeta que quieres revisar.")
         self.origen.setAccessibleName("Qué analizar")
         self._poner_origenes([])
         self.origen.activated.connect(self._origen_elegido)
@@ -390,7 +391,7 @@ class PaginaEspacio(Pagina):
         self.leyenda = QLabel("")
         self.leyenda.setObjectName("tenue")
         self.b_viejos = boton("", fantasma=True)
-        self.b_viejos.setToolTip("Archivos grandes que nadie cambia desde hace meses.")
+        self.b_viejos.setToolTip(AYUDA_VIEJOS)
         self.b_viejos.clicked.connect(lambda: self.c_viejos.click())
         self.b_viejos.hide()
         leyenda.addWidget(self.leyenda, 1)
@@ -407,10 +408,9 @@ class PaginaEspacio(Pagina):
         self.c_carpetas = chip("Carpetas")
         self.c_grandes = chip("Archivos grandes")
         self.c_viejos = chip("Grandes y viejos")
-        self.c_carpetas.setToolTip("Las carpetas de mayor a menor. Abre una para ver qué tiene adentro.")
-        self.c_grandes.setToolTip(f"Los {espacio.TOP_ARCHIVOS} archivos más grandes de lo que analizaste.")
-        self.c_viejos.setToolTip("Archivos grandes que nadie cambia desde hace meses: instaladores, "
-                                 "videos y copias que se quedaron olvidadas.")
+        self.c_carpetas.setToolTip("Carpetas ordenadas por tamaño.")
+        self.c_grandes.setToolTip(f"Los {espacio.TOP_ARCHIVOS} archivos más grandes.")
+        self.c_viejos.setToolTip(AYUDA_VIEJOS)
         self.c_carpetas.setChecked(True)
         grupo = QButtonGroup(self)
         for i, c in enumerate((self.c_carpetas, self.c_grandes, self.c_viejos)):
@@ -435,7 +435,7 @@ class PaginaEspacio(Pagina):
         self.minimo.setSuffix(" MB")
         self.minimo.setAccessibleName("Tamaño mínimo")
         self.minimo.setFixedWidth(108)
-        for w in (QLabel("Sin cambios hace"), self.meses, QLabel("y de"), self.minimo, QLabel("o más")):
+        for w in (QLabel("Sin cambios en"), self.meses, QLabel("y de"), self.minimo, QLabel("o más")):
             if isinstance(w, QLabel):
                 w.setObjectName("tenue")
             f.addWidget(w)
@@ -450,9 +450,8 @@ class PaginaEspacio(Pagina):
         self.contenido.capa.addLayout(vistas)
 
         self.pila = QStackedWidget()
-        self.inicio = _Vacio("¿Qué te llena el disco?",
-                             "Elige un disco o una carpeta arriba y pulsa «Analizar». Un disco con "
-                             "medio millón de archivos tarda unos 15 segundos.")
+        self.inicio = _Vacio("Sin analizar",
+                             "Un disco con medio millón de archivos tarda unos 15 segundos.")
         self.aviso = _Aviso()
         self.arbol = QTreeView()
         self.modelo = _ModeloArbol(self.arbol)
@@ -477,7 +476,7 @@ class PaginaEspacio(Pagina):
 
         self.t_grandes = self._tabla_archivos()
         self.t_viejos = self._tabla_archivos()
-        self.vacio_viejos = _Vacio("Nada grande y olvidado", "")
+        self.vacio_viejos = _Vacio("Sin archivos grandes y viejos", "")
         caja_viejos = QStackedWidget()
         caja_viejos.addWidget(self.t_viejos)
         caja_viejos.addWidget(self.vacio_viejos)
@@ -502,11 +501,10 @@ class PaginaEspacio(Pagina):
         self.resumen.setMinimumWidth(120)
         self.resumen.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.b_abrir = boton("Abrir en el Explorador", icono="carpeta")
-        self.b_abrir.setToolTip("Abre la carpeta, o la carpeta del archivo con el archivo elegido.")
+        self.b_abrir.setToolTip("Abre la carpeta, o la carpeta del archivo con el archivo seleccionado.")
         self.b_abrir.clicked.connect(self._abrir)
-        self.b_papelera = boton("Mandar a la papelera", peligro=True)
-        self.b_papelera.setToolTip("Lo puedes recuperar desde la papelera mientras no la vacíes. "
-                                   "Las carpetas de Windows y de programas no se pueden quitar desde aquí.")
+        self.b_papelera = boton("Mover a la Papelera", peligro=True)
+        self.b_papelera.setToolTip(AYUDA_PAPELERA)
         self.b_papelera.clicked.connect(self._a_la_papelera)
         acciones.addWidget(self.resumen, 1)
         acciones.addWidget(self.b_abrir)
@@ -575,7 +573,7 @@ class PaginaEspacio(Pagina):
             self.origen.setItemData(i, f"{_legible(d.libre)} libres de {_legible(d.total)}", Qt.ToolTipRole)
         perfil = os.environ.get("USERPROFILE", "")
         if perfil:
-            self.origen.addItem("Tu carpeta de usuario", perfil)
+            self.origen.addItem("Carpeta de usuario", perfil)
         if self._origen and self.origen.findData(self._origen) < 0:
             self.origen.addItem(self._origen, self._origen)
         self.origen.addItem("Elegir carpeta…", ELEGIR)
@@ -629,7 +627,7 @@ class PaginaEspacio(Pagina):
 
     def _sin_discos(self):
         if self.res is None and not self.analizando:
-            self.cifra.poner("–", "No pude leer tus discos. Igual puedes elegir una carpeta.")
+            self.cifra.poner("–", "No se pudieron leer los discos.")
 
     def _discos_leidos(self, lista: list[espacio.Disco]):
         self.discos = {d.raiz.lower(): d for d in lista}
@@ -649,12 +647,15 @@ class PaginaEspacio(Pagina):
         usado = d.usado / d.total if d.total else 0
         poco = d.libre < 0.10 * d.total
         self.barra_disco.poner(usado, tema.AVISO if poco else tema.ACENTO)
-        self.leyenda.setText(f"{_nombre_disco(d)}: {_legible(d.usado)} usados de {_legible(d.total)} · "
-                             f"lleno al {usado * 100:.0f} %" + (" · queda poco" if poco else ""))
+        # antes de analizar la cifra grande ya dice lo libre del disco: la leyenda sobraría
+        repetida = self.res is None and not self.analizando
+        self.leyenda.setText("" if repetida else
+                             f"{_nombre_disco(d)}: {_legible(d.usado)} de {_legible(d.total)} usados "
+                             f"({usado * 100:.0f} %)" + (" · poco espacio libre" if poco else ""))
         self.leyenda.setStyleSheet(f"color: {tema.AMBAR};" if poco else "")
         self.barra_disco.setToolTip(f"{_legible(d.libre)} libres en {_nombre_disco(d)}.")
-        if self.res is None and not self.analizando:
-            self.cifra.poner(_legible(d.libre), f"libres en {_nombre_disco(d)}, de {_legible(d.total)}",
+        if repetida:
+            self.cifra.poner(_legible(d.libre), f"libres en {_nombre_disco(d)} de {_legible(d.total)}",
                              color=tema.AMBAR if poco else "")
 
     # ------------------------------------------------------------ elegir qué analizar
@@ -666,7 +667,7 @@ class PaginaEspacio(Pagina):
 
     def _elegir_carpeta(self):
         inicio = self._origen if self._origen and os.path.isdir(self._origen) else os.environ.get("USERPROFILE", "")
-        ruta = QFileDialog.getExistingDirectory(self, "Elige qué carpeta analizar", inicio)
+        ruta = QFileDialog.getExistingDirectory(self, "Carpeta para analizar", inicio)
         if not ruta:
             self._poner_origenes(list(self.discos.values()))
             return
@@ -710,12 +711,11 @@ class PaginaEspacio(Pagina):
         es_disco = d is not None and len(ruta.rstrip("\\")) == 2
         usado = d.usado if es_disco else 0
         self.pila.setCurrentWidget(self.aviso)
-        self.aviso.poner("Contando lo que hay…", "Puedes seguir usando la app mientras tanto.",
-                         avance=0 if usado else None, ruta=ruta)
+        self.aviso.poner("Analizando…", "", avance=0 if usado else None, ruta=ruta)
         self.cifra.poner("0 B", f"contados en {ruta}", color="")
         self.b_viejos.hide()
-        # el avance real va en la zona de contenido: abajo solo el texto (sin barra que gire)
-        self.estado.setText("Analizando…")
+        # el avance va en la zona de contenido: el pie no lo repite
+        self.libre("")
         self.filtro.hide()
         self._botones()
 
@@ -727,9 +727,7 @@ class PaginaEspacio(Pagina):
             frac = min(0.99, dato["bytes"] / usado) if usado else -1
             self.aviso.avanzar(texto, frac, dato["actual"])
             pct = f" · {frac * 100:.0f} %" if frac >= 0 else ""
-            self.cifra.poner(_legible(dato["bytes"]),
-                             f"contados en {ruta} · {_numero(dato['archivos'])} archivos{pct}")
-            self.estado.setText(texto)
+            self.cifra.poner(_legible(dato["bytes"]), f"contados en {ruta}{pct}")
 
         def trabajo(avisar):
             return espacio.analizar(ruta, avisar, cancelar.is_set)
@@ -748,9 +746,7 @@ class PaginaEspacio(Pagina):
             return
         self._terminar_analisis()
         self.libre("")
-        self.aviso.poner("No se pudo analizar",
-                         "Algo salió mal al leer las carpetas. Prueba otra vez o elige otra carpeta.",
-                         error=True)
+        self.aviso.poner("No se pudo analizar", "", error=True)
         self.pila.setCurrentWidget(self.aviso)
         if self.res is not None:
             self._cabecera()            # vuelve la cifra del análisis anterior
@@ -772,12 +768,14 @@ class PaginaEspacio(Pagina):
         self._cabecera()
         nota = f"{_numero(res.archivos)} archivos en {res.segundos:.1f} s".replace(".", ",")
         if res.cancelado:
-            nota = "Lo detuviste: los números son parciales. " + nota
+            nota = "Análisis detenido, cifras parciales · " + nota
         self.libre(nota)
         if res.raiz.archivos == 0 and not res.raiz.hijos:
-            texto = ("Windows no deja leer esta carpeta." if res.raiz.sin_acceso
-                     else "No tiene archivos que ocupen espacio en este equipo.")
-            self.inicio.poner("Esta carpeta está vacía", texto)
+            if res.raiz.sin_acceso:
+                self.inicio.poner("Sin acceso", "Windows no permite leer esta carpeta.")
+            else:
+                self.inicio.poner("Carpeta vacía", f"{_legible(res.en_nube)} solo en la nube (OneDrive)."
+                                  if res.en_nube else "")
             self.pila.setCurrentWidget(self.inicio)
         else:
             self._ver(self._vista())
@@ -793,25 +791,22 @@ class PaginaEspacio(Pagina):
         if d is not None and len(nombre.rstrip("\\")) == 2:
             nombre = _nombre_disco(d)
         self.cifra.poner(_legible(res.raiz.tamano),
-                         f"ocupa {nombre} · {_numero(res.archivos)} archivos"
-                         + (" (parcial)" if res.cancelado else ""), color="")
+                         f"en {nombre} · {_numero(res.archivos)} archivos"
+                         + (" · parcial" if res.cancelado else ""), color="")
         self.cifra.setToolTip(f"{res.raiz.ruta}\n{_numero(res.archivos)} archivos en "
                               f"{_numero(res.carpetas)} carpetas")
         self._datos_disco()
         self._boton_viejos()
         partes, ayuda = [], []
-        if res.cancelado:
-            partes.append("Lo detuviste: faltan carpetas por contar.")
         if res.sin_acceso:
-            partes.append(f"{_numero(res.sin_acceso)} carpetas no se pudieron leer (permisos).")
+            partes.append(f"{_numero(res.sin_acceso)} carpetas sin acceso.")
         if res.en_nube:
-            partes.append(f"{_legible(res.en_nube)} de OneDrive están solo en la nube y no ocupan disco.")
+            partes.append(f"{_legible(res.en_nube)} de OneDrive solo en la nube (no ocupan disco).")
         if d is not None and len(res.raiz.ruta.rstrip("\\")) == 2 and res.raiz.tamano > d.usado * 1.05:
-            partes.append("Suma más que lo usado del disco: hay archivos que cuentan doble.")
-            ayuda.append("Windows guarda algunos archivos compartidos en dos lugares (enlaces duros) "
-                         "y aquí se cuentan en ambos.")
-        self.resumen.setText(" ".join(partes) or "Elige una carpeta o un archivo para abrirlo o "
-                             "mandarlo a la papelera.")
+            partes.append("Suma más que lo usado del disco: los enlaces duros se cuentan dos veces.")
+            ayuda.append("Windows guarda algunos archivos en dos lugares a la vez (enlaces duros), "
+                         "como WinSxS y System32.")
+        self.resumen.setText(" ".join(partes))
         self.resumen.setToolTip("\n".join(ayuda))
 
     def _boton_viejos(self):
@@ -821,7 +816,7 @@ class PaginaEspacio(Pagina):
 
     def _mostrar_inicio(self):
         self.pila.setCurrentWidget(self.inicio)
-        self.resumen.setText("Solo leo. Nada se borra si no lo eliges tú.")
+        self.resumen.setText("")
 
     # ------------------------------------------------------------ vistas
     def _vista(self) -> int:
@@ -846,7 +841,7 @@ class PaginaEspacio(Pagina):
             f = t.rowCount()
             t.insertRow(f)
             motivo = motivo_de(a.ruta)
-            consejo = a.ruta + (f"\n\nNo se quita desde aquí: {motivo}" if motivo else "")
+            consejo = a.ruta + (f"\n\nProtegido: {motivo}" if motivo else "")
             nombre = celda(a.nombre, tooltip=consejo, color=tema.SECUNDARIO if motivo else "")
             nombre.setData(Qt.UserRole, a.ruta)
             nombre.setData(MOTIVO, motivo)
@@ -872,9 +867,8 @@ class PaginaEspacio(Pagina):
             self._total_viejos = sum(a.tamano for a in lista)
         else:
             self.vacio_viejos.poner(
-                "Nada grande y olvidado",
-                f"No hay archivos de {self.minimo.value()} MB o más sin cambios en "
-                f"{self.meses.value()} meses. Prueba con menos meses o un tamaño menor.")
+                "Sin archivos grandes y viejos",
+                f"Ninguno de {self.minimo.value()} MB o más sin cambios en {self.meses.value()} meses.")
             self.caja_viejos.setCurrentWidget(self.vacio_viejos)
             self._total_viejos = 0
         self._texto_viejos()
@@ -887,17 +881,15 @@ class PaginaEspacio(Pagina):
         total = self._total_viejos if self.res is not None else 0
         con_total = total and not self.filtro.isVisibleTo(self)
         self.c_viejos.setText(f"Grandes y viejos · {_legible(total)}" if con_total else "Grandes y viejos")
-        self.c_viejos.setToolTip(("Archivos grandes que nadie cambia desde hace meses: instaladores, "
-                                  "videos y copias que se quedaron olvidadas.")
-                                 + (f"\nCon el filtro de ahora suman {_legible(total)}." if total else ""))
+        self.c_viejos.setToolTip(AYUDA_VIEJOS + (f"\nCon este filtro: {_legible(total)}." if total else ""))
 
     # ------------------------------------------------------------ selección
     def _motivo(self, ruta: str, nodo: espacio.Nodo | None) -> str:
-        """Por qué no se puede mandar a la papelera ("" si se puede)."""
+        """Por qué no se puede mandar a la Papelera ("" si se puede)."""
         if nodo is not None and nodo.sueltos:
-            return "«Archivos sueltos» junta varios archivos: elígelos en «Archivos grandes»."
+            return "Son varios archivos. Se eligen uno por uno en «Archivos grandes»."
         if nodo is not None and nodo.padre is None:
-            return "Es la carpeta que analizaste. Analiza la de arriba para quitarla completa."
+            return "Es la carpeta analizada. Para quitarla, analiza la carpeta que la contiene."
         if self._protector is None:          # lee las carpetas protegidas una vez por análisis
             self._protector = espacio.protector()
         return self._protector(ruta)
@@ -929,9 +921,7 @@ class PaginaEspacio(Pagina):
         se_puede = bool(elegidos) and (len(elegidos) > 50 or not all(motivos))
         self.b_papelera.setEnabled(se_puede)
         self.b_papelera.setToolTip(
-            motivos[0] if elegidos and not se_puede else
-            "Lo puedes recuperar desde la papelera mientras no la vacíes. Las carpetas de Windows y "
-            "de programas no se pueden quitar desde aquí.")
+            motivos[0] if elegidos and not se_puede else AYUDA_PAPELERA)
 
     # ------------------------------------------------------------ acciones
     def _abrir(self):
@@ -956,26 +946,26 @@ class PaginaEspacio(Pagina):
         libres = [e for e, m in zip(elegidos, motivos) if not m]
         if not libres:
             r, motivo = bloqueados[0]
-            informar(self, "Eso no se quita desde aquí", f"{os.path.basename(r) or r}\n\n{motivo}")
+            informar(self, "Protegido", f"{os.path.basename(r) or r}\n\n{motivo}")
             return
         total = sum(t for _, t, _ in libres)
-        lineas = [f"• {os.path.basename(r) or r}  ({_legible(t)}){'  — carpeta completa' if n else ''}"
+        lineas = [f"• {os.path.basename(r) or r}  ({_legible(t)}{', carpeta completa' if n else ''})"
                   for r, t, n in libres[:8]]
         if len(libres) > 8:
             lineas.append(f"• y {len(libres) - 8} más")
-        texto = ("¿Mandar esto a la papelera?\n\n" + "\n".join(lineas) +
-                 f"\n\nTotal: {_legible(total)}. Lo puedes recuperar desde la papelera mientras no "
-                 "la vacíes. Si un programa lo usa, puede dejar de funcionar.")
+        texto = ("\n".join(lineas) +
+                 f"\n\nTotal: {_legible(total)}. Se puede recuperar mientras no se vacíe la Papelera. "
+                 "Si un programa usa estos archivos, puede dejar de funcionar.")
         if bloqueados:
-            texto += (f"\n\n{len(bloqueados)} no se tocarán porque son de Windows, de programas o "
-                      "carpetas principales.")
-        if not preguntar(self, "Mandar a la papelera", texto, si="Mandar a la papelera",
+            texto += (f"\n\n{len(bloqueados)} protegidos se omiten (Windows, programas o "
+                      "carpetas principales).")
+        if not preguntar(self, "Mover a la Papelera", texto, si="Mover a la Papelera",
                          no="Cancelar", peligro=True):
             return
         rutas = [r for r, _, _ in libres]
         self.b_papelera.setEnabled(False)
         self.b_analizar.setEnabled(False)
-        self.ocupado("Mandando a la papelera…")
+        self.ocupado("Moviendo a la Papelera…")
         raiz = self.res.raiz.ruta if self.res else ""
 
         def trabajo(_):
@@ -989,7 +979,7 @@ class PaginaEspacio(Pagina):
             return resultado, fuera, libre
 
         en_fondo(trabajo, lambda r: self._papelera_lista(libres, *r), self._papelera_fallo,
-                 ocupado="Mandar a la papelera")
+                 ocupado="Mover a la Papelera")
 
     def _papelera_fallo(self, texto: str):
         self.b_analizar.setEnabled(True)
@@ -1019,17 +1009,17 @@ class PaginaEspacio(Pagina):
             self._cabecera()
         elif libre is not None:
             self._datos_disco()
-        self.libre(f"Listo: {_legible(quitado)} a la papelera." if fuera else "")
+        self.libre(f"{_legible(quitado)} movidos a la Papelera." if fuera else "")
         self._botones()
         avisos = []
         if resultado.sin_papelera:
             nombres = "\n".join(f"• {r}" for r in resultado.sin_papelera[:6])
-            avisos.append("Estos no se tocaron porque Windows los borraría para siempre (están en una "
-                          "USB o unidad sin papelera, o no caben en ella):\n" + nombres +
-                          "\n\nSi de verdad no los quieres, bórralos tú desde el Explorador.")
+            avisos.append("No se movieron: Windows los borraría sin pasar por la Papelera (unidad "
+                          "sin Papelera o archivo demasiado grande).\n" + nombres +
+                          "\n\nPara borrarlos, usa el Explorador.")
         faltan = [r for r, _, _ in libres if r not in idos and r not in resultado.sin_papelera]
         if faltan and not resultado.ok:
-            avisos.append("Windows no pudo mandar algunos, quizá porque un programa los tiene "
-                          "abiertos:\n" + "\n".join(f"• {r}" for r in faltan[:6]))
+            avisos.append("Windows no pudo moverlos; puede que estén abiertos en otro programa:\n"
+                          + "\n".join(f"• {r}" for r in faltan[:6]))
         if avisos:
-            informar(self, "Mandar a la papelera", "\n\n".join(avisos))
+            informar(self, "Mover a la Papelera", "\n\n".join(avisos))

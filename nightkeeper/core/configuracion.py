@@ -49,7 +49,7 @@ def importar(origen: Path) -> list[str]:
     """Aplica lo que trae el archivo. Devuelve un renglon por cada parte (para mostrar)."""
     datos = json.loads(origen.read_text(encoding="utf-8"))
     if datos.get("app") != "NightkeeperPC":
-        raise ValueError("Ese archivo no es una configuración de NightkeeperPC.")
+        raise ValueError("El archivo no es una configuración de NightkeeperPC.")
     hecho = []
     if isinstance(datos.get("limpieza"), dict):
         historial.guardar_marcas({**historial.marcas(), **datos["limpieza"]})
@@ -66,14 +66,14 @@ def importar(origen: Path) -> list[str]:
             if k in r:
                 cfg[k] = r[k]
         rendimiento.guardar_config(cfg)
-        hecho.append("Perfiles de rendimiento copiados.")
+        hecho.append("Perfiles de rendimiento importados.")
     if isinstance(datos.get("actualizador"), dict):
         actualizador.guardar_politicas({**actualizador.POLITICAS, **datos["actualizador"]})
-        hecho.append("Reglas para actualizar copiadas.")
+        hecho.append("Reglas para actualizar importadas.")
     if isinstance(datos.get("no_actualizar"), dict) and datos["no_actualizar"]:
         historial.conservar([(k, v.get("texto", k) if isinstance(v, dict) else k, "Actualizar programas")
                              for k, v in datos["no_actualizar"].items()])
-        hecho.append(f"{len(datos['no_actualizar'])} programas que no se actualizan.")
+        hecho.append(f"No actualizar: {len(datos['no_actualizar'])} programas.")
     if isinstance(datos.get("privacidad"), list) and datos["privacidad"]:
         posibles = {e.ajuste.clave for e in privacidad.estados() if e.puede and not e.empresa}
         quiere = [c for c in datos["privacidad"] if c in posibles]
@@ -87,9 +87,9 @@ def importar(origen: Path) -> list[str]:
             programada.programar(frec)
             hecho.append(f"Mantenimiento automático: {programada.NOMBRES[frec].lower()}.")
         except Exception as e:     # noqa: BLE001
-            hecho.append(f"Mantenimiento automático: no se pudo ({e}).")
+            hecho.append(f"Mantenimiento automático: error ({e}).")
     if datos.get("programas"):
-        hecho.append(f"El archivo trae {len(datos['programas'])} programas para reinstalar.")
+        hecho.append(f"Programas para reinstalar: {len(datos['programas'])}.")
     return hecho
 
 

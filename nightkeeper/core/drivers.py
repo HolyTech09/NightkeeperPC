@@ -67,7 +67,7 @@ class ListaCatalogo(list):
 
 # Codigos de Win32_PnPEntity.ConfigManagerErrorCode mas comunes.
 PROBLEMAS = {
-    1: "Mal configurado", 3: "Driver dañado", 10: "No puede iniciar", 18: "Hay que reinstalar el driver",
+    1: "Mal configurado", 3: "Driver dañado", 10: "No puede iniciar", 18: "Requiere reinstalar el driver",
     22: "Desactivado", 24: "No está presente o falta driver", 28: "Sin driver instalado",
     31: "No funciona bien", 43: "Windows lo detuvo por un fallo", 45: "Desconectado",
 }
@@ -202,20 +202,20 @@ $r = $b.Search("IsInstalled=0 and IsHidden=0 and Type='Driver'")
     C=$_.DriverClass; F=$f; B=[int64]$_.MaxDownloadSize; H=$_.DriverHardwareID }
 }) | ConvertTo-Json -Compress
 """
-    avisar("Preguntando a Windows Update… (puede tardar unos minutos)")
+    avisar("Consultando Windows Update…")
     try:
         datos = sistema.powershell_json(script, tiempo=900)
     except sistema.ErrorPowerShell as e:
-        raise RuntimeError("Windows Update no respondió. Revisa que tengas internet y que el "
-                           "servicio «Windows Update» no esté desactivado, o busca en el «Catálogo "
-                           f"de Microsoft», que no lo usa.\n\nDetalle: {e}") from e
+        raise RuntimeError("Windows Update no respondió. Revisa la conexión a internet y que el "
+                           "servicio Windows Update no esté deshabilitado, o busca en el Catálogo "
+                           f"de Microsoft, que no depende de él.\n\nDetalle: {e}") from e
     lista = [Actualizacion(id=str(d.get("I")), titulo=str(d.get("T") or ""),
                            modelo=str(d.get("Mo") or ""), fabricante=str(d.get("Fa") or ""),
                            clase=str(d.get("C") or ""), fecha=str(d.get("F") or ""),
                            tamano=int(d.get("B") or 0), hwid=str(d.get("H") or ""),
                            version=version_del_titulo(str(d.get("T") or ""))) for d in datos]
     if lista:
-        avisar("Comparando con los drivers que tienes…")
+        avisar("Comparando con los drivers instalados…")
         completar(lista, dispositivos())
     return lista
 
@@ -348,7 +348,7 @@ def buscar_en_catalogo(avisar=lambda _: None) -> list[Actualizacion]:
     import threading
     from concurrent.futures import ThreadPoolExecutor
     from . import kit_red
-    avisar("Leyendo los dispositivos de esta PC…")
+    avisar("Leyendo dispositivos…")
     lista = candidatos(dispositivos())
     cuenta, candado, errores, fallaron = [0], threading.Lock(), [], []
 
@@ -387,7 +387,7 @@ def buscar_en_catalogo(avisar=lambda _: None) -> list[Actualizacion]:
     with ThreadPoolExecutor(4) as ex:
         res = list(ex.map(uno, lista))
     if lista and len(errores) == len(lista):
-        raise RuntimeError("No se pudo entrar al Catálogo de Microsoft Update. ¿Hay internet?"
+        raise RuntimeError("No se pudo conectar al Catálogo de Microsoft Update. Revisa la conexión a internet."
                            f"\n\nDetalle: {errores[0][:300]}")
     return ListaCatalogo([a for a in res if a], sorted(fallaron, key=str.lower))
 
@@ -423,11 +423,10 @@ def instalar_de_catalogo(a: Actualizacion, avisar=lambda _: None) -> tuple[bool,
     from . import kit_red
     trabajo = Path(tempfile.mkdtemp(prefix="nk_drv_"))
     try:
-        avisar(f"Bajando {a.titulo}…")
+        avisar(f"Descargando {a.titulo}…")
         urls = kit_red.enlaces(kit_red.Paquete(a.id, a.titulo, "", a.clase, a.fecha, a.version, a.tamano))
         if not urls:
-            return False, ("el Catálogo no dio un enlace de descarga de Microsoft para este paquete; "
-                           "vuelve a intentar más tarde")
+            return False, "el Catálogo no dio un enlace de descarga; intenta más tarde"
         cab = trabajo / "paquete.cab"
         # si el paquete es de un solo archivo, el catalogo da su tamaño exacto
         kit_red.descargar(urls[0], cab, a.tamano if len(urls) == 1 else 0)
@@ -442,7 +441,7 @@ def instalar_de_catalogo(a: Actualizacion, avisar=lambda _: None) -> tuple[bool,
         if codigo == 3010:
             return True, "reiniciar"
         if codigo == 0:
-            avisar("Revisando que el dispositivo use el driver nuevo…")
+            avisar("Comprobando el driver en uso…")
             try:
                 cambio = driver_cambio(a, dispositivos())
             except Exception:     # noqa: BLE001
@@ -621,5 +620,5 @@ def restaurar(origen: Path) -> tuple[bool, str]:
     lineas = [l for l in salida.splitlines() if l.strip()]
     resumen = "\n".join(lineas[-6:])
     if codigo == 3010:
-        resumen += "\n\nHay que reiniciar la computadora para terminar."
+        resumen += "\n\nFalta reiniciar la PC para terminar."
     return ok, resumen

@@ -83,7 +83,7 @@ def _aprobaciones(colmena, subclave) -> dict[str, bool]:
 def _carpetas_inicio() -> list[tuple[Path, int, str]]:
     env = os.environ
     return [(Path(env.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup", HKCU,
-             "Carpeta Inicio (tu usuario)"),
+             "Carpeta Inicio (usuario actual)"),
             (Path(env.get("ProgramData", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup", HKLM,
              "Carpeta Inicio (todos los usuarios)")]
 
@@ -93,7 +93,7 @@ def listar(tareas: bool = True, editores: bool = False) -> list[Elemento]:
     corren al iniciar sesion o al arrancar. `editores`: verifica la firma de esas tareas para
     decir quien las publica (lee los archivos: solo para la pagina, no para el Panel)."""
     elementos = []
-    for colmena, ruta, sub, origen in ((HKCU, RUN, "Run", "Registro (tu usuario)"),
+    for colmena, ruta, sub, origen in ((HKCU, RUN, "Run", "Registro (usuario actual)"),
                                        (HKLM, RUN, "Run", "Registro (todos los usuarios)"),
                                        (HKLM, RUN32, "Run32", "Registro (todos, 32 bits)")):
         aprob = _aprobaciones(colmena, sub)
@@ -298,8 +298,8 @@ def retrasar(e: Elemento, segundos: int) -> None:
     """Saca `e` del inicio normal y lo abre una tarea `segundos` despues de entrar."""
     from . import sistema
     if e.es_tarea:
-        raise ValueError(f"«{e.nombre}» es una tarea programada de otro programa: no se puede "
-                         "retrasar, solo activar o desactivar.")
+        raise ValueError(f"«{e.nombre}» es una tarea programada: no se puede retrasar, solo "
+                         "habilitar o deshabilitar.")
     if e.subclave == "Retrasado":
         crear_retrasado(e.nombre, e.comando, segundos)            # solo cambia el tiempo
         return
@@ -539,6 +539,6 @@ def cambiar_tarea(e: Elemento, activar: bool) -> None:
         _ps(f"{accion}-ScheduledTask -TaskPath {_q(carpeta)} -TaskName {_q(nombre)} | Out-Null")
     except Exception as err:     # noqa: BLE001 - el texto de PowerShell es largo y en ingles
         primera = next((ln.strip() for ln in str(err).splitlines() if ln.strip()), "")
-        raise OSError(f"Windows no dejó {'activar' if activar else 'desactivar'} la tarea."
+        raise OSError(f"Windows no dejó {'habilitar' if activar else 'deshabilitar'} la tarea."
                       + (f" ({primera[:160]})" if primera else "")) from err
     e.activo = activar

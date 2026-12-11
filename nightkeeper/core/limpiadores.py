@@ -354,13 +354,12 @@ def desde_winapp2(texto: str, variables=None, existe_reg=_registro_existe,
         claves_vistas.add(clave)
         aviso = " ".join(c.get("warning", []))
         if not aviso and NOMBRES_DELICADOS.search(nombre):
-            aviso = ("Borra datos de navegación o de sesión: puede cerrar tus sesiones o "
-                     "quitar lo que las páginas guardan en la PC.")
-        desc = ("De winapp2.ini (comunidad, CC BY-SA 4.0). Solo archivos, nunca el registro. "
-                f"Borra {len(fk)} ubicación(es): " + "; ".join(b for b, _, _ in fk[:4])
-                + (" …" if len(fk) > 4 else ""))
+            aviso = ("Borra datos de navegación o de sesión. Puede cerrar sesiones y quitar "
+                     "datos que los sitios web guardan en la PC.")
+        desc = (f"De winapp2.ini. Solo archivos, nunca el registro. Ubicaciones ({len(fk)}): "
+                + "; ".join(b for b, _, _ in fk[:4]) + (" …" if len(fk) > 4 else ""))
         if aviso:
-            desc = "⚠ " + aviso + "\n\n" + desc
+            desc = "Aviso: " + aviso + "\n\n" + desc
             nombre += " ⚠"
         cat = Declarativa(clave, nombre, desc, [], marcada=False, grupo=GRUPO, claves_archivo=fk,
                           excluir=excludekeys(c.get("excludekey", []), variables))
@@ -382,7 +381,7 @@ def desde_json(datos: list, variables=None, existe_reg=_registro_existe) -> list
             continue
         salida.append(Declarativa(
             _clave(d["nombre"], "mio_"), d["nombre"],
-            d.get("descripcion", "Limpiador escrito en limpiadores.json."), [],
+            d.get("descripcion", "Definido en limpiadores.json."), [],
             marcada=bool(d.get("marcada", False)), grupo=GRUPO_PROPIOS,
             procesos=tuple(d.get("procesos", ())), claves_archivo=fk,
             excluir=excludekeys(list(d.get("excluir", [])), variables)))
@@ -417,7 +416,7 @@ def bajar_winapp2() -> tuple[int, str]:
     texto = datos.decode("utf-8", errors="replace")
     entradas = parsear(texto)
     if len(entradas) < 100:
-        raise RuntimeError("El archivo bajado no parece winapp2.ini; no se guardó.")
+        raise RuntimeError("El archivo descargado no es un winapp2.ini válido. No se guardó.")
     destino = ruta_winapp2()
     tmp = destino.with_suffix(".tmp")
     tmp.write_bytes(datos)

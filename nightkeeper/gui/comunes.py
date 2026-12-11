@@ -505,6 +505,7 @@ class Cabecera(QFrame):
         self.subtitulo = QLabel(subtitulo)
         self.subtitulo.setObjectName("subtitulo")
         self.subtitulo.setWordWrap(True)
+        self.subtitulo.setVisible(bool(subtitulo))      # sin subtitulo: no deja hueco
         textos.addWidget(self.titulo)
         textos.addWidget(self.subtitulo)
         fila.addLayout(textos, 1)
@@ -545,7 +546,8 @@ class Cabecera(QFrame):
             e.setText(etiqueta.capitalize() if etiqueta.isupper() else etiqueta[:1].upper() + etiqueta[1:])
         for w in (v, e):
             w.setToolTip(tooltip)
-            w.show()
+        v.show()
+        e.setVisible(bool(e.text()))           # sin etiqueta: solo la cifra
         self._separar()
 
     def compactar(self, bajo: bool) -> None:
@@ -807,5 +809,5 @@ class Pagina(QWidget):
         self.avance.hide()
 
     def mostrar_fallo(self, texto: str) -> None:
-        self.libre("Algo salió mal.")
-        informar(self, "No se pudo", texto, error=True)
+        self.libre("No se completó.")
+        informar(self, "Error", texto, error=True)

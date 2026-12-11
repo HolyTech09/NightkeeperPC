@@ -67,7 +67,7 @@ def test_carpeta_sin_papelera_lo_dice_y_no_dice_en_uso(monkeypatch, tmp_path):
                         lambda rutas: sistema.ResultadoPapelera(True, [str(r) for r in rutas]))
     r = des.eliminar_restos([des.Resto("carpeta", str(carpeta))], "X")
     assert r.borrados == 0
-    assert "no cabe en la papelera" in r.fallidos[0] and "en uso" not in r.fallidos[0]
+    assert "no cabe en la Papelera" in r.fallidos[0] and "en uso" not in r.fallidos[0]
 
 
 def test_firewall_sin_respaldo_no_se_borra(monkeypatch, tmp_path):

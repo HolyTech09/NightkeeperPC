@@ -120,7 +120,7 @@ def test_leer_con_powershell_simulado(monkeypatch):
 # ---------------------------------------------------------------- textos
 def test_textos():
     e = r.Estado(usado=2 * 1024**3, maximo=10 * 1024**3)
-    assert r.texto_espacio(e) == "Ocupan 2.0 GB de los 10.0 GB que Windows les deja usar."
+    assert r.texto_espacio(e) == "Ocupan 2.0 GB de un máximo de 10.0 GB."
     assert "sin tope" in r.texto_espacio(r.Estado(usado=1, maximo=2**63 - 1))
     assert r.texto_espacio(r.Estado(error_espacio="x")).startswith("No se pudo")
     assert r.texto_cantidad(1) == "1 punto" and r.texto_cantidad(3) == "3 puntos"
@@ -200,7 +200,7 @@ def test_crear_nuevo_y_fallo(monkeypatch):
     numeros = iter([65, 66])
     monkeypatch.setattr(r, "_ultimo_numero", lambda: next(numeros))
     monkeypatch.setattr(sistema, "crear_punto_restauracion", lambda d: (True, "ok"))
-    assert r.crear_ahora() == (True, "Listo: se creó un punto de restauración nuevo.")
+    assert r.crear_ahora() == (True, "Punto de restauración creado.")
     monkeypatch.setattr(r, "_ultimo_numero", lambda: 1)
     monkeypatch.setattr(sistema, "crear_punto_restauracion", lambda d: (False, "apagada"))
     assert r.crear_ahora() == (False, "apagada")

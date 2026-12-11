@@ -82,7 +82,7 @@ def compactar(discos: list[DiscoVirtual], avisar=lambda _: None) -> tuple[int, s
         recuperado += max(0, antes - despues)
         informe.append(f"{d.nombre}: {sistema.tamano_legible(antes)} → {sistema.tamano_legible(despues)}"
                        + ("" if ok else f"  (no se pudo: {texto})"))
-    informe.append("\nWSL quedó apagado: Docker, Podman y tus distros arrancan la próxima vez que los abras.")
+    informe.append("\nWSL apagado. Docker, Podman y las distros de Linux vuelven a arrancar al abrirlos.")
     return recuperado, "\n".join(informe)
 
 
@@ -121,7 +121,7 @@ def _compactar_uno(ruta: str) -> tuple[bool, str]:
         pass
     armado = _guion_diskpart(ruta)
     if armado is None:
-        return False, "la ruta tiene letras que diskpart no entiende"
+        return False, "la ruta tiene caracteres que diskpart no admite"
     guion, codificacion = armado
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding=codificacion) as f:
         f.write(guion)
@@ -182,5 +182,5 @@ def liberar_onedrive(carpeta: Path) -> str:
     codigo, salida = sistema.ejecutar(["attrib", "+U", "-P", str(carpeta), "/S", "/D"], None)
     if codigo:
         raise RuntimeError(salida.strip() or f"attrib terminó con código {codigo}")
-    return ("Listo. OneDrive va quitando las copias locales en segundo plano; los archivos siguen "
-            "en la nube y se descargan solos al abrirlos.")
+    return ("Carpeta marcada como solo en la nube. OneDrive quita las copias locales en segundo plano; "
+            "cada archivo se descarga al abrirlo.")

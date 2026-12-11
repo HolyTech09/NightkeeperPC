@@ -92,7 +92,7 @@ def liberar_ram() -> tuple[int, str]:
     MemoryEmptyWorkingSets, MemoryPurgeLowPriorityStandbyList = 2, 5
     aviso = ""
     if not _activar_privilegio("SeProfileSingleProcessPrivilege"):
-        aviso = "Sin permisos de administrador solo se pudo liberar una parte."
+        aviso = "Sin permisos de administrador: liberación parcial."
     for orden in (MemoryEmptyWorkingSets, MemoryPurgeLowPriorityStandbyList):
         valor = ctypes.c_int(orden)
         estado = ntdll.NtSetSystemInformation(SystemMemoryListInformation, ctypes.byref(valor),
@@ -202,14 +202,14 @@ NUNCA_CERRAR = {
 
 def perfiles_por_defecto() -> list[Perfil]:
     return [
-        Perfil("normal", "Normal", "Deja todo como estaba antes de usar otro perfil.",
+        Perfil("normal", "Normal", "Deshace los cambios de los otros perfiles.",
                plan="equilibrado"),
-        Perfil("trabajo", "Trabajo", "Cierra lanzadores de juegos y deja la PC equilibrada.",
+        Perfil("trabajo", "Trabajo", "Cierra los lanzadores de juegos. Plan Equilibrado.",
                plan="equilibrado",
                cerrar=["steam.exe", "EpicGamesLauncher.exe", "Battle.net.exe", "EADesktop.exe",
                        "GalaxyClient.exe"]),
-        Perfil("gamer", "Gamer", "Máximo rendimiento: plan de energía alto, pausa servicios de fondo, "
-               "silencia notificaciones y libera RAM.",
+        Perfil("gamer", "Gamer", "Plan Alto rendimiento. Cierra Teams y OneDrive, pausa servicios "
+               "en segundo plano, silencia notificaciones y libera RAM.",
                plan="alto", cerrar=["OneDrive.exe", "ms-teams.exe", "Teams.exe"],
                pausar_servicios=["WSearch", "SysMain", "DiagTrack"],
                silenciar_notificaciones=True, liberar_ram=True, modo_juego=True),
@@ -334,7 +334,7 @@ def _reabrir(rutas: list[str], pasos: list[str]) -> None:
         except OSError:
             continue
     if abiertos:
-        pasos.append("Reabiertos: " + ", ".join(abiertos))
+        pasos.append("Programas reabiertos: " + ", ".join(abiertos))
 
 
 def apagar_wsl() -> str:
@@ -346,7 +346,7 @@ def apagar_wsl() -> str:
     if os.path.exists(podman):
         sistema.ejecutar([podman, "machine", "stop"], 120)
     sistema.ejecutar(["wsl", "--shutdown"], 120)
-    return "WSL apagado (Docker, Podman y Linux arrancan cuando los abras)"
+    return "WSL apagado. Docker, Podman y las distros de Linux vuelven a arrancar al abrirlos"
 
 
 def _restaurar(cfg: dict, pasos: list[str]) -> None:
@@ -364,10 +364,10 @@ def _restaurar(cfg: dict, pasos: list[str]) -> None:
         pasos.append("Plan de energía restaurado")
     if "notificaciones_antes" in est:
         _notificaciones(bool(est["notificaciones_antes"]))
-        pasos.append("Notificaciones como estaban")
+        pasos.append("Notificaciones restauradas")
     if "modo_juego_antes" in est:
         _modo_juego(bool(est["modo_juego_antes"]))
-        pasos.append("Modo de juego como estaba")
+        pasos.append("Modo de juego restaurado")
     cfg["estado"] = {}
 
 
@@ -375,16 +375,16 @@ def aplicar_perfil(cfg: dict, clave: str, avisar=lambda _: None) -> list[str]:
     """Activa un perfil. Devuelve la lista de lo que se hizo, para mostrarla."""
     pasos: list[str] = []
     perfil = next(p for p in cfg["perfiles"] if p.clave == clave)
-    avisar("Deshaciendo el perfil anterior…")
+    avisar("Restaurando el perfil anterior…")
     estado_previo = dict(cfg.get("estado", {}))
     _restaurar(cfg, pasos)
     if clave == "normal":
         cfg["activo"] = "normal"
         guardar_config(cfg)
-        return pasos or ["Ya estaba todo normal."]
+        return pasos or ["No había cambios que deshacer."]
 
     est = {"plan_anterior": estado_previo.get("plan_anterior") or plan_activo()}
-    avisar("Cambiando plan de energía…")
+    avisar("Cambiando el plan de energía…")
     try:
         activar_plan(perfil.plan)
         pasos.append(f"Plan de energía: {PLANES[perfil.plan][0]}")
@@ -402,7 +402,7 @@ def aplicar_perfil(cfg: dict, clave: str, avisar=lambda _: None) -> list[str]:
             pasos.append("Programas cerrados: " + ", ".join(cerrados))
             est["reabrir"] = [rutas[e.lower()] for e in cerrados if e.lower() in rutas]
         if saltados:
-            pasos.append("No se cerraron (protegidos): " + ", ".join(saltados))
+            pasos.append("Protegidos, no se cerraron: " + ", ".join(saltados))
     pausados = []
     for s in perfil.pausar_servicios:
         if _servicio_corriendo(s):
@@ -419,7 +419,7 @@ def aplicar_perfil(cfg: dict, clave: str, avisar=lambda _: None) -> list[str]:
     if perfil.modo_juego:
         est["modo_juego_antes"] = _leer_modo_juego()
         _modo_juego(True)
-        pasos.append("Modo de juego de Windows activado")
+        pasos.append("Modo de juego activado")
     if perfil.apagar_wsl:
         avisar("Apagando WSL…")
         texto = apagar_wsl()
@@ -465,7 +465,7 @@ class Hibernacion:
     @property
     def texto(self) -> str:
         if not self.encendida:
-            return "Apagada"
+            return "Desactivada"
         return "Reducida" if self.tipo == "reducido" else "Completa"
 
 
@@ -552,5 +552,5 @@ def cambiar_hibernacion(accion: str) -> Hibernacion:
         codigo, salida = sistema.ejecutar(comando, 60)
         if codigo != 0:
             detalle = salida.strip() or f"powercfg terminó con código {codigo}"
-            raise RuntimeError(f"Windows no dejó cambiar la hibernación.\n\n{detalle}")
+            raise RuntimeError(f"Windows rechazó el cambio de hibernación.\n\n{detalle}")
     return hibernacion()

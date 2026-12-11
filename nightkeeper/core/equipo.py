@@ -232,12 +232,12 @@ def leer_ficha() -> Ficha:
 def buscar_pendientes(avisar=lambda _: None) -> list[Pendiente]:
     """Pregunta a Windows Update por actualizaciones de Windows sin instalar. Tarda de 30 s a varios
     minutos. Solo busca: no descarga ni instala nada."""
-    avisar("Preguntando a Windows Update… (puede tardar unos minutos)")
+    avisar("Consultando Windows Update…")
     try:
         datos = sistema.powershell_json(SCRIPT_PENDIENTES, tiempo=900)
     except Exception as e:     # noqa: BLE001
-        raise RuntimeError("Windows Update no respondió. Revisa que tengas internet y que el servicio "
-                           f"«Windows Update» no esté desactivado.\n\nDetalle: {e}") from e
+        raise RuntimeError("Windows Update no respondió. Revisa la conexión a internet y que el "
+                           f"servicio Windows Update no esté deshabilitado.\n\nDetalle: {e}") from e
     return [pendiente(d) for d in datos if isinstance(d, dict)]
 
 
@@ -577,7 +577,7 @@ def texto_bios(f: Ficha) -> str:
 def texto_bateria(b: Bateria) -> str:
     s = b.salud
     if s is None:
-        return "Windows no da la capacidad de esta batería."
+        return "Windows no reporta la capacidad de esta batería."
     t = f"{s} % de su capacidad original ({b.completa:,} de {b.diseno:,} mWh)".replace(",", " ")
     if b.ciclos is not None:
         t += f" · {b.ciclos} ciclos de carga"
@@ -589,26 +589,24 @@ def avisos_wu(w: EstadoWU, ahora: datetime) -> list[tuple[str, str]]:
     Solo informa: NightkeeperPC no pausa, reanuda ni cambia politicas."""
     avisos: list[tuple[str, str]] = []
     if w.reinicio:
-        avisos.append(("aviso", "Windows terminó de instalar algo y espera un reinicio. Hasta que "
-                                "reinicies, esas actualizaciones no quedan puestas."))
+        avisos.append(("aviso", "Actualizaciones instaladas en espera de reinicio."))
     if w.pausa_hasta:
         que = "Las actualizaciones" if w.pausa_de == "todas" else "Las actualizaciones mensuales"
         if (w.pausa_hasta - ahora).days > 5 * 365:
-            avisos.append(("aviso", f"{que} están en pausa hasta {w.pausa_hasta.year}: alguien las pausó "
-                                    "con un ajuste del registro o un programa, no desde Configuración. "
-                                    "Para reanudarlas, abre Windows Update y pulsa «Reanudar actualizaciones»."))
+            avisos.append(("aviso", f"{que} están en pausa hasta {w.pausa_hasta.year}, desde el registro u "
+                                    "otro programa. Se quita con «Reanudar actualizaciones» en Windows "
+                                    "Update."))
         else:
             avisos.append(("info", f"{que} están en pausa hasta el {fecha_corta(w.pausa_hasta)}. "
-                                   "Después Windows las reanuda solo."))
+                                   "Después se reanudan solas."))
     elif w.solo_funciones_hasta:
-        avisos.append(("info", "Las versiones nuevas de Windows están en pausa; las de seguridad siguen "
-                               "llegando."))
+        avisos.append(("info", "Versiones nuevas de Windows en pausa. Las de seguridad siguen llegando."))
     if w.politica_apagado:
-        avisos.append(("aviso", "Una directiva de grupo (NoAutoUpdate) apaga las actualizaciones "
-                                "automáticas. Si no la pusiste tú o tu empresa, revísala."))
+        avisos.append(("aviso", "Una directiva de grupo (NoAutoUpdate) desactiva las actualizaciones "
+                                "automáticas."))
     if w.servicio.lower() == "disabled":
         avisos.append(("aviso", "El servicio «Windows Update» está desactivado: Windows no puede buscar "
-                                "ni instalar actualizaciones, y tampoco algunas tiendas y drivers."))
+                                "ni instalar actualizaciones."))
     if w.ultima_instalacion and (ahora - w.ultima_instalacion).days > 60 and not w.pausa_hasta:
         avisos.append(("aviso", f"La última actualización se instaló {hace(w.ultima_instalacion, ahora)}. "
                                 "Windows suele instalar algo cada mes."))

@@ -101,7 +101,7 @@ class Categoria:
         r = Resultado()
         abiertos_ = self.abiertos()
         if abiertos_:
-            r.aviso = f"Está abierto {', '.join(abiertos_)}: ciérralo y vuelve a limpiar."
+            r.aviso = f"Abierto: {', '.join(abiertos_)}. Ciérralo y vuelve a limpiar."
             return r
         if self.antes:
             try:
@@ -209,7 +209,7 @@ class Papelera(Categoria):
         tam, n = sistema.papelera_info()
         ok = sistema.vaciar_papelera()
         return Resultado(liberado=tam if ok else 0, borrados=n if ok else 0,
-                         aviso="" if ok else "Windows no dejó vaciar la papelera.")
+                         aviso="" if ok else "Windows no permitió vaciar la Papelera.")
 
 
 class OptimizacionEntrega(Categoria):
@@ -249,28 +249,26 @@ _DIAS_PARA_VOLVER = 10          # Windows deja volver a la version anterior 10 d
 # (clave, carpeta en la raiz del disco del sistema, nombre, descripcion, advertencia)
 _RESTOS = (
     ("windows_old", "Windows.old", "Versión anterior de Windows (Windows.old)",
-     "Copia completa de la Windows que tenías antes de la última actualización grande. "
-     "Suele ocupar de 10 a 30 GB. Tus archivos y programas de ahora no se tocan.",
-     "Después de borrar Windows.old ya no podrás volver a la versión anterior de Windows "
-     "(Configuración › Sistema › Recuperación › Volver). Esto no se puede deshacer."),
+     "Copia de la versión de Windows anterior a la última actualización grande. Suele ocupar "
+     "de 10 a 30 GB. No afecta los archivos ni los programas actuales.",
+     "Sin Windows.old ya no se puede volver a la versión anterior de Windows "
+     "(Configuración > Sistema > Recuperación > Volver). No se puede deshacer."),
     ("windows_bt", "$WINDOWS.~BT", "Archivos de instalación de Windows ($WINDOWS.~BT)",
-     "Lo que deja el instalador de una actualización grande: copias de instalación, "
-     "registros y datos para volver atrás.",
-     "Si hay una actualización de Windows a medias, tendrá que volver a descargarse. Si la "
-     "última actualización fue hace poco, también pierdes la opción de volver a la versión "
-     "anterior."),
+     "Archivos del instalador de una actualización grande: copias de instalación, registros "
+     "y datos para volver atrás.",
+     "Una actualización de Windows a medias tendrá que descargarse de nuevo. Si la última "
+     "actualización es reciente, también se pierde la opción de volver a la versión anterior."),
     ("windows_ws", "$Windows.~WS", "Descarga de la actualización de Windows ($Windows.~WS)",
      "Copia de instalación que bajaron el Asistente de actualización o la Herramienta de "
      "creación de medios.",
-     "Si hay una actualización de Windows a medias, tendrá que volver a descargarse."),
+     "Una actualización de Windows a medias tendrá que descargarse de nuevo."),
     ("windows_q", "$WINDOWS.~Q", "Restos de una actualización antigua ($WINDOWS.~Q)",
-     "Carpeta que dejaban las primeras actualizaciones de Windows 10. Hoy ya no se usa.",
-     "Se borra la carpeta completa y no va a la papelera."),
+     "Carpeta de las primeras actualizaciones de Windows 10. Ya no se usa.",
+     "Se borra la carpeta completa, sin pasar por la Papelera."),
     ("windows_esd", "ESD", r"Instaladores de Windows descargados (C:\ESD)",
-     "Archivos .esd que dejan la Herramienta de creación de medios o una reinstalación "
-     "de Windows.",
-     "Si después usas «Restablecer este PC», Windows tendrá que volver a descargar la "
-     "instalación. Se borra la carpeta completa y no va a la papelera."),
+     "Archivos .esd de la Herramienta de creación de medios o de una reinstalación de Windows.",
+     "«Restablecer este PC» tendrá que descargar la instalación de nuevo. Se borra la carpeta "
+     "completa, sin pasar por la Papelera."),
 )
 
 
@@ -306,7 +304,7 @@ def comprobar_raiz(raiz: str, permitidas) -> str:
     except OSError as e:
         raise ValueError(f"No existe: {raiz}") from e
     if not stat.S_ISDIR(st.st_mode) or getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT:
-        raise ValueError(f"No es una carpeta normal (¿es un enlace?): {raiz}")
+        raise ValueError(f"No es una carpeta normal (puede ser un enlace): {raiz}")
     if os.path.normcase(os.path.realpath(norm)) != norm:
         raise ValueError(f"La ruta pasa por un enlace: {raiz}")
     return os.path.abspath(raiz)
@@ -489,7 +487,7 @@ def medir_arbol(raiz: str) -> tuple[int, int]:
 
 def borrar_arbol(raiz: str, permitidas) -> Borrado:
     """Borra la carpeta `raiz` completa, solo si es exactamente una de `permitidas`
-    (ver comprobar_raiz). No va a la papelera: Windows.old no cabe y Windows tampoco lo hace."""
+    (ver comprobar_raiz). No va a la Papelera: Windows.old no cabe y Windows tampoco lo hace."""
     raiz = comprobar_raiz(raiz, permitidas)
     larga = _larga(raiz)
     r = Borrado()
@@ -577,18 +575,18 @@ class RestoDeActualizacion(Categoria):
     def limpiar(self, analisis: Analisis) -> Resultado:
         abiertos_ = self.abiertos()
         if abiertos_:
-            return Resultado(aviso="El instalador de Windows está trabajando "
-                                   f"({', '.join(abiertos_)}): espera a que termine.")
+            return Resultado(aviso="El instalador de Windows está en ejecución "
+                                   f"({', '.join(abiertos_)}). Espera a que termine.")
         if not sistema.es_admin():
-            return Resultado(aviso="Necesita abrir NightkeeperPC como administrador.")
+            return Resultado(aviso="Requiere ejecutar NightkeeperPC como administrador.")
         try:
             b = borrar_arbol(self.ruta, [rutas_restos()[self.clave]])
         except ValueError as e:
             return Resultado(aviso=str(e))
         r = Resultado(liberado=b.liberado, borrados=b.borrados, en_uso=b.fallidos)
         if not b.raiz_borrada and b.fallidos:
-            r.aviso = (f"Quedaron {b.fallidos} elementos que Windows no dejó borrar (en uso). "
-                       "Reinicia y vuelve a limpiar.")
+            r.aviso = (f"{b.fallidos} elementos en uso no se borraron. Reinicia y vuelve a "
+                       "limpiar.")
         return r
 
 
@@ -637,8 +635,8 @@ def _electron(*bases: str) -> list[tuple[str, str]]:
 
 
 def _app(clave, nombre, procesos, *bases, extra=()) -> Categoria:
-    return Categoria(clave, nombre, f"Caché de {nombre.split(' (')[0]}: se vuelve a crear sola. "
-                     "No toca sesiones, mensajes ni configuración. La app debe estar cerrada.",
+    return Categoria(clave, nombre, f"Caché de {nombre.split(' (')[0]}. Se regenera sola. "
+                     "No toca sesiones, mensajes ni configuración. Requiere cerrar la app.",
                      _electron(*bases) + list(extra), marcada=False, grupo="Apps",
                      procesos=tuple(procesos), opcional=True)
 
@@ -675,17 +673,17 @@ def categorias_apps() -> list[Categoria]:
 
 def categorias_dev() -> list[Categoria]:
     L, U = "%LOCALAPPDATA%", "%USERPROFILE%"
-    volver = "Se vuelve a descargar sola cuando un proyecto la necesita."
+    volver = "Se descarga de nuevo cuando un proyecto la necesita."
     return [
         _dev("dev_npm", "npm", "Paquetes de Node.js descargados. " + volver, L + r"\npm-cache\_cacache"),
-        _dev("dev_pnpm", "pnpm", "Almacén de paquetes de pnpm. Se poda: solo se quita lo que "
-             "ningún proyecto usa.", L + r"\pnpm\store", comando=["pnpm", "store", "prune"]),
+        _dev("dev_pnpm", "pnpm", "Almacén de paquetes de pnpm. Solo se quita lo que ningún "
+             "proyecto usa.", L + r"\pnpm\store", comando=["pnpm", "store", "prune"]),
         _dev("dev_yarn", "Yarn", "Paquetes de Yarn. " + volver, L + r"\Yarn\Cache"),
         _dev("dev_pip", "pip", "Paquetes de Python descargados. " + volver, L + r"\pip\cache"),
-        _dev("dev_uv", "uv", "Caché de uv (Python). Se poda: solo se quita lo que ya no usa "
-             "ningún entorno.", L + r"\uv\cache", comando=["uv", "cache", "prune"]),
+        _dev("dev_uv", "uv", "Caché de uv (Python). Solo se quita lo que ningún entorno usa.",
+             L + r"\uv\cache", comando=["uv", "cache", "prune"]),
         _dev("dev_nuget", "NuGet (.NET)", "Paquetes de .NET. " + volver + " La siguiente "
-             "compilación tarda más.", U + r"\.nuget\packages"),
+             "compilación será más lenta.", U + r"\.nuget\packages"),
         _dev("dev_cargo", "Cargo (Rust)", "Descargas del registro de Rust. " + volver,
              U + r"\.cargo\registry\cache", U + r"\.cargo\registry\src"),
         _dev("dev_gradle", "Gradle (Java/Android)", "Caché de Gradle. " + volver, U + r"\.gradle\caches"),
@@ -720,14 +718,13 @@ def categorias_privacidad() -> list[Categoria]:
             marcada=False, grupo="Navegadores", procesos=(proceso,), opcional=True))
         salida.append(Categoria(
             f"cookies_{clave}", f"Cookies de {nombre}",
-            "Lo que usan las páginas para recordarte y rastrearte. Al borrarlas se cierran tus "
-            "sesiones: tendrás que volver a iniciar sesión en todas las páginas.",
+            "Cierra las sesiones abiertas en todos los sitios web.",
             [(base + "\\*\\" + f, "archivos") for f in COOKIES],
             marcada=False, grupo="Navegadores", procesos=(proceso,), opcional=True))
     salida.append(Categoria(
         "cookies_firefox", "Cookies de Firefox",
-        "Al borrarlas se cierran tus sesiones. (El historial de Firefox vive junto con los "
-        "favoritos, así que NightkeeperPC no lo toca: bórralo desde Firefox.)",
+        "Cierra las sesiones abiertas en todos los sitios web. El historial de Firefox se "
+        "guarda junto con los marcadores y no se toca aquí: se borra desde Firefox.",
         [(r"%APPDATA%\Mozilla\Firefox\Profiles\*" + "\\" + f, "archivos")
          for f in ("cookies.sqlite", "cookies.sqlite-wal", "cookies.sqlite-shm")],
         marcada=False, grupo="Navegadores", procesos=("firefox",), opcional=True))
@@ -752,24 +749,24 @@ def todas(declarativas: bool = True) -> list[Categoria]:
 
 def categorias() -> list[Categoria]:
     return [
-        Categoria("temp_usuario", "Temporales de tu usuario",
-                  "Archivos que los programas dejan en %TEMP%. Se respetan los de las últimas 2 horas.",
+        Categoria("temp_usuario", "Archivos temporales del usuario",
+                  "Contenido de %TEMP%. Se conservan los de las últimas 2 horas.",
                   [(r"%TEMP%", "contenido")], edad_minima_horas=2),
-        Categoria("temp_windows", "Temporales de Windows",
-                  r"Carpeta C:\Windows\Temp. Se respetan los de las últimas 2 horas.",
+        Categoria("temp_windows", "Archivos temporales de Windows",
+                  r"Carpeta C:\Windows\Temp. Se conservan los de las últimas 2 horas.",
                   [(WINDIR + r"\Temp", "contenido")], edad_minima_horas=2, requiere_admin=True),
         Categoria("windows_update", "Descargas de Windows Update",
-                  "Actualizaciones ya instaladas que quedaron descargadas. Pausa Windows Update "
+                  "Instaladores de actualizaciones ya aplicadas. Detiene Windows Update "
                   "mientras borra.",
                   [(WINDIR + r"\SoftwareDistribution\Download", "contenido")], requiere_admin=True,
                   antes=_parar_windows_update, despues=_arrancar_windows_update),
         OptimizacionEntrega(
             "entrega", "Caché de optimización de distribución",
-            "Copias de actualizaciones que Windows comparte con otras PC. Se vuelve a crear sola.",
+            "Copias de actualizaciones que Windows comparte con otros equipos. Se regenera sola.",
             [(WINDIR + r"\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows"
               r"\DeliveryOptimization\Cache", "contenido")], requiere_admin=True),
         Categoria("errores", "Informes de errores y volcados de memoria",
-                  "Reportes que Windows guarda cuando algo se cierra solo o la PC se reinicia por error.",
+                  "Reportes de cierres inesperados y volcados de errores del sistema.",
                   [(r"%LOCALAPPDATA%\CrashDumps", "contenido"),
                    (PROGRAMDATA + r"\Microsoft\Windows\WER\ReportArchive", "contenido"),
                    (PROGRAMDATA + r"\Microsoft\Windows\WER\ReportQueue", "contenido"),
@@ -778,17 +775,17 @@ def categorias() -> list[Categoria]:
                    (WINDIR + r"\Minidump", "contenido"),
                    (WINDIR + r"\MEMORY.DMP", "archivos")]),
         Categoria("miniaturas", "Miniaturas del Explorador",
-                  "Vistas previas de fotos y videos. Se vuelven a generar al abrir las carpetas. "
-                  "Las que el Explorador tiene abiertas se saltan.",
+                  "Vistas previas de fotos y videos. Se regeneran al abrir las carpetas. "
+                  "Las que estén en uso se omiten.",
                   [(r"%LOCALAPPDATA%\Microsoft\Windows\Explorer\thumbcache_*.db", "archivos"),
                    (r"%LOCALAPPDATA%\Microsoft\Windows\Explorer\iconcache_*.db", "archivos")]),
         Categoria("navegadores", "Caché de navegadores",
                   "Chrome, Edge, Brave, Vivaldi, Opera y Firefox. No borra contraseñas, historial ni "
-                  "sesiones. Cierra el navegador para limpiar todo.",
+                  "sesiones. Con el navegador abierto, parte de la caché se omite.",
                   _navegadores()),
         Categoria("sombreadores", "Caché de gráficos (sombreadores)",
-                  "DirectX, NVIDIA y AMD. Se reconstruye sola, pero los juegos pueden tardar un poco "
-                  "más en cargar la primera vez. Desmarcada de inicio.",
+                  "DirectX, NVIDIA y AMD. Se regenera sola; los juegos tardan un poco más en cargar "
+                  "la primera vez.",
                   [(r"%LOCALAPPDATA%\D3DSCache", "contenido"),
                    (r"%LOCALAPPDATA%\NVIDIA\DXCache", "contenido"),
                    (r"%LOCALAPPDATA%\NVIDIA\GLCache", "contenido"),
@@ -796,9 +793,9 @@ def categorias() -> list[Categoria]:
                    (r"%LOCALAPPDATA%\AMD\DxcCache", "contenido")],
                   marcada=False),
         Categoria("prefetch", "Prefetch",
-                  "Datos con los que Windows abre más rápido los programas. Se regeneran solos, "
-                  "pero los programas abren un poco más lento la primera vez. Desmarcada de inicio.",
+                  "Datos que Windows usa para abrir programas más rápido. Se regeneran solos; los "
+                  "programas tardan un poco más en abrir la primera vez.",
                   [(WINDIR + r"\Prefetch\*.pf", "archivos")], marcada=False, requiere_admin=True),
         Papelera("papelera", "Papelera de reciclaje",
-                 "Vacía la papelera de todos los discos. Lo que se borre ya no se puede recuperar."),
+                 "Vacía la Papelera de todos los discos. No se puede deshacer."),
     ]

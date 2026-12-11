@@ -17,6 +17,7 @@ def _base(dialogo: QDialog, titulo: str, nota: str) -> QVBoxLayout:
     n = QLabel(nota)
     n.setObjectName("subtitulo")
     n.setWordWrap(True)
+    n.setVisible(bool(nota))
     capa.addWidget(t)
     capa.addWidget(n)
     return capa
@@ -28,8 +29,8 @@ class DialogoHistorial(QDialog):
         self.resize(980, 560)
         total, n, _ = historial.resumen()
         capa = _base(self, "Historial de limpiezas",
-                     f"En total se han liberado {tam(total)} en {n} limpiezas. "
-                     "«Libre en C:» es el espacio libre del disco antes y después de cada limpieza.")
+                     f"{tam(total)} liberados en {n} limpieza{'s' if n != 1 else ''}." if n
+                     else "Sin limpiezas registradas.")
         t = tabla(["Fecha", "Desde", "Liberado", "Libre en C: antes → después", "Qué se limpió"],
                   estirar=4)
         for r in historial.registros():
@@ -64,9 +65,8 @@ class DialogoInformes(QDialog):
         self.resize(1000, 640)
         self.corridas = informe.corridas()
         capa = _base(self, "Mantenimiento automático",
-                     "Lo que hizo NightkeeperPC cada vez que corrió solo. Elige una fila para ver el "
-                     "informe completo." if self.corridas else
-                     "Todavía no ha corrido el mantenimiento automático (se activa en Limpieza).")
+                     "" if self.corridas else
+                     "Sin ejecuciones. Se activa en Limpieza.")
         self.t = tabla(["Fecha", "Resultado"], estirar=1)
         for c in self.corridas:
             f = self.t.rowCount()
@@ -94,17 +94,16 @@ class DialogoInformes(QDialog):
     def _ver(self, f: int):
         from ..core import informe
         if 0 <= f < len(self.corridas):
-            self.texto.setPlainText(informe.texto(self.corridas[f]))
+            self.texto.setPlainText(coma(informe.texto(self.corridas[f])))
 
 
 class DialogoConservar(QDialog):
     def __init__(self, padre):
         super().__init__(padre)
         self.resize(980, 520)
-        capa = _base(self, "Lo que decidí conservar",
-                     "NightkeeperPC no vuelve a proponer lo que está en esta lista. Marca lo que quieras "
-                     "que vuelva a revisar y pulsa «Quitar de la lista».")
-        self.t = tabla(["Qué es", "Dónde se encontró", "Desde"], estirar=0)
+        capa = _base(self, "Elementos conservados",
+                     "No se vuelven a proponer al analizar.")
+        self.t = tabla(["Elemento", "Origen", "Fecha"], estirar=0)
         capa.addWidget(self.t, 1)
         fila = QHBoxLayout()
         self.cuenta = QLabel("")
@@ -129,7 +128,8 @@ class DialogoConservar(QDialog):
             self.t.setItem(f, 0, celda(d.get("texto", clave), tooltip=d.get("texto", clave), check=False))
             self.t.setItem(f, 1, celda(d.get("donde", "")))
             self.t.setItem(f, 2, celda(d.get("fecha", "")))
-        self.cuenta.setText(f"{len(self.claves)} elementos" if self.claves else "La lista está vacía.")
+        n = len(self.claves)
+        self.cuenta.setText(f"{n} elemento{'s' if n != 1 else ''}" if n else "Lista vacía")
 
     def _quitar(self):
         elegidas = [c for i, c in enumerate(self.claves)
@@ -149,25 +149,22 @@ class DialogoReglasActualizar(QDialog):
         self.resize(720, 600)
         self.pol = actualizador.politicas()
         capa = _base(self, "Reglas para actualizar",
-                     "Un programa por línea, por nombre o id de winget. Se aceptan comodines: "
-                     "«Microsoft.*», «*Podman*».")
-        capa.addWidget(QLabel("Nunca actualizar (no se proponen):"))
+                     "Un programa por línea, por nombre o id de winget. Admite comodines: "
+                     "Microsoft.*, *Podman*")
+        capa.addWidget(QLabel("No actualizar nunca:"))
         self.bloquear = QPlainTextEdit("\n".join(self.pol.get("bloquear") or []))
         capa.addWidget(self.bloquear, 1)
-        self.auto = QCheckBox("Actualizar solos en el mantenimiento automático")
+        self.auto = QCheckBox("Actualizar en el mantenimiento automático")
         self.auto.setChecked(bool(self.pol.get("automatico")))
-        self.auto.setToolTip("Solo versiones menores, sin avisos y con el programa cerrado.")
+        self.auto.setToolTip("Solo versiones menores (3.1 → 3.2, nunca 3 → 4), sin avisos y con el "
+                             "programa cerrado.")
         capa.addWidget(self.auto)
-        nota = QLabel("En automático solo se actualizan versiones menores (3.1 → 3.2, nunca 3 → 4), "
-                      "lo que no tiene aviso y lo que esté cerrado en ese momento. Si escribes "
-                      "programas abajo, solo esos:")
-        nota.setObjectName("tenue")
-        nota.setWordWrap(True)
-        capa.addWidget(nota)
+        capa.addWidget(QLabel("En automático, solo estos programas:"))
         self.solo = QPlainTextEdit("\n".join(self.pol.get("solo") or []))
-        self.solo.setPlaceholderText("(vacío = todos los que cumplan lo de arriba)")
+        self.solo.setPlaceholderText("Vacío: todos")
         capa.addWidget(self.solo, 1)
-        self.medida = QCheckBox("No actualizar con conexión medida (datos del celular o plan con límite)")
+        self.medida = QCheckBox("No actualizar con conexión de uso medido")
+        self.medida.setToolTip("Datos móviles o planes con límite de datos.")
         self.medida.setChecked(self.pol.get("medida", True))
         capa.addWidget(self.medida)
         saltadas = self.pol.get("saltar") or {}
@@ -214,7 +211,7 @@ class DialogoElegir(QDialog):
             self.t.setItem(f, 1, celda(detalle))
         capa.addWidget(self.t, 1)
         fila = QHBoxLayout()
-        todos, ninguno = boton("Marcar todos"), boton("Ninguno")
+        todos, ninguno = boton("Marcar todo"), boton("Desmarcar todo")
         todos.clicked.connect(lambda: self._todos(True))
         ninguno.clicked.connect(lambda: self._todos(False))
         fila.addWidget(todos)

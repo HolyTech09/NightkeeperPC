@@ -99,7 +99,7 @@ def ajustar() -> str:
         "LOCALAPPDATA": local,
         "TEMP": os.path.join(local, "Temp"), "TMP": os.path.join(local, "Temp"),
     })
-    return f"Trabajando sobre el perfil de {usuario} (NightkeeperPC se abrió con otra cuenta de administrador)."
+    return f"Perfil de usuario: {usuario}. NightkeeperPC se abrió con otra cuenta de administrador."
 
 
 def ruta_reg(ruta: str) -> str:

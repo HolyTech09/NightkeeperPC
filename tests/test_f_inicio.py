@@ -148,7 +148,7 @@ def test_cambiar_tarea_falla_con_texto_corto(monkeypatch):
         raise RuntimeError("Access is denied.\n   at line 1\n   more noise")
     monkeypatch.setattr(inicio, "_ps", falla)
     e = inicio.elemento_tarea("\\X", inicio.leer_tarea_xml(_xml("<LogonTrigger/>")))
-    with pytest.raises(OSError, match=r"no dejó desactivar la tarea\. \(Access is denied\.\)"):
+    with pytest.raises(OSError, match=r"no dejó deshabilitar la tarea\. \(Access is denied\.\)"):
         inicio.cambiar(e, False)
     assert e.activo                                   # no cambio: sigue como estaba
 

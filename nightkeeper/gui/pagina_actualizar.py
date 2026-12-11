@@ -25,9 +25,8 @@ def _salto_grande(a) -> bool:
 
 class PaginaActualizar(Pagina):
     def __init__(self):
-        super().__init__("Actualizar programas",
-                         "Busco versiones nuevas de tus programas con winget y las instalo sin "
-                         "ventanas ni asistentes.", seccion=SECCION)
+        super().__init__("Actualizar programas", "",
+                         seccion=SECCION)
         self.lista: list[actualizador.Actualizacion] = []
         self.ultima = ""     # hora de la ultima busqueda de esta sesion
         self.hechos: set[int] = set()     # id() de los ya actualizados en esta lista
@@ -40,17 +39,17 @@ class PaginaActualizar(Pagina):
         self.b_reglas.setToolTip("Programas que nunca se actualizan, actualización automática en el "
                                  "mantenimiento y conexión medida.")
         self.b_actualizar = boton("Actualizar", principal=True)
-        self.b_actualizar.setToolTip("Actualiza los programas marcados en la lista.")
+        self.b_actualizar.setToolTip("Instala en silencio con winget. Algunos programas se cierran "
+                                     "durante la instalación.")
         self.capa.addWidget(self._protagonista())
 
         # ---- tarjeta con la lista o, si no hay nada que mostrar, el buho con un aviso
         self.b_saltar = boton("Saltar versión")
-        self.b_saltar.setToolTip("Los programas seleccionados en la lista no se proponen hasta que "
-                                 "salga una versión más nueva que la de ahora.")
+        self.b_saltar.setToolTip("Los programas seleccionados no se proponen hasta que salga una "
+                                 "versión posterior.")
         self.b_conservar = boton("Nunca actualizar")
-        self.b_conservar.setToolTip("Los programas seleccionados en la lista no se volverán a "
-                                    "proponer. Se devuelven desde Herramientas → Lo que decidí "
-                                    "conservar.")
+        self.b_conservar.setToolTip("Los programas seleccionados no se vuelven a proponer. Se "
+                                    "restauran en Herramientas > Elementos conservados.")
         self.capa.addWidget(self._tarjeta_lista(), 1)
         self.terminar_capa()
 
@@ -65,16 +64,14 @@ class PaginaActualizar(Pagina):
         self._datos()
         if not actualizador.disponible():
             self.b_buscar.setEnabled(False)
-            self._mostrar_vacio("Falta winget", "Este Windows no tiene winget. Instala «Instalador de "
-                                "aplicación» desde la Microsoft Store y vuelve a abrir NightkeeperPC.")
-            self.cifra.poner("Sin winget", "No puedo buscar versiones nuevas.", tema.SECUNDARIO)
+            self._mostrar_vacio("winget no está instalado", "Se instala con «Instalador de aplicación» "
+                                "desde Microsoft Store. Después hay que reiniciar NightkeeperPC.")
+            self.cifra.poner("Sin winget", "", tema.SECUNDARIO)
             self._fuente_cifra()
-            self.libre("Este Windows no tiene winget: instala «Instalador de aplicación» desde la "
-                       "Microsoft Store.")
+            self.libre("winget no está instalado.")
         else:
-            self._mostrar_vacio("Aún no busco nada", "Pulsa «Buscar actualizaciones» y le pregunto a "
-                                "winget qué programas tienen versión nueva. Al hacerlo se aceptan los "
-                                "acuerdos de sus orígenes (winget y Microsoft Store).")
+            self._mostrar_vacio("Sin buscar", "«Buscar actualizaciones» acepta los acuerdos de los "
+                                "orígenes de winget y Microsoft Store.")
 
     # ------------------------------------------------------------ piezas de la vista
     def _protagonista(self) -> Tarjeta:
@@ -126,13 +123,15 @@ class PaginaActualizar(Pagina):
         textos.setSpacing(0)
         titulo = QLabel("Versiones nuevas")
         titulo.setObjectName("encabezado")
-        self.ayuda = QLabel("Lo que trae aviso o un cambio grande de versión viene desmarcado: léelo "
-                            "antes. Para saltar o no actualizar, selecciona filas (Ctrl+clic para varias)."
-                            + (" Te abrí con otra cuenta de administrador: winget solo ve los programas "
-                               "instalados para todos." if perfil.USUARIO_REAL else ""))
+        # solo queda a la vista lo que cambia una decision: la sesion de otro administrador
+        self.ayuda = QLabel("Sesión de otro administrador: winget solo ve los programas instalados "
+                            "para todos los usuarios." if perfil.USUARIO_REAL else "")
         self.ayuda.setObjectName("tenue")
         self.ayuda.setWordWrap(True)
-        titulo.setToolTip(self.ayuda.text())
+        self.ayuda.setVisible(bool(self.ayuda.text()))
+        titulo.setToolTip("Los que traen aviso o cambio de versión mayor vienen desmarcados.\n"
+                          "Ctrl+clic para seleccionar varias filas."
+                          + (f"\n{self.ayuda.text()}" if self.ayuda.text() else ""))
         textos.addWidget(titulo)
         textos.addWidget(self.ayuda)
         barra.addLayout(textos, 1)
@@ -141,8 +140,7 @@ class PaginaActualizar(Pagina):
         caja.capa.addWidget(self.barra_lista)
 
         self.pila = QStackedWidget()
-        self.t = tabla(["Programa", "Tienes", "", "Nueva", "Resultado o aviso"], estirar=0)
-        self.t.horizontalHeaderItem(2).setToolTip("Pasa de la versión que tienes a la nueva.")
+        self.t = tabla(["Programa", "Instalada", "", "Nueva", "Resultado o aviso"], estirar=0)
         # la tabla ya es una tarjeta: dentro de esta va sin filo ni esquinas propias
         self.t.setFrameShape(QFrame.NoFrame)
         sin_marco(self.t)
@@ -184,28 +182,27 @@ class PaginaActualizar(Pagina):
         """La cifra protagonista, su explicacion y el dato de la cabecera."""
         pendientes = len(self.lista) - len(self.hechos)
         grandes = sum(1 for a in self.lista if id(a) not in self.hechos and _salto_grande(a))
-        revisado = f"Revisé a las {self.ultima}." if self.ultima else ""
         if self.lista:
             marcados = len(self._marcados())
             if pendientes:
                 texto = ("programa con versión nueva" if pendientes == 1
                          else "programas con versión nueva")
-                partes = [f"{marcados} marcado{'s' if marcados != 1 else ''} para actualizar"]
+                partes = [f"{marcados} marcado{'s' if marcados != 1 else ''}"]
                 if grandes:
-                    partes.append(f"{grandes} con cambio grande, sin marcar")
+                    partes.append(f"{grandes} con cambio mayor, sin marcar")
                 if self.hechos:
                     partes.append(f"{len(self.hechos)} ya actualizado{'s' if len(self.hechos) != 1 else ''}")
                 self.cifra.poner(str(pendientes), texto, "")
-                self.detalle.setText(" · ".join(partes) + "." + (f" {revisado}" if revisado else ""))
+                self.detalle.setText(" · ".join(partes))
             else:
-                self.cifra.poner("0", "Listo: actualicé todo lo que marcaste.", tema.VERDE)
-                self.detalle.setText(revisado)
+                self.cifra.poner("0", "Programas actualizados", tema.VERDE)
+                self.detalle.setText("")
         elif self.ultima:
-            self.cifra.poner("0", "Tus programas están al día.", tema.VERDE)
-            self.detalle.setText(revisado)
+            self.cifra.poner("0", "Programas al día", tema.VERDE)
+            self.detalle.setText("")
         else:
-            self.cifra.poner("Sin revisar", "Aún no sé si hay versiones nuevas.", tema.SECUNDARIO)
-            self.detalle.setText("Tarda unos segundos y no instala nada hasta que tú lo pidas.")
+            self.cifra.poner("Sin buscar", "", tema.SECUNDARIO)
+            self.detalle.setText("")
         self.detalle.setVisible(bool(self.detalle.text()))
         self._fuente_cifra()
         hay = pendientes > 0
@@ -214,7 +211,7 @@ class PaginaActualizar(Pagina):
         self.b_actualizar.setVisible(hay)
         if self.ultima:      # sin busqueda no hay dato: una raya sola arriba se ve rota
             self.cabecera.dato("ultima", self.ultima, "Revisado", color="",
-                               tooltip="Hora de la última vez que le pregunté a winget.")
+                               tooltip="Hora de la última búsqueda en winget.")
         else:
             self.cabecera.quitar_dato("ultima")
 
@@ -231,12 +228,12 @@ class PaginaActualizar(Pagina):
             self.grande.relleno(16 if bajo else 24)
             self._fuente_cifra()
             self.vacio.mascota.setVisible(not bajo)
-            self.ayuda.setVisible(not bajo)      # en ventanas bajas queda en el tooltip del titulo
+            self.ayuda.setVisible(not bajo and bool(self.ayuda.text()))   # en ventanas bajas: tooltip del titulo
             m = self.vacio.layout().contentsMargins()
             self.vacio.layout().setContentsMargins(m.left(), 8 if bajo else 24, m.right(), 8 if bajo else 24)
 
     def _fuente_cifra(self):
-        """La cifra (o la frase «Sin revisar») va a 64 px como en las demas paginas; 40 en ventanas bajas."""
+        """La cifra (o la frase «Sin buscar») va a 64 px como en las demas paginas; 40 en ventanas bajas."""
         tam = tema.T_CIFRA_L if self._bajo else tema.T_CIFRA_XL
         self.cifra.valor.setFont(tema.fuente(tam, 600, -1.5))
 
@@ -292,10 +289,9 @@ class PaginaActualizar(Pagina):
     def buscar(self):
         self._bloquear(True)
         if not self.lista:
-            self._mostrar_vacio("Buscando versiones nuevas…", "Le estoy preguntando a winget. Tarda "
-                                "unos segundos.")
-        self.ocupado("Preguntando a winget… (tarda unos segundos)")
-        self._avance("Preguntando a winget…")
+            self._mostrar_vacio("Buscando versiones nuevas…", "")
+        self.ocupado("Consultando winget…")
+        self._avance("Consultando winget…")
         en_fondo(lambda _: actualizador.buscar(), self._buscado, self._fallo)
 
     def _avance(self, texto: str = "", hecho: int = 0, total: int = 0):
@@ -338,16 +334,16 @@ class PaginaActualizar(Pagina):
             flecha.setTextAlignment(Qt.AlignCenter)
             self.t.setItem(i, 2, flecha)
             nueva = celda(a.disponible, color=tema.TEXTO,
-                          tooltip=f"Pasa de {a.version} a {a.disponible}."
-                          + (" Cambio grande de versión: puede traer cambios visibles." if grande else ""))
+                          tooltip=f"{a.version} → {a.disponible}"
+                          + (". Cambio de versión mayor." if grande else ""))
             nueva.setFont(tema.fuente(tema.T_CUERPO, 600))
             self.t.setItem(i, 3, nueva)
             if id(a) in self.hechos:
                 self.t.setItem(i, 4, self._celda_resultado(True, "Actualizado"))
                 self._fijar_hecho(i)
             else:
-                aviso = a.aviso or ("Cambio grande de versión: puede traer cambios visibles. Viene "
-                                    "desmarcado." if grande else "")
+                aviso = a.aviso or ("Cambio grande de versión. Puede cambiar la interfaz o las "
+                                    "opciones." if grande else "")
                 it = celda(aviso, tooltip=aviso, color=tema.AMBAR)
                 if aviso:
                     it.setIcon(efectos.icono("aviso", tema.AVISO, 16))
@@ -361,10 +357,8 @@ class PaginaActualizar(Pagina):
             self.pila.setCurrentIndex(0)
             self.barra_lista.show()
         else:
-            self._mostrar_vacio("Todo está al día", "Ninguno de tus programas tiene versión nueva en "
-                                "winget. Vuelve a mirar en unos días.")
-        self.libre("Todo está al día." if not lista else
-                   f"{len(lista)} programa{'s tienen' if len(lista) != 1 else ' tiene'} versión nueva.")
+            self._mostrar_vacio("Programas al día", "")
+        self.libre("")       # la tarjeta de arriba ya da la cifra
 
     @staticmethod
     def _celda_resultado(ok: bool, texto: str):
@@ -376,8 +370,8 @@ class PaginaActualizar(Pagina):
         """Las filas seleccionadas, tras confirmar con sus nombres. Vacio si no hay o se cancela."""
         elegidos = self._resto()
         if not elegidos:
-            informar(self, titulo, "Primero selecciona en la lista los programas (clic en la fila; "
-                     "Ctrl+clic para elegir varios).")
+            informar(self, titulo, "Selecciona los programas en la lista (Ctrl+clic para "
+                     "varios).")
             return []
         nombres = "\n".join(f"•  {a.nombre}" for a in elegidos)
         return elegidos if preguntar(self, titulo, f"{pregunta}\n\n{nombres}", si=si) else []
@@ -397,23 +391,23 @@ class PaginaActualizar(Pagina):
 
     def conservar(self):
         elegidos = self._elegir("Nunca actualizar", "Estos programas no se volverán a proponer. "
-                                "Puedes devolverlos desde Herramientas → Lo que decidí conservar.",
+                                "Se restauran en Herramientas > Elementos conservados.",
                                 "Nunca actualizar")
         if not elegidos:
             return
         historial.conservar([(a.clave, f"No actualizar: {a.nombre}", "Actualizar programas")
                              for a in elegidos])
         self._quitar(elegidos)
-        self.libre(f"{len(elegidos)} programas no se volverán a proponer.")
+        self.libre(f"{len(elegidos)} programas excluidos.")
 
     def saltar(self):
-        elegidos = self._elegir("Saltar versión", "No se propondrá la versión nueva de estos "
-                                "programas hasta que salga otra más nueva.", "Saltar versión")
+        elegidos = self._elegir("Saltar versión", "Estos programas no se proponen hasta que salga "
+                                "una versión posterior.", "Saltar versión")
         if not elegidos:
             return
         actualizador.saltar_version(elegidos)
         self._quitar(elegidos)
-        self.libre(f"Se saltó la versión nueva de {len(elegidos)} programas.")
+        self.libre(f"Versión omitida en {len(elegidos)} programas.")
 
     def reglas(self):
         from .dialogos import DialogoReglasActualizar
@@ -423,14 +417,14 @@ class PaginaActualizar(Pagina):
             if pol.get("automatico"):
                 from ..core import programada
                 if not programada.frecuencia():
-                    informar(self, "Reglas", "Guardado. Para que se actualicen solos, enciende también "
-                             "el mantenimiento automático (Limpieza → arriba a la derecha).")
+                    informar(self, "Reglas", "Reglas guardadas. Para que se actualicen solos, falta "
+                             "activar el mantenimiento automático en Limpieza.")
 
     def actualizar(self):
         elegidos = self._marcados()
         if not elegidos or not preguntar(
-                self, "Actualizar", f"Se van a actualizar {len(elegidos)} programas. Guarda tu trabajo "
-                "en ellos, porque algunos se cierran solos.\n\n¿Continuar?", si="Actualizar"):
+                self, "Actualizar", f"Se van a actualizar {len(elegidos)} programas. Algunos se "
+                "cierran durante la instalación. Guarda tu trabajo antes.", si="Actualizar"):
             return
         self._bloquear(True)
         self.ocupado("Actualizando…")
@@ -462,14 +456,13 @@ class PaginaActualizar(Pagina):
         self._contar()
         self.libre(f"{bien} de {len(resultados)} programas actualizados.")
         if bien < len(resultados):
-            informar(self, "Actualizar", "Algunos no se pudieron actualizar. Pasa el ratón sobre el "
-                     "resultado para ver por qué: suele pasar si el programa estaba abierto.")
+            informar(self, "Actualizar", "Algunos no se actualizaron. El motivo está en la columna "
+                     "«Resultado o aviso». Lo más común: el programa estaba abierto.")
 
     def _fallo(self, texto):
         self._avance()
         self._bloquear(False)
         if not self.lista:
-            self._mostrar_vacio("No pude preguntarle a winget", "A veces falla la conexión o winget "
-                                "está ocupado. Prueba otra vez en un momento con el botón de arriba.")
+            self._mostrar_vacio("winget no respondió", "Falla de conexión o winget ocupado.")
         self._datos()
         self.mostrar_fallo(texto)

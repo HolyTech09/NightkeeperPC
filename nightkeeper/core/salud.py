@@ -165,7 +165,7 @@ def evaluar(d: Disco, anteriores: list[dict]) -> None:
     if d.smart.get(199):
         partes.append(f"{d.smart[199]} {ATRIBUTOS[199]}")
     if d.predice_falla:
-        partes.append("el propio disco avisa que va a fallar")
+        partes.append("el disco predice una falla (SMART)")
     if d.bajo_umbral:
         partes.append("atributos bajo el umbral del fabricante: " + ", ".join(
             ATRIBUTOS.get(i, f"#{i}") for i in d.bajo_umbral))
@@ -190,7 +190,7 @@ def evaluar(d: Disco, anteriores: list[dict]) -> None:
                 alerta |= años < 1
         if ultima.get("salud") and ultima["salud"] != d.salud:
             cambios.append(f"estado: {ultima['salud']} → {d.salud}")
-    d.detalle = ", ".join(partes) or "Windows no da más datos de este disco"
+    d.detalle = ", ".join(partes) or "Windows no reporta más datos de este disco"
     d.cambios = cambios
     d.alerta = alerta
 

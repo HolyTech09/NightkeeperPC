@@ -399,16 +399,16 @@ def describir(e: Elemento) -> str:
     elif f.estado == "vencida":
         texto = f"Firma vencida ({f.firmante})" if f.firmante else "Firma vencida"
     elif f.estado == "sin firma":
-        texto = "SIN FIRMA"
+        texto = "Sin firma"
     elif e.de_windows_sin_archivo:
         texto = "Tarea de Windows sin efecto: Windows ya no trae ese archivo"
     elif f.estado == "no existe":
         texto = "El archivo no existe" + (f" ({f.detalle})" if "no se pudo" in f.detalle else
-                                          ": resto de algo desinstalado")
+                                          " (resto de un programa desinstalado)")
     else:
-        texto = f"FIRMA NO VÁLIDA: {f.detalle}"
+        texto = f"Firma no válida: {f.detalle}"
     if e.aviso:
-        texto += f" · ⚠ {e.aviso}"
+        texto += f" · {e.aviso}"
     if not e.activo:
         texto += " · desactivado"
     return texto

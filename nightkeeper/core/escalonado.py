@@ -204,11 +204,11 @@ def aplicar(planes: list[Plan], avisar=lambda _: None) -> list[str]:
         if not p.medido:
             continue
         if p.retraso == 0 and e.subclave == "Retrasado":
-            avisar(f"{e.nombre}: sin retraso…")
+            avisar(f"Quitando el retraso de {e.nombre}…")
             inicio.quitar_retraso(e)
             hechos.append(f"{e.nombre}: al entrar")
         elif p.retraso > 0 and p.retraso != e.retraso:
-            avisar(f"{e.nombre}: {p.retraso} s…")
+            avisar(f"Retrasando {e.nombre} {p.retraso} s…")
             inicio.retrasar(e, p.retraso)
             hechos.append(f"{e.nombre}: {p.retraso} s")
     return hechos

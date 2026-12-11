@@ -15,8 +15,8 @@ from . import historial, sistema
 # Programas donde subir de version mayor puede borrar datos o cambiar mucho: se proponen desmarcados.
 CUIDADO = {
     "redhat.podman": "Subir de versión mayor recrea la máquina de Podman y borra sus contenedores y volúmenes. Respalda antes.",
-    "docker.dockerdesktop": "Las versiones mayores pueden pedir recrear los datos de Docker. Respalda tus volúmenes antes.",
-    "python.python": "Una versión nueva de Python puede dejar sin paquetes a tus entornos.",
+    "docker.dockerdesktop": "Las versiones mayores pueden pedir recrear los datos de Docker. Respalda los volúmenes antes.",
+    "python.python": "Una versión nueva de Python deja los entornos virtuales sin paquetes.",
 }
 
 
@@ -304,7 +304,7 @@ def _motivo_fallo(estado: str, resultado: int, segundos: float) -> str:
         return ""
     if resultado == SIN_CORRER or resultado == CORRIENDO:
         return "" if segundos < ARRANQUE else (
-            "winget no arrancó en la cuenta del usuario (¿cerró sesión?).")
+            "winget no arrancó en la cuenta del usuario; puede que la sesión esté cerrada.")
     if resultado:
         return f"winget no pudo arrancar en la cuenta del usuario (código 0x{resultado:08X})."
     return "winget terminó en la cuenta del usuario sin dejar resultado."
@@ -370,7 +370,7 @@ def _como_usuario(args: list[str], tiempo: float = 1800, cuenta: str = "") -> tu
 
 def buscar() -> list[Actualizacion]:
     if not disponible():
-        raise RuntimeError("Este Windows no tiene winget. Instala «Instalador de aplicación» desde la "
+        raise RuntimeError("winget no está instalado. Se instala con «Instalador de aplicación» desde "
                            "Microsoft Store.")
     _, salida = sistema.ejecutar(["winget", "upgrade", "--accept-source-agreements",
                                   "--disable-interactivity"], 300)

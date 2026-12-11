@@ -80,7 +80,7 @@ def test_detalle_guardado_y_acotado():
 def test_texto_papelera_explica_lo_que_no_se_toco():
     from nightkeeper.core.sistema import ResultadoPapelera
     from nightkeeper.gui.pagina_herramientas import texto_papelera
-    assert texto_papelera(ResultadoPapelera(True), 3) == "Se mandaron 3 accesos a la papelera."
+    assert texto_papelera(ResultadoPapelera(True), 3) == "Se movieron 3 accesos a la Papelera."
     t = texto_papelera(ResultadoPapelera(True, [r"E:\a.lnk"]), 3)
     assert "2 de 3" in t and r"E:\a.lnk" in t and "para siempre" in t
     assert "no se pudieron" in texto_papelera(ResultadoPapelera(False), 2)

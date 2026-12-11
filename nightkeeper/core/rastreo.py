@@ -163,7 +163,7 @@ def _app_paths() -> list[Referencia]:
                 destino = _leer(colmena, f"{ruta}\\{exe}")
                 refs.append(Referencia("registro", f"{NOMBRE[colmena]}\\{ruta}\\{exe}", "",
                                        ruta_de_comando(destino), Path(exe).stem,
-                                       "Registro del programa para Ejecutar (App Paths)"))
+                                       "Ruta de la aplicación (App Paths)"))
     return refs
 
 
@@ -189,7 +189,7 @@ def _clases() -> list[Referencia]:
             objetivo = ruta_de_comando(destino)
             if objetivo:
                 refs.append(Referencia("registro", f"{NOMBRE[colmena]}\\{ruta}\\{progid}", "",
-                                       objetivo, progid, "Tipo de archivo (abrir con)"))
+                                       objetivo, progid, "Tipo de archivo (Abrir con)"))
     return refs
 
 

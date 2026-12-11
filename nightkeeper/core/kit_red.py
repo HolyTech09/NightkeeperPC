@@ -261,7 +261,7 @@ def armar(destino: Path, avisar=lambda _: None, chips: dict[str, str] | None = N
         # se guarda el .cab tal cual (comprimido ocupa ~4 veces menos) y se abre al instalar
         cab = raiz / (re.sub(r'[<>:"/\\|?*,]', "_", f"{p.titulo} {p.id[:8]}")[:90] + ".cab")
         if not cab.exists():                     # ya bajado en un kit anterior: se reusa
-            avisar(f"Bajando {p.titulo} ({sistema.tamano_legible(p.tamano)})…")
+            avisar(f"Descargando {p.titulo} ({sistema.tamano_legible(p.tamano)})…")
             parcial = cab.with_suffix(".parcial")
             try:
                 descargar(url, parcial, p.tamano, 600)
@@ -290,9 +290,9 @@ def armar(destino: Path, avisar=lambda _: None, chips: dict[str, str] | None = N
         e["nombres"] = [chips.get(c, c) for c in e["chips"]]
     (raiz / "kit.json").write_text(json.dumps(manifiesto, indent=1, ensure_ascii=False), encoding="utf-8")
     (raiz / "LEEME.txt").write_text(
-        "Drivers de red para instalar sin internet (bajados del Catálogo de Microsoft Update).\n\n"
+        "Drivers de red para instalar sin internet (descargados del Catálogo de Microsoft Update).\n\n"
         "- Con NightkeeperPC: Drivers > Kit de red > Instalar kit, o deja esta carpeta junto a\n"
-        "  «Instalar NightkeeperPC.exe» y se instala sola al instalar.\n"
+        "  «Instalar NightkeeperPC.exe» y se instala junto con el programa.\n"
         "- Sin NightkeeperPC, en una consola de administrador, por cada .cab:\n"
         "      expand -F:* \"<archivo>.cab\" C:\\kit\n"
         "      pnputil /add-driver C:\\kit\\*.inf /subdirs /install\n", encoding="utf-8")
@@ -346,7 +346,7 @@ def instalar(carpeta: Path, avisar=lambda _: None) -> str:
     despues = sin_driver()
     lineas = [f"Paquetes agregados al almacén de drivers: {agregados}."]
     if danados:
-        lineas.append("No se pudieron abrir (vuelve a armar el kit):\n"
+        lineas.append("No se pudieron abrir (hay que volver a armar el kit):\n"
                       + "\n".join(f"  • {d}" for d in danados))
     arreglados = [d for d in antes if d not in despues]
     if arreglados:
@@ -355,5 +355,5 @@ def instalar(carpeta: Path, avisar=lambda _: None) -> str:
         lineas.append("Siguen sin driver (el kit no trae el suyo):\n"
                       + "\n".join(f"  • {d}" for d in despues))
     elif not antes:
-        lineas.append("No había dispositivos de red sin driver: no se cambió nada.")
+        lineas.append("Ningún dispositivo de red sin driver. No se cambió nada.")
     return "\n\n".join(lineas)

@@ -19,9 +19,9 @@ from . import historial, limpieza, perfil, sistema
 TAREA = r"\NightkeeperPC\Limpieza programada"
 FRECUENCIAS = {"diaria": ["/SC", "DAILY"], "semanal": ["/SC", "WEEKLY", "/D", "SUN"],
                "mensual": ["/SC", "MONTHLY", "/D", "1"]}
-NOMBRES = {"": "Apagada", "diaria": "Cada día", "semanal": "Cada semana (domingo)",
+NOMBRES = {"": "Desactivado", "diaria": "Cada día", "semanal": "Cada semana (domingo)",
            "mensual": "Cada mes (día 1)"}
-NUNCA_SOLAS = {"papelera"}       # vaciar la papelera sin preguntar puede sorprender
+NUNCA_SOLAS = {"papelera"}       # vaciar la Papelera sin preguntar puede sorprender
 
 
 def _comando() -> str:
@@ -70,7 +70,7 @@ def programar(frec: str, hora: str = "12:00") -> str:
     """Crea o quita la tarea. Devuelve un texto para mostrar."""
     if not frec:
         sistema.ejecutar(["schtasks", "/Delete", "/TN", TAREA, "/F"], 30)
-        return "Mantenimiento automático apagado."
+        return "Mantenimiento automático desactivado."
     cmd = ["schtasks", "/Create", "/TN", TAREA, "/TR", _comando(), *FRECUENCIAS[frec], "/ST", hora,
            "/RU", _cuenta(), "/IT", "/F"]
     if sistema.es_admin():          # el .exe pide administrador: la tarea corre ya elevada
@@ -97,9 +97,8 @@ def programar(frec: str, hora: str = "12:00") -> str:
             "Set-ScheduledTask -InputObject $t | Out-Null", tiempo=60)
     except Exception:     # noqa: BLE001
         pass
-    return (f"Mantenimiento automático: {NOMBRES[frec].lower()} desde las {hora}, en cuanto la PC lleve "
-            "10 minutos sin usarse. Si está apagada, se hace después de prenderla, también cuando "
-            "nadie la esté usando.")
+    return (f"Mantenimiento automático: {NOMBRES[frec].lower()}, a partir de las {hora}, con la PC "
+            "10 min sin uso. Si está apagada, se ejecuta al encenderla.")
 
 
 def _ids_propios() -> set[str]:
@@ -191,7 +190,7 @@ def comprobar_antes(condiciones: dict) -> str:
     todo: ver REQUIEREN_REINICIO."""
     ocupados = limpieza.abiertos(("TiWorker", "msiexec", "setup", "wusa", "DismHost"))
     if ocupados:
-        return "se está instalando algo (" + ", ".join(ocupados) + ")"
+        return "instalación en curso (" + ", ".join(ocupados) + ")"
     if condiciones.get("con_corriente") is False and (condiciones.get("bateria_pct") or 100) < 30:
         return "batería baja"
     return ""
@@ -213,7 +212,7 @@ def _esperar_si_ocupada(condiciones: dict) -> tuple[str, int]:
 
 
 def correr() -> int:
-    """Lo que hace la tarea: limpia lo marcado (sin la papelera), actualiza si se pidio, revisa
+    """Lo que hace la tarea: limpia lo marcado (sin la Papelera), actualiza si se pidio, revisa
     los discos y deja un informe de todo (Panel → Ver historial → Mantenimiento automático).
     El informe se guarda por etapas: si la corrida se corta, queda como «interrumpida»."""
     import logging
@@ -265,15 +264,15 @@ def _correr_etapas(corrida: dict, t0: float) -> None:
         reinicio = False
     for c in elegidas:
         if c.requiere_admin and not admin:
-            saltadas.append([c.nombre, "necesita administrador"])
+            saltadas.append([c.nombre, "requiere administrador"])
             continue
         if reinicio and c.clave in REQUIEREN_REINICIO:
-            saltadas.append([c.nombre, "Windows tiene un reinicio pendiente: se hace después de reiniciar"])
+            saltadas.append([c.nombre, "reinicio pendiente de Windows"])
             continue
         try:
             abiertos = c.abiertos()
             if abiertos:
-                saltadas.append([c.nombre, "estaba abierto: " + ", ".join(abiertos)])
+                saltadas.append([c.nombre, "programa abierto: " + ", ".join(abiertos)])
                 continue
             r = c.limpiar(c.analizar())
             total += r.liberado

@@ -18,14 +18,14 @@ def arreglar_sonido() -> str:
     """Reinicia los servicios de audio de Windows (lo que arregla la mayoria de «no se oye nada»)."""
     sistema.powershell("Restart-Service AudioEndpointBuilder -Force -ErrorAction Stop; "
                        "Start-Service Audiosrv -ErrorAction SilentlyContinue", tiempo=120)
-    return ("Se reiniciaron los servicios de audio de Windows.\n"
-            "Si sigue sin sonar: revisa que la salida correcta esté elegida (icono de volumen junto "
-            "al reloj) y desconecta y vuelve a conectar los audífonos o bocinas.")
+    return ("Servicios de audio reiniciados.\n"
+            "Si sigue sin sonido, revisa el dispositivo de salida en el icono de volumen y vuelve "
+            "a conectar los audífonos o bocinas.")
 
 
 def arreglar_internet(avisar=lambda _: None) -> str:
     """Vacia la cache DNS y restablece Winsock y TCP/IP (lo mismo que recomienda Microsoft)."""
-    pasos = [("Vaciando la caché de nombres (DNS)…", ["ipconfig", "/flushdns"], "Caché DNS vaciada"),
+    pasos = [("Vaciando la caché DNS…", ["ipconfig", "/flushdns"], "Caché DNS vaciada"),
              ("Restableciendo Winsock…", ["netsh", "winsock", "reset"], "Winsock restablecido"),
              ("Restableciendo TCP/IP…", ["netsh", "int", "ip", "reset"], "TCP/IP restablecido")]
     informe = []
@@ -33,9 +33,9 @@ def arreglar_internet(avisar=lambda _: None) -> str:
         avisar(aviso)
         codigo, _ = sistema.ejecutar(cmd, 120)
         informe.append(ok + "." if codigo == 0 else f"{ok}: falló (código {codigo}).")
-    informe.append("\nReinicia la computadora para terminar. Si después sigue sin internet, reinicia "
-                   "también el módem o router.\nSi tu PC usaba IP fija o una VPN, revisa su "
-                   "configuración: el restablecimiento pudo haberla quitado.")
+    informe.append("\nFalta reiniciar la PC para terminar. Si sigue sin conexión, reinicia también "
+                   "el módem o router.\nSi usabas IP fija o VPN, revisa su configuración: el "
+                   "restablecimiento pudo borrarla.")
     return "\n".join(informe)
 
 
@@ -99,13 +99,13 @@ def componentes_juegos() -> list[Componente]:
                                      _vc(nombres, anio, arq)))
     windir = os.environ.get("WINDIR", r"C:\Windows")
     dx = all(os.path.exists(os.path.join(windir, d, "d3dx9_43.dll")) for d in ("System32", "SysWOW64"))
-    salida.append(Componente("Microsoft.DirectX", "DirectX 9 (d3dx9, xinput, xaudio de juegos viejos)", dx))
+    salida.append(Componente("Microsoft.DirectX", "DirectX 9 (d3dx9, xinput, xaudio)", dx))
     return salida
 
 
 def instalar_componentes(ids: list[str], avisar=lambda _: None) -> str:
     if not shutil.which("winget"):
-        return "Esta PC no tiene winget (el instalador de Windows). Actualiza «Instalador de aplicación» desde la Tienda."
+        return "Esta PC no tiene winget. Actualiza «Instalador de aplicación» desde Microsoft Store."
     informe = []
     for i, ident in enumerate(ids, 1):
         avisar(f"Instalando {i} de {len(ids)}: {ident}…")
@@ -133,14 +133,14 @@ def revisar_volumenes(avisar=lambda _: None) -> str:
         "| ConvertTo-Json -Compress", 60)]
     informe = []
     for l in letras:
-        avisar(f"Revisando {l}: (puede tardar varios minutos)…")
+        avisar(f"Revisando {l}: (tarda varios minutos)…")
         try:
             r = sistema.powershell(f"Repair-Volume -DriveLetter {l} -Scan", tiempo=3600).strip()
         except Exception as e:     # noqa: BLE001
             r = str(e)
         texto = {"NoErrorsFound": "sin errores.",
-                 "ScanNeeded": "encontró errores. Corre «Reparar» al reiniciar: chkdsk "
-                               f"{l}: /f (Windows lo pide solo)."}.get(r, r or "listo.")
+                 "ScanNeeded": "hay errores. Para repararlos corre chkdsk "
+                               f"{l}: /f y reinicia."}.get(r, r or "revisado.")
         informe.append(f"{l}: {texto}")
     return "\n".join(informe) or "No hay discos NTFS para revisar."
 

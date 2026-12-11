@@ -19,14 +19,14 @@ MB, GB = 1024 ** 2, 1024 ** 3
 
 # titulos de grupo, como se habla (sin mayusculas ni espaciado)
 TITULOS = {"Windows": "Windows",
-           "Navegadores": "Navegadores: historial y cookies",
+           "Navegadores": "Historial y cookies",
            limpieza.GRUPO_RESTOS: "Restos de actualizaciones de Windows",
            "Apps": "Caché de apps",
-           "Programación": "Programación: cachés de paquetes y herramientas",
-           limpiadores.GRUPO: "Otros programas (winapp2.ini, comunidad, CC BY-SA 4.0)",
+           "Programación": "Programación",
+           limpiadores.GRUPO: "Otros programas (winapp2.ini)",
            limpiadores.GRUPO_PROPIOS: "Mis limpiadores (limpiadores.json)"}
 
-INICIAL = "Pulsa «Analizar» y te digo cuánto espacio puedes recuperar."
+SIN_ANALIZAR = "Sin analizar"
 
 
 def _tam(n: int) -> str:
@@ -101,7 +101,7 @@ class _ComboSinRueda(QComboBox):
 class PaginaLimpieza(Pagina):
     def __init__(self):
         super().__init__("Limpieza",
-                         "Borra lo que Windows y tus programas vuelven a crear solos.",
+                         "Temporales, cachés y restos de actualizaciones.",
                          seccion="limpieza")
         self.admin = sistema.es_admin()
         self.categorias: list[limpieza.Categoria] = []     # se cargan en segundo plano
@@ -121,9 +121,9 @@ class PaginaLimpieza(Pagina):
         h = QHBoxLayout()
         h.setSpacing(24)
         self.b_analizar = efectos.BotonAnalisis("Analizar", 96)
-        self.b_analizar.setToolTip("Mira cuánto ocupa cada cosa de la lista. No borra nada.")
+        self.b_analizar.setToolTip("Mide cuánto ocupa cada elemento. No borra nada.")
         h.addWidget(self.b_analizar, 0, Qt.AlignVCenter)
-        self.cifra = Cifra("Sin revisar", INICIAL, tema.T_CIFRA_XL)
+        self.cifra = Cifra(SIN_ANALIZAR, "", tema.T_CIFRA_XL)
         self.cifra.texto.setMinimumWidth(10)
         self.cifra.texto.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.cifra.setMinimumWidth(10)
@@ -155,28 +155,19 @@ class PaginaLimpieza(Pagina):
         fila_auto.setSpacing(12)
         self.i_auto = MosaicoIcono("reloj", "limpieza", 40)
         fila_auto.addWidget(self.i_auto, 0, Qt.AlignTop)
-        textos_auto = QVBoxLayout()
-        textos_auto.setSpacing(0)
         auto = self.l_auto = QLabel(AUTO_LARGO)
         auto.setObjectName("fuerte")
-        self.l_auto_nota = QLabel("Limpia lo marcado aunque la app esté cerrada.")
-        self.l_auto_nota.setObjectName("caption")
-        self.l_auto_nota.setWordWrap(True)
-        textos_auto.addWidget(auto)
-        textos_auto.addWidget(self.l_auto_nota)
-        fila_auto.addLayout(textos_auto, 1)
+        fila_auto.addWidget(auto, 1, Qt.AlignVCenter)
         ta.addLayout(fila_auto)
         ta.addStretch(1)
         self.c_auto = _ComboSinRueda()
         for clave, nombre in programada.NOMBRES.items():
             self.c_auto.addItem(nombre, clave)
-        ayuda = ("Mantenimiento automático: una tarea de Windows limpia sola lo que dejes marcado "
-                 "aquí (menos la papelera), actualiza los programas que pusiste en automático en "
-                 "«Actualizar», revisa los discos y deja un informe en el Panel. No hace falta "
-                 "tener NightkeeperPC abierto.")
+        ayuda = ("Tarea programada de Windows. Limpia lo marcado aquí (salvo la Papelera), "
+                 "actualiza los programas en automático de «Actualizar», revisa los discos y deja "
+                 "un informe en el Panel. Funciona con NightkeeperPC cerrado.")
         self.c_auto.setToolTip(ayuda)
         auto.setToolTip(ayuda)
-        self.l_auto_nota.setToolTip(ayuda)
         self.c_auto.setEnabled(False)          # hasta saber si la tarea ya existe
         self.c_auto.setAccessibleName(AUTO_LARGO)
         self.frec_auto = ""
@@ -194,24 +185,17 @@ class PaginaLimpieza(Pagina):
         cab = self.cab_lista = QHBoxLayout()
         cab.setContentsMargins(14, 12, 10, 4)
         cab.setSpacing(12)
-        textos = QVBoxLayout()
-        textos.setSpacing(0)
         t_lista = QLabel("Qué se limpia")
         t_lista.setObjectName("encabezado")
-        self.nota = QLabel("Pasa el ratón sobre cada fila para ver qué incluye. Lo que esté abierto "
-                           "por algún programa se salta sin problema.")
-        self.nota.setObjectName("caption")
-        self.nota.setMinimumWidth(10)
-        self.nota.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        textos.addWidget(t_lista)
-        textos.addWidget(self.nota)
-        cab.addLayout(textos, 1)
+        t_lista.setToolTip("Pasa el ratón sobre una fila para ver qué incluye. Los archivos en uso "
+                           "se omiten.")
+        cab.addWidget(t_lista, 1, Qt.AlignVCenter)
         self.b_winapp2 = boton("Más programas…", icono="programas")
         self.b_winapp2.setToolTip(
-            "Baja winapp2.ini (proyecto comunitario, CC BY-SA 4.0, github.com/MoscaDotTo/Winapp2): "
-            "describe dónde dejan caché y registros miles de programas. Solo se usan los que están "
-            "en esta PC, solo archivos (nunca el registro) y aparecen desmarcados.\n"
-            "También lee tus propios limpiadores de limpiadores.json en la carpeta de datos.")
+            "Descarga winapp2.ini (lista comunitaria, CC BY-SA 4.0) con las rutas de caché de miles "
+            "de programas. Solo se usan los instalados en esta PC, solo archivos (nunca el "
+            "registro), y aparecen desmarcados.\n"
+            "También lee limpiadores.json de la carpeta de datos.")
         self.b_winapp2.clicked.connect(self._winapp2)
         self.b_winapp2.setMinimumWidth(self.b_winapp2.sizeHint().width())
         cab.addWidget(self.b_winapp2, 0, Qt.AlignVCenter)
@@ -233,9 +217,7 @@ class PaginaLimpieza(Pagina):
         self.t.itemChanged.connect(lambda *_: historial.guardar_marcas(
             {c.clave: i in set(self._marcadas()) for i, c in enumerate(self.categorias)}))
 
-        self.vacio = EstadoVacio("Preparando la lista…",
-                                 "Estoy viendo qué programas hay en tu PC. Es un momento.",
-                                 mascota=88)
+        self.vacio = EstadoVacio("Cargando la lista…", mascota=88)
         self.vacio.accion.connect(self._cargar)
         # su alto mínimo no debe empujar la página: en ventana baja se recorta su aire
         self.vacio.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
@@ -268,8 +250,7 @@ class PaginaLimpieza(Pagina):
         self.fase = "cargando"
         self.b_analizar.setEnabled(False)
         self.b_winapp2.setEnabled(False)
-        self.vacio.poner("Preparando la lista…",
-                         "Estoy viendo qué programas hay en tu PC. Es un momento.", "")
+        self.vacio.poner("Cargando la lista…", "", "")
         self.pila.setCurrentWidget(self.vacio)
         self._heroe()
         self.ocupado("Cargando la lista…")
@@ -288,9 +269,7 @@ class PaginaLimpieza(Pagina):
         def fallo(t):
             self.fase = "error"
             self.b_winapp2.setEnabled(True)
-            self.vacio.poner("No pude leer la lista",
-                             "Algo falló al revisar qué se puede limpiar. Prueba otra vez.",
-                             "Reintentar")
+            self.vacio.poner("No se pudo cargar la lista", "", "Reintentar")
             self.pila.setCurrentWidget(self.vacio)
             self._heroe()
             self._fallo(t)
@@ -345,7 +324,6 @@ class PaginaLimpieza(Pagina):
         self.capa.setContentsMargins(24, 2 if bajo else 6, 24, 8 if bajo else 16)
         self.cabecera.layout().setContentsMargins(tema.SOMBRA_MARGEN[0], 2 if bajo else 6,
                                                   tema.SOMBRA_MARGEN[2], 2 if bajo else 6)
-        self.nota.setVisible(not bajo)
         self.cab_lista.setContentsMargins(14, 6 if bajo else 12, 10, 0 if bajo else 4)
         self.vacio.poner_mascota(56 if bajo else 88)
         self.vacio.layout().setContentsMargins(24, 4 if bajo else 24, 24, 4 if bajo else 24)
@@ -354,36 +332,31 @@ class PaginaLimpieza(Pagina):
         """La cifra de arriba cuenta lo que importa en cada momento."""
         apagado = tema.APAGADO
         if self.fase == "cargando":
-            self.cifra.poner("…", "Preparando la lista de lo que se puede limpiar.", apagado)
+            self.cifra.poner("…", "", apagado)
         elif self.fase == "error":
-            self.cifra.poner("Sin lista", "No pude preparar la lista. Pulsa «Reintentar» abajo.",
-                             apagado)
+            self.cifra.poner("Sin lista", "", apagado)
         elif self.fase == "analizando":
             self.cifra.poner(_tam(self._por_limpiar()),
-                             f"Revisando: {self.actual}…" if self.actual else "Revisando…", "")
+                             f"Analizando: {self.actual}…" if self.actual else "Analizando…", "")
         elif self.fase == "limpiando":
             self.cifra.poner(_tam(self.liberado or 0),
                              f"Limpiando: {self.actual}…" if self.actual else "Limpiando…", "")
         elif self.liberado is not None:
             self.cifra.poner(_tam(self.liberado),
-                             "Listo, liberé este espacio. Cuando quieras, analiza otra vez."
-                             if self.liberado else
-                             "Listo. No había nada que ocupara lugar en lo que marcaste.",
+                             "Espacio liberado" if self.liberado else "No se liberó espacio",
                              tema.VERDE)
         elif not self.analisis:
-            self.cifra.poner("Sin revisar", INICIAL, apagado)
+            self.cifra.poner(SIN_ANALIZAR, "", apagado)
         else:
             total = self._por_limpiar()
             encontrado = sum(a.bytes for a in self.analisis.values())
             if encontrado == 0:
-                self.cifra.poner("Todo limpio", "No encontré nada que valga la pena borrar. "
-                                 "Tu PC está en orden.", tema.VERDE)
+                self.cifra.poner("Nada que limpiar", "", tema.VERDE)
             elif total == 0:
-                self.cifra.poner(_tam(0), f"Con lo que marcaste no se libera nada. En total "
-                                 f"encontré {_tam(encontrado)}: marca lo que quieras borrar.", "")
+                self.cifra.poner(_tam(0), f"Nada marcado · {_tam(encontrado)} en total", "")
             else:
-                extra = (f" En total hay {_tam(encontrado)}." if encontrado - total >= MB else "")
-                self.cifra.poner(_tam(total), "Puedes liberarlo con lo que marcaste." + extra, "")
+                extra = (f" · {_tam(encontrado)} en total" if encontrado - total >= MB else "")
+                self.cifra.poner(_tam(total), "Por liberar" + extra, "")
 
     # ------------------------------------------------------------
     def _llenar(self):
@@ -415,7 +388,7 @@ class PaginaLimpieza(Pagina):
             it = celda(c.nombre, tooltip=c.descripcion, check=marcada and puede)
             if not puede:
                 it.setFlags(Qt.NoItemFlags)
-                it.setToolTip(c.descripcion + "\n\nNecesita abrir NightkeeperPC como administrador.")
+                it.setToolTip(c.descripcion + "\n\nRequiere ejecutar NightkeeperPC como administrador.")
             self.t.setItem(f, COL_NOMBRE, it)
             for col in (COL_TAM, COL_ELEM, COL_RES):
                 self.t.setItem(f, col, celda("—" if col != COL_RES else "", derecha=col != COL_RES,
@@ -424,8 +397,7 @@ class PaginaLimpieza(Pagina):
         if self.categorias:
             self.pila.setCurrentWidget(self.t)
         elif self.fase == "listo":
-            self.vacio.poner("No hay nada que limpiar aquí",
-                             "No encontré cosas conocidas que limpiar en esta PC.", "")
+            self.vacio.poner("Nada que limpiar", "", "")
             self.pila.setCurrentWidget(self.vacio)
 
     def _ordenar_por_tamano(self):
@@ -455,19 +427,19 @@ class PaginaLimpieza(Pagina):
 
     def _winapp2(self):
         version = limpiadores.info_winapp2()
-        texto = ("Se va a bajar winapp2.ini (≈2 MB) de GitHub: una lista comunitaria (licencia "
-                 "CC BY-SA 4.0, github.com/MoscaDotTo/Winapp2) de dónde dejan caché y registros "
-                 "miles de programas.\n\nSolo se muestran los programas que están en esta PC, "
-                 "solo se borran archivos (nunca el registro), las rutas peligrosas se descartan y "
-                 "todo aparece desmarcado. Revisa cada uno antes de marcarlo.")
+        texto = ("Se descargará winapp2.ini (unos 2 MB) de GitHub: lista comunitaria (CC BY-SA "
+                 "4.0, github.com/MoscaDotTo/Winapp2) con las rutas de caché y registros de miles "
+                 "de programas.\n\nSolo aparecen los programas instalados en esta PC, siempre "
+                 "desmarcados. Solo se borran archivos, nunca el registro, y las rutas peligrosas "
+                 "se descartan.")
         if version:
-            texto = f"Ya tienes winapp2.ini (versión {version}). ¿Bajar la más nueva?"
-        if not preguntar(self, "Más programas", texto, si="Bajar"):
+            texto = f"winapp2.ini instalado: versión {version}. ¿Descargar la más reciente?"
+        if not preguntar(self, "Más programas", texto, si="Descargar"):
             return
         self._bloquear(True)
         self.b_winapp2.setEnabled(False)
         self.b_analizar.poner("Bajando", "", trabajando=True)
-        self.ocupado("Bajando winapp2.ini…")
+        self.ocupado("Descargando winapp2.ini…")
 
         def trabajo(_avisar):
             n, v = limpiadores.bajar_winapp2()
@@ -487,8 +459,8 @@ class PaginaLimpieza(Pagina):
             self.b_winapp2.setEnabled(True)
             self._heroe()
             aplican = sum(c.grupo == limpiadores.GRUPO for c in cats)
-            self.libre(f"winapp2.ini {v}: {n:,} programas descritos, {aplican} están en esta PC. "
-                       "Pulsa «Analizar».".replace(",", " "))
+            self.libre(f"winapp2.ini {v}: {n:,} programas, {aplican} instalados en esta "
+                       "PC.".replace(",", " "))
 
         def fallo(t):
             self.b_winapp2.setEnabled(True)
@@ -502,20 +474,19 @@ class PaginaLimpieza(Pagina):
             return
         if frec:
             si = "Cambiar" if self.frec_auto else "Activar"
-            texto = (f"Se va a {'cambiar' if self.frec_auto else 'crear'} la tarea de Windows: "
-                     f"{programada.NOMBRES[frec].lower()}, desde las 12:00, en cuanto la PC lleve "
-                     "un rato sin usarse.\n\n"
-                     "Limpiará lo que dejes marcado aquí (menos la papelera) y actualizará lo que "
-                     "tengas en automático, aunque NightkeeperPC esté cerrado. "
-                     f"¿{si} el mantenimiento automático?")
+            texto = (f"Se {'modificará' if self.frec_auto else 'creará'} una tarea programada "
+                     f"de Windows: {programada.NOMBRES[frec].lower()}, a partir de las 12:00, "
+                     "cuando la PC esté inactiva.\n\n"
+                     "Limpia lo marcado aquí (salvo la Papelera) y actualiza los programas en "
+                     "automático, aunque NightkeeperPC esté cerrado.")
         else:
-            texto = "¿Apagar el mantenimiento automático? Se quita la tarea de Windows."
-            si = "Apagar"
+            texto = "Se eliminará la tarea programada del mantenimiento automático."
+            si = "Desactivar"
         if not preguntar(self, "Mantenimiento automático", texto, si=si):
             self._poner_auto(self.frec_auto)
             return
         self.c_auto.setEnabled(False)
-        self.ocupado("Guardando el mantenimiento automático…")
+        self.ocupado("Guardando la tarea programada…")
 
         def fin(texto):
             self.frec_auto = frec
@@ -543,9 +514,8 @@ class PaginaLimpieza(Pagina):
             total, veces, fecha = historial.resumen()
         except Exception:      # noqa: BLE001
             total, veces, fecha = 0, 0, ""
-        ayuda = (f"{veces} limpieza{'s' if veces != 1 else ''} "
-                 f"registrada{'s' if veces != 1 else ''}"
-                 + (f"; la última: {fecha}" if fecha else "") if veces else "Aún no has limpiado.")
+        ayuda = (f"{veces} limpieza{'s' if veces != 1 else ''}"
+                 + (f" · última: {fecha}" if fecha else "") if veces else "Sin limpiezas registradas")
         self.cabecera.dato("historial", _tam(total) if veces else "—",
                            "Liberado en total", color="", tooltip=ayuda)
 
@@ -554,7 +524,7 @@ class PaginaLimpieza(Pagina):
         posibles = sum(1 for i, c in enumerate(self.categorias)
                        if i in self.fila_de and (self.admin or not c.requiere_admin))
         self.l_marcadas.setText(f"{marcadas} de {posibles} marcadas" if posibles else "")
-        self.l_marcadas.setToolTip("Cuántas cosas de la lista vas a limpiar. Solo se borra lo marcado.")
+        self.l_marcadas.setToolTip("Solo se borra lo marcado.")
         if self.fase not in ("analizando", "limpiando"):
             self._heroe()
 
@@ -641,7 +611,7 @@ class PaginaLimpieza(Pagina):
         self.actual = ""
         self.b_analizar.poner("Analizar", "", trabajando=False)
         self._ordenar_por_tamano()
-        self.libre("Análisis terminado. Marca lo que quieras borrar y pulsa «Limpiar lo marcado».")
+        self.libre("Análisis terminado.")
         self._bloquear(False)
         self._sumar()
 
@@ -653,12 +623,12 @@ class PaginaLimpieza(Pagina):
         avisos = [self.categorias[i] for i in filas if self.categorias[i].advertencia]
         if avisos:
             # Windows.old y compañía: aviso propio, botón rojo y «Cancelar» por defecto
-            texto = (f"Se va a borrar:\n\n{nombres}\n\nAntes de seguir:\n\n"
+            texto = (f"Se borrará:\n\n{nombres}\n\nAvisos:\n\n"
                      + "\n\n".join(f"•  {c.nombre}: {c.advertencia}" for c in avisos)
-                     + "\n\nEsto no va a la papelera. ¿Borrar de todos modos?")
+                     + "\n\nNo pasa por la Papelera.")
             if not preguntar(self, "Limpiar", texto, si="Borrar", peligro=True):
                 return
-        elif not preguntar(self, "Limpiar", f"Se va a borrar:\n\n{nombres}\n\n¿Continuar?",
+        elif not preguntar(self, "Limpiar", f"Se borrará:\n\n{nombres}",
                            si="Limpiar"):
             return
         self._bloquear(True)
@@ -695,7 +665,7 @@ class PaginaLimpieza(Pagina):
             self.estado.setText(f"Limpiando: {self.categorias[i].nombre}…")
             self._heroe()
             return
-        texto = f"Liberado {_tam(r.liberado)}"
+        texto = f"{_tam(r.liberado)} liberados"
         if r.en_uso:
             texto += f" · {r.en_uso} en uso"
         if r.aviso and not r.liberado:
@@ -729,7 +699,7 @@ class PaginaLimpieza(Pagina):
         self.actual = ""
         self.liberado = total
         self.b_analizar.poner("Analizar", "", trabajando=False)
-        self.libre(f"Limpieza terminada: se liberaron {_tam(total)}.")
+        self.libre(f"Limpieza terminada: {_tam(total)} liberados.")
         self._bloquear(False)
         self.b_limpiar.setEnabled(False)
         self._recalcular_mayor()

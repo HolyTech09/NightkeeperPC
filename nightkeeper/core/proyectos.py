@@ -180,7 +180,7 @@ def _worktrees(repo: Path) -> list[Candidato]:
         if codigo_u:                              # sin rama remota: comparar con la principal
             _, sin_subir = _git(p, "log", "--oneline", "HEAD", "--not", "--remotes")
         pendientes = cambios.strip() != "" or sin_subir.strip() != ""
-        detalle = ("tiene cambios sin guardar o sin subir: no se toca" if pendientes
+        detalle = ("cambios sin confirmar o sin subir · no se toca" if pendientes
                    else "worktree sin cambios pendientes · se quita con «git worktree remove»")
         salida_c.append(Candidato("worktree", str(p), tamano(p), repo.name, detalle,
                                   _dias_sin_tocar(p, ".git"), marcado=False, repo=str(repo)))
@@ -201,8 +201,8 @@ def _modelos_hf() -> list[Candidato]:
         except (ValueError, OSError):
             dias = 0
         salida.append(Candidato("modelo", str(d), tamano(d), nombre,
-                                "modelo de Hugging Face · se vuelve a descargar si un programa lo pide "
-                                "(busca su nombre en tus proyectos antes)", dias, marcado=False))
+                                "modelo de Hugging Face · se descarga otra vez si un programa lo pide; "
+                                "revisar antes si algún proyecto lo usa", dias, marcado=False))
     return salida
 
 
@@ -233,9 +233,9 @@ def borrar(candidatos: list[Candidato], avisar=lambda _: None,
         elif c.tipo == "modelo" and not modelos_definitivo:
             res = sistema.a_la_papelera([c.ruta])
             for ruta in res.sin_papelera:
-                errores.append(f"{ruta}: no cabe en la papelera o la unidad no tiene papelera: no se tocó")
+                errores.append(f"{ruta}: no cabe en la Papelera o la unidad no tiene Papelera; no se tocó")
             if not res.ok:
-                errores.append(f"{c.ruta}: Windows no dejó mandarlo a la papelera")
+                errores.append(f"{c.ruta}: Windows no pudo moverlo a la Papelera")
         else:
             shutil.rmtree(c.ruta, onerror=_forzar)
             if Path(c.ruta).exists():

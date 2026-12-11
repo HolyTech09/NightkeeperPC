@@ -99,10 +99,7 @@ class _MedidorBateria(efectos.Medidor):
 
 class PaginaEquipo(Pagina):
     def __init__(self):
-        super().__init__("Mi equipo",
-                         "Lo que tiene tu PC por dentro y cómo va Windows Update. "
-                         "Aquí solo miro: no cambio nada.",
-                         seccion="equipo")
+        super().__init__("Mi equipo", "", seccion="equipo")
         self.ficha: equipo.Ficha | None = None
         self.cargado = False
         self._leyendo = False
@@ -114,9 +111,7 @@ class PaginaEquipo(Pagina):
         bento.setSpacing(0)                 # el hueco de 16 px lo dejan las sombras de las tarjetas
         self.heroe = Tarjeta(relleno=22)
         self.heroe.capa.setSpacing(2)
-        self.h_caption = QLabel("Tu PC")
-        self.h_caption.setObjectName("rotulo")
-        self.h_modelo = QLabel("Leyendo los datos de tu PC…")
+        self.h_modelo = QLabel("Leyendo…")
         self.h_modelo.setObjectName("fuerte")
         self.h_modelo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.h_cifra = Cifra("—", "", tema.T_CIFRA_L)
@@ -126,11 +121,10 @@ class PaginaEquipo(Pagina):
         self.h_partes.setWordWrap(True)
         self.h_partes.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.h_partes.hide()
-        self.h_resumen = QLabel("Un momento, en unos segundos te digo cómo está.")
+        self.h_resumen = QLabel("")
         self.h_resumen.setTextFormat(Qt.RichText)
         self.h_resumen.setWordWrap(True)
         self.h_resumen.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.heroe.capa.addWidget(self.h_caption)
         self.heroe.capa.addWidget(self.h_modelo)
         self.heroe.capa.addSpacing(4)
         self.heroe.capa.addWidget(self.h_cifra)
@@ -141,11 +135,11 @@ class PaginaEquipo(Pagina):
         bento.addWidget(self.heroe, 2)
 
         self.m_encendida = _Mini("reloj", "equipo", "Encendida",
-                                 "Tiempo desde que se prendió o reinició la PC.")
+                                 "Tiempo desde el último arranque o reinicio.")
         self.m_wu = _Mini("actualizar", "actualizar", "Por instalar",
-                          "Actualizaciones de Windows que faltan por instalar.")
+                          "Actualizaciones de Windows pendientes.")
         self.m_discos = _Mini("espacio", "espacio", "Almacenamiento",
-                              "Lo que suman tus discos, como lo dice el fabricante.")
+                              "Capacidad total de los discos, en GB de fabricante.")
         for m in (self.m_encendida, self.m_wu, self.m_discos):
             bento.addWidget(m, 1)
         self.capa.addLayout(bento)
@@ -155,11 +149,11 @@ class PaginaEquipo(Pagina):
         fila = QHBoxLayout()
         fila.setSpacing(20)
         self.medidor = _MedidorBateria(96, 7, alto_es_bueno=True)
+        self.medidor.setToolTip("Capacidad que le queda frente a la de fábrica. Menos de 80 %: dura "
+                                "bastante menos. Menos de 50 %: conviene cambiarla.")
         fila.addWidget(self.medidor, 0, Qt.AlignVCenter)
         textos = QVBoxLayout()
         textos.setSpacing(4)
-        self.bat_caption = QLabel("Batería")
-        self.bat_caption.setObjectName("tenue")
         self.bat_titulo = QLabel("")
         self.bat_titulo.setObjectName("encabezado")
         self.bat_titulo.setWordWrap(True)
@@ -169,7 +163,7 @@ class PaginaEquipo(Pagina):
         self.bat_nota.setObjectName("tenue")
         self.bat_nota.setWordWrap(True)
         textos.addStretch(1)
-        for w in (self.bat_caption, self.bat_titulo, self.bat_detalle, self.bat_nota):
+        for w in (self.bat_titulo, self.bat_detalle, self.bat_nota):
             w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             textos.addWidget(w)
         textos.addStretch(1)
@@ -183,12 +177,12 @@ class PaginaEquipo(Pagina):
         caja_wu.capa.setSpacing(10)
         caja_wu.setStyleSheet(f"QFrame#mini {{ background: {tema.SUPERFICIE_SUAVE}; border: none; "
                               f"border-radius: {tema.RADIO}px; }}")
-        self.b_buscar = boton("Buscar ahora", principal=True, icono="lupa")
-        self.b_buscar.setToolTip("Pregunta a los servidores de Microsoft qué falta instalar. Tarda de "
-                                 "medio minuto a unos minutos. Solo busca: no descarga ni instala nada.")
+        self.b_buscar = boton("Buscar", principal=True, icono="lupa")
+        self.b_buscar.setToolTip("Consulta a Microsoft. Tarda de 30 s a unos minutos. No descarga ni "
+                                 "instala nada.")
         self.b_buscar.setEnabled(False)
         self.b_abrir_wu = boton("Abrir Windows Update")
-        self.b_abrir_wu.setToolTip("Abre Windows Update en Configuración, para instalar, pausar o reanudar.")
+        self.b_abrir_wu.setToolTip("Windows Update en Configuración: instalar, pausar o reanudar.")
         caja_wu.capa.addLayout(self._titulo("Windows Update", self.b_buscar, self.b_abrir_wu))
         estado = QGridLayout()
         estado.setHorizontalSpacing(10)
@@ -205,7 +199,7 @@ class PaginaEquipo(Pagina):
             cm.addWidget(self.w[clave])
             estado.addWidget(mini, 0, i)
             estado.setColumnStretch(i, 1)
-        self.w["revisada"].setToolTip("La última vez que Windows buscó actualizaciones por su cuenta.")
+        self.w["revisada"].setToolTip("Última búsqueda automática de Windows.")
         caja_wu.capa.addLayout(estado)
 
         self.caja_avisos = QFrame()
@@ -220,18 +214,12 @@ class PaginaEquipo(Pagina):
         self.caja_avisos.hide()
         caja_wu.capa.addWidget(self.caja_avisos)
 
-        self.origen_pend = QLabel("")
-        self.origen_pend.setObjectName("tenue")
-        self.origen_pend.setWordWrap(True)
-        self.origen_pend.hide()
-        caja_wu.capa.addWidget(self.origen_pend)
         self.t = tabla(["Actualización pendiente", "Tipo", "Descarga"], estirar=0)
         self.t.setSortingEnabled(True)
         self.t.setMinimumHeight(140)
         self.t.hide()
         caja_wu.capa.addWidget(self.t, 1)
-        self.vacio = EstadoVacio("Revisando Windows Update…", "Un momento: estoy leyendo lo que sabe Windows.",
-                                 mascota=64)
+        self.vacio = EstadoVacio("Leyendo Windows Update…", mascota=64)
         self.vacio.layout().setContentsMargins(16, 8, 16, 8)
         self.vacio.setMinimumHeight(150)
         self.vacio.accion.connect(self._buscar)
@@ -242,12 +230,11 @@ class PaginaEquipo(Pagina):
         caja = Tarjeta(relleno=20)
         caja.capa.setSpacing(6)
         self.b_copiar = boton("Copiar ficha")
-        self.b_copiar.setToolTip("Copia la ficha como texto, para pegarla en un foro o un correo de soporte.")
+        self.b_copiar.setToolTip("Copia la ficha como texto.")
         self.b_copiar.setEnabled(False)
         self.b_releer = boton("Volver a leer", fantasma=True, icono="actualizar")
-        self.b_releer.setToolTip("Lee otra vez los datos del equipo y de Windows Update.")
         caja.capa.addLayout(self._titulo("Ficha del equipo", self.b_copiar, self.b_releer))
-        self.msg_ficha = QLabel("Leyendo los datos del equipo… tarda unos segundos.")
+        self.msg_ficha = QLabel("Leyendo datos del equipo…")
         self.msg_ficha.setObjectName("tenue")
         self.msg_ficha.setWordWrap(True)
         self.msg_ficha.setMinimumHeight(44)
@@ -319,7 +306,6 @@ class PaginaEquipo(Pagina):
             return
         self._bajo = bajo
         self.heroe.relleno(16 if bajo else 22)
-        self.h_caption.setVisible(not bajo)
         self.h_partes.setVisible(not bajo and bool(self.h_partes.text()))
         for m in (self.m_encendida, self.m_wu, self.m_discos):
             m.relleno(14 if bajo else 18)
@@ -343,15 +329,15 @@ class PaginaEquipo(Pagina):
         self.b_releer.setEnabled(False)
         self.b_buscar.setEnabled(False)
         if self.ficha is None:
-            self.msg_ficha.setText("Leyendo los datos del equipo… tarda unos segundos.")
+            self.msg_ficha.setText("Leyendo datos del equipo…")
             self.msg_ficha.setStyleSheet("")
             self.msg_ficha.setToolTip("")
             self.msg_ficha.show()
-            self.h_modelo.setText("Leyendo los datos de tu PC…")
-            self.h_resumen.setText("Un momento, en unos segundos te digo cómo está.")
-            self.vacio.poner("Revisando Windows Update…", "Un momento: estoy leyendo lo que sabe Windows.", "")
+            self.h_modelo.setText("Leyendo…")
+            self.h_resumen.setText("")
+            self.vacio.poner("Leyendo Windows Update…", "", "")
             self.vacio.show()
-        self.ocupado("Leyendo los datos del equipo…")
+        self.ocupado("Leyendo datos del equipo…")
         en_fondo(lambda _: equipo.leer_ficha(), self._llenar, self._fallo_ficha)
 
     def _fallo_ficha(self, texto: str):
@@ -360,16 +346,14 @@ class PaginaEquipo(Pagina):
         self.b_buscar.setEnabled(not self._buscando)
         self.libre("No se pudieron leer los datos.")
         if self.ficha is None:
-            self.msg_ficha.setText(texto.split("\n\nDetalle:")[0] + " Pulsa «Volver a leer» para intentarlo otra vez.")
+            self.msg_ficha.setText(texto.split("\n\nDetalle:")[0])
             self.msg_ficha.setToolTip(texto)
             self.msg_ficha.setStyleSheet(f"color: {tema.ERROR_TEXTO};")
             self.msg_ficha.show()
-            self.h_modelo.setText("No pude leer los datos")
-            self.h_resumen.setText(_punto(tema.ERROR, "Algo falló al preguntarle a Windows. Pulsa "
-                                                      "«Volver a leer» para intentarlo otra vez."))
+            self.h_modelo.setText("Sin datos")
+            self.h_resumen.setText(_punto(tema.ERROR, "Windows no devolvió los datos del equipo."))
             if not self._buscando:
-                self.vacio.poner("Sin datos de Windows Update",
-                                 "Pulsa «Buscar ahora» para preguntarle directamente.", "")
+                self.vacio.poner("Sin datos de Windows Update", "", "")
         else:
             informar(self, "Mi equipo", texto, error=True)
 
@@ -408,14 +392,13 @@ class PaginaEquipo(Pagina):
         if not self._buscando:
             self._poner_pendientes(f.pendientes, en_linea=self._pend_en_linea)
         self._poner_resumen()
-        self.libre(f"Leído a las {ahora:%H:%M}.")
+        self.libre(f"Leído a las {ahora:%H:%M}")
 
     def _poner_heroe(self, f: equipo.Ficha):
         modelo = equipo.texto_equipo(f)
-        self.h_caption.setText("Tu portátil" if f.portatil else "Tu PC")
-        self.h_modelo.setText(modelo if modelo != "—" else "Tu equipo")
-        self.h_modelo.setToolTip(modelo)
-        self.h_cifra.poner(equipo.tamano_ram(f.ram_total) if f.ram_total else "—", "de memoria RAM")
+        self.h_modelo.setText(modelo if modelo != "—" else "Modelo desconocido")
+        self.h_modelo.setToolTip(modelo + (" (portátil)" if f.portatil else ""))
+        self.h_cifra.poner(equipo.tamano_ram(f.ram_total) if f.ram_total else "—", "de RAM")
         self.h_cifra.setToolTip(equipo.texto_ram(f))
         partes = [_cpu_corto(f.cpu), " ".join(p for p in (f.windows, f.version) if p)]
         self.h_partes.setText(" · ".join(p for p in partes if p))
@@ -426,7 +409,7 @@ class PaginaEquipo(Pagina):
         total = sum(x.tamano for x in f.discos)
         n = len(f.discos)
         if not total:
-            self.m_discos.cifra.poner("—", "sin datos de discos")
+            self.m_discos.cifra.poner("—", "sin datos")
             return
         malos = [x for x in f.discos if x.salud and x.salud.lower() not in ("healthy", "0")]
         texto = f"en {n} disco{'s' if n != 1 else ''}"
@@ -445,9 +428,9 @@ class PaginaEquipo(Pagina):
         desde = (f"{equipo.fecha_corta(f.encendido_desde)}, {f.encendido_desde:%H:%M}"
                  if f.encendido_desde else "—")
         corto = desde.replace(f" {ahora.year},", ",")          # «8 dic, 19:54» si es de este año
-        ayuda = f"Prendida o reiniciada por última vez el {desde}."
+        ayuda = f"Último arranque: {desde}."
         if dias >= 7:
-            ayuda += " Reiniciar de vez en cuando termina actualizaciones y libera memoria."
+            ayuda += " Reiniciar completa actualizaciones pendientes y libera memoria."
         self.d["encendida"].poner(f"{desde} ({texto})")
         self.m_encendida.cifra.poner(texto or "—", f"desde el {corto}" if f.encendido_desde else "",
                                      color=tema.AVISO_TEXTO if dias >= 7 else "")
@@ -463,17 +446,17 @@ class PaginaEquipo(Pagina):
         n = len(f.pendientes) if f.pendientes is not None else 0
         dias = (ahora - f.encendido_desde).days if f.encendido_desde else 0
         if b and equipo.nivel_bateria(b.salud) == "cambiar":
-            texto = (tema.ERROR, f"Conviene cambiar la batería: le queda {b.salud} % de su capacidad.")
+            texto = (tema.ERROR, f"Batería al {b.salud} % de su capacidad. Conviene cambiarla.")
         elif n:
-            texto = (tema.AVISO, f"Hay {n} actualizaci{'ones' if n != 1 else 'ón'} de Windows por instalar.")
+            texto = (tema.AVISO, f"{n} actualizaci{'ones' if n != 1 else 'ón'} de Windows por instalar.")
         elif f.wu.reinicio:
-            texto = (tema.AVISO, "Windows espera un reinicio para terminar de actualizarse.")
+            texto = (tema.AVISO, "Reinicio pendiente por actualizaciones.")
         elif dias >= 7:
-            texto = (tema.AVISO, f"Llevas {dias} días sin reiniciar. Un reinicio le sienta bien.")
+            texto = (tema.AVISO, f"{dias} días sin reiniciar.")
         elif f.wu.pausa_hasta:
-            texto = (tema.AVISO, "Tu PC está bien, pero las actualizaciones están en pausa.")
+            texto = (tema.AVISO, "Actualizaciones en pausa.")
         else:
-            texto = (tema.OK, "Todo en orden. Tu PC está al día.")
+            texto = (tema.OK, "Windows al día.")
         self.h_resumen.setText(_punto(*texto))
 
     def _poner_bateria(self, b: equipo.Bateria | None):
@@ -483,23 +466,22 @@ class PaginaEquipo(Pagina):
         self.caja_bat.show()
         salud = b.salud
         nivel = equipo.nivel_bateria(salud)
-        carga = f"Carga ahora: {b.carga} %." if b.carga is not None else ""
+        carga = f"Carga actual: {b.carga} %" if b.carga is not None else ""
+        self.bat_nota.setText(carga)
+        self.bat_nota.setVisible(bool(carga))
         if salud is None:
             self.medidor.poner(0, "?", "salud")
-            self.bat_titulo.setText("No se sabe el desgaste")
+            self.bat_titulo.setText("Desgaste desconocido")
             self.bat_titulo.setStyleSheet("")
-            self.bat_detalle.setText("Windows no da la capacidad de fábrica de esta batería.")
-            self.bat_nota.setText(carga)
+            self.bat_detalle.setText("Windows no reporta la capacidad de fábrica.")
             return
         self.medidor.poner(salud, f"{salud} %", "salud")
-        titulos = {"bien": "La batería está bien",
-                   "gastada": "La batería ya está gastada",
+        titulos = {"bien": "Batería en buen estado",
+                   "gastada": "Batería desgastada",
                    "cambiar": "Conviene cambiar la batería"}
         self.bat_titulo.setText(titulos[nivel])
         self.bat_titulo.setStyleSheet(f"color: {_TEXTO_NIVEL.get(nivel, tema.TEXTO)};")
         self.bat_detalle.setText(_coma(equipo.texto_bateria(b)))
-        self.bat_nota.setText("Una batería nueva está al 100 %. Por debajo de 80 % dura bastante menos; por "
-                              "debajo de 50 % conviene cambiarla. " + carga)
 
     def _poner_wu(self, f: equipo.Ficha, ahora: datetime):
         w = f.wu
@@ -527,27 +509,23 @@ class PaginaEquipo(Pagina):
         ahora = datetime.now()
         if lista is None:
             self.t.hide()
-            self.vacio.poner("No pude leer la lista",
-                             "Pulsa «Buscar ahora» para preguntarle directamente a Windows Update.", "")
+            self.vacio.poner("No se pudo leer la lista", "", "")
             self.vacio.show()
-            self.origen_pend.hide()
             self.m_wu.cifra.poner("?", "no se pudo leer", color="")
             return
         if en_linea:
-            self.origen_pend.setText(f"Según Windows Update, a las {ahora:%H:%M}.")
+            origen = f"Lista consultada a Windows Update a las {ahora:%H:%M}."
         else:
             cuando = f.wu.ultima_busqueda if f else None
-            self.origen_pend.setText("Según la última búsqueda que hizo Windows"
-                                     + (f" ({equipo.hace(cuando, ahora)})" if cuando else "")
-                                     + ". «Buscar ahora» pregunta otra vez.")
-        self.origen_pend.show()
+            origen = ("Según la última búsqueda de Windows"
+                      + (f" ({equipo.hace(cuando, ahora)})" if cuando else "") + ".")
+        self.t.setToolTip(origen)
         n = len(lista)
-        self.m_wu.cifra.poner(str(n), "Windows está al día" if not n else
-                              "en Windows Update",
+        self.m_wu.cifra.poner(str(n), "al día" if not n else "",
                               color=tema.AVISO_TEXTO if n else "")
         if not lista:
             self.t.hide()
-            self.vacio.poner("Windows está al día", "No hay actualizaciones pendientes. ¡Bien!", "")
+            self.vacio.poner("Windows al día", "", "")
             self.vacio.show()
             return
         self.vacio.hide()
@@ -565,7 +543,7 @@ class PaginaEquipo(Pagina):
             t.setItem(i, 1, celda(tipo, color=color))
             t.setItem(i, 2, celda(f"hasta {_coma(sistema.tamano_legible(p.tamano))}" if p.tamano else "—",
                                   orden=p.tamano, derecha=True,
-                                  tooltip="Lo más que puede descargar; casi siempre baja menos."))
+                                  tooltip="Descarga máxima; suele ser menor."))
         t.setSortingEnabled(True)
         t.sortItems(2, Qt.DescendingOrder)          # las mas pesadas primero
         # que se vean hasta 6 filas sin desplazar la tabla (encabezado + filas de 44 px)
@@ -580,16 +558,15 @@ class PaginaEquipo(Pagina):
         self.b_buscar.setEnabled(False)
         self.b_buscar.setText("Buscando…")
         self.t.hide()
-        self.vacio.poner("Preguntando a Windows Update…",
-                         "Puede tardar unos minutos. Puedes seguir usando el programa mientras tanto.", "")
+        self.vacio.poner("Consultando Windows Update…", "", "")
         self.vacio.show()
-        self.ocupado("Preguntando a Windows Update…")
+        self.ocupado("Consultando Windows Update…")
         en_fondo(lambda avisar: equipo.buscar_pendientes(avisar), self._buscado, self._fallo_busqueda,
                  lambda texto: self.estado.setText(str(texto)))
 
     def _fin_busqueda(self):
         self._buscando = False
-        self.b_buscar.setText("Buscar ahora")
+        self.b_buscar.setText("Buscar")
         self.b_buscar.setEnabled(not self._leyendo)
 
     def _buscado(self, lista):
@@ -600,8 +577,8 @@ class PaginaEquipo(Pagina):
         self._poner_pendientes(lista, en_linea=True)
         self._poner_resumen()
         n = len(lista)
-        self.libre("Windows está al día." if not n else
-                   f"{n} actualización{'es' if n != 1 else ''} por instalar. Instálalas desde Windows Update.")
+        self.libre("Windows al día." if not n else
+                   f"{n} actualización{'es' if n != 1 else ''} por instalar.")
 
     def _fallo_busqueda(self, texto: str):
         self._fin_busqueda()
@@ -612,7 +589,7 @@ class PaginaEquipo(Pagina):
         if not self.ficha:
             return
         QApplication.clipboard().setText(equipo.ficha_texto(self.ficha))
-        self.libre("Ficha copiada. Pégala donde la necesites con Ctrl+V.")
+        self.libre("Ficha copiada.")
         self.b_copiar.setText("Copiada")
         QTimer.singleShot(2500, lambda: self.b_copiar.setText("Copiar ficha"))
 

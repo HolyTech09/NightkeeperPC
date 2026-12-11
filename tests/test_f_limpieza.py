@@ -154,7 +154,7 @@ def test_acciones_hibernacion_segun_estado():
     assert rendimiento.acciones_hibernacion(_h(True)) == ["reducir", "apagar"]
     assert rendimiento.acciones_hibernacion(_h(True, "reducido")) == ["completo", "apagar"]
     assert rendimiento.acciones_hibernacion(_h(False)) == ["encender", "reducir"]
-    assert _h(False).texto == "Apagada" and _h(True, "reducido").texto == "Reducida"
+    assert _h(False).texto == "Desactivada" and _h(True, "reducido").texto == "Reducida"
 
 
 def test_cambiar_hibernacion_corre_los_comandos_exactos(monkeypatch):
@@ -198,7 +198,7 @@ def test_hibernacion_lee_registro_y_tamano(monkeypatch):
         True, "completo", 6 * GB, True, True)
     valores["HibernateEnabled"] = 0
     h = rendimiento.hibernacion()
-    assert not h.encendida and h.tamano == 0 and h.texto == "Apagada"
+    assert not h.encendida and h.tamano == 0 and h.texto == "Desactivada"
 
 
 def test_tamano_en_raiz_lee_el_listado(tmp_path, monkeypatch):

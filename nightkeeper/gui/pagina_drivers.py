@@ -78,9 +78,8 @@ class _Vacio(QWidget):
 
 class PaginaDrivers(Pagina):
     def __init__(self):
-        super().__init__("Drivers",
-                         "Busca versiones nuevas, guarda un respaldo de los tuyos y quita las viejas "
-                         "que ya no se usan.", seccion="drivers")
+        super().__init__("Drivers", "",
+                         seccion="drivers")
         self.lista: list[drivers.Driver] = []
         self.actualizaciones: list[drivers.Actualizacion] = []
         self.cargado = False
@@ -116,13 +115,13 @@ class PaginaDrivers(Pagina):
         self.fuente.addItem("Windows Update", "wu")
         self.fuente.addItem("Catálogo de Microsoft", "catalogo")
         self.fuente.setToolTip(
-            "Windows Update: lo que Windows elegiría para tu PC (funciona aunque tengas las "
-            "actualizaciones en pausa).\nCatálogo de Microsoft: busca cada dispositivo por internet "
-            "sin usar el servicio de Windows Update y ofrece lo que sea más nuevo que lo tuyo.")
+            "Windows Update: los drivers que Windows ofrece para esta PC. Funciona con las "
+            "actualizaciones en pausa.\nCatálogo de Microsoft: busca cada dispositivo por internet, "
+            "sin el servicio Windows Update. Ofrece cualquier versión más reciente.")
         self.fuente.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.fuente.setAccessibleName("Buscar en")
         self.b_buscar = boton(self._txt_buscar, principal=True, icono="lupa")
-        self.b_buscar.setToolTip("Busca drivers más nuevos en la fuente elegida. No instala nada.")
+        self.b_buscar.setToolTip("Buscar en la fuente elegida. No instala nada sin confirmar.")
         busca = QHBoxLayout()
         busca.setSpacing(10)
         self.etiqueta_fuente = QLabel("Buscar en")
@@ -132,10 +131,6 @@ class PaginaDrivers(Pagina):
         busca.addWidget(self.fuente)
         busca.addWidget(self.b_buscar)
         der.addLayout(busca)
-        self.h_nota = QLabel("No se instala nada sin preguntarte.")
-        self.h_nota.setObjectName("tenue")
-        self.h_nota.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        der.addWidget(self.h_nota)
         fila.addLayout(der)
         self.capa.addWidget(self.heroe)
 
@@ -145,8 +140,8 @@ class PaginaDrivers(Pagina):
         barra.setSpacing(8)
         self.c_act, self.c_inst = chip("Actualizaciones"), chip("Drivers instalados")
         self.c_viejos = chip("Versiones viejas")
-        self.c_viejos.setToolTip("Las versiones anteriores que Windows guarda cada vez que se "
-                                 "actualiza un driver. Las de video pesan cerca de 1 GB cada una.")
+        self.c_viejos.setToolTip("Versiones anteriores que Windows guarda al actualizar un driver. "
+                                 "Las de video ocupan cerca de 1 GB cada una.")
         self.c_act.setChecked(True)
         g = QButtonGroup(self)
         for c in (self.c_act, self.c_inst, self.c_viejos):
@@ -154,16 +149,16 @@ class PaginaDrivers(Pagina):
             barra.addWidget(c)
         barra.addStretch(1)
         self.b_kit = boton("Kit sin internet ▾", fantasma=True)
-        self.b_kit.setToolTip("Drivers de red (Wi-Fi y Ethernet) en una USB para PCs que se quedan "
-                              "sin red después de formatear.")
+        self.b_kit.setToolTip("Drivers de red (Wi-Fi y Ethernet) en una USB, para equipos sin red "
+                              "después de formatear.")
         menu = QMenu(self.b_kit)
         menu.addAction("Preparar kit en una USB…", self.preparar_kit)
         menu.addAction("Instalar kit en esta PC…", self.instalar_kit)
         self.b_kit.clicked.connect(lambda: menu.exec(self.b_kit.mapToGlobal(self.b_kit.rect().bottomLeft())))
         self.b_respaldar = boton("Respaldar drivers", fantasma=True, icono="carpeta")
         self.b_restaurar = boton("Restaurar respaldo", fantasma=True, icono="historial")
-        self.b_respaldar.setToolTip("Copia los drivers que tienes a una carpeta para reinstalarlos después.")
-        self.b_restaurar.setToolTip("Instala los drivers de un respaldo que hiciste antes.")
+        self.b_respaldar.setToolTip("Copiar los drivers instalados a una carpeta.")
+        self.b_restaurar.setToolTip("Instalar los drivers de un respaldo.")
         for b in (self.b_kit, self.b_respaldar, self.b_restaurar):
             barra.addWidget(b)
         self.capa.addLayout(barra)
@@ -173,9 +168,9 @@ class PaginaDrivers(Pagina):
         self.hoja.capa.setSpacing(0)
         self.pilas = QStackedWidget()
         # --- actualizaciones
-        self.t_act = tabla(["Dispositivo", "Tienes", "Nueva", "Tipo", "Tamaño"], estirar=0)
+        self.t_act = tabla(["Dispositivo", "Instalada", "Nueva", "Tipo", "Tamaño"], estirar=0)
         self.t_act.itemChanged.connect(lambda *_: self._contar())
-        self.t_act.horizontalHeaderItem(2).setToolTip("La versión que te llega si la instalas (versión · fecha).")
+        self.t_act.horizontalHeaderItem(2).setToolTip("Versión · fecha del driver nuevo.")
         # --- instalados
         self.t_inst = tabla(["Dispositivo", "Tipo", "Proveedor", "Versión", "Fecha", "Estado"],
                             estirar=0)
@@ -198,15 +193,15 @@ class PaginaDrivers(Pagina):
         self.acciones = QHBoxLayout()
         self.acciones.setContentsMargins(20, 12, 16, 14)
         self.acciones.setSpacing(12)
-        self.resumen = QLabel("Cuando busques, aquí eliges qué instalar.")
+        self.resumen = QLabel("")
         self.resumen.setObjectName("tenue")
         self.resumen.setWordWrap(True)
         self.ocultar_ms = QCheckBox("Ocultar los drivers genéricos de Microsoft")
         self.ocultar_ms.setChecked(True)
         self.ocultar_ms.hide()
-        self.b_instalar = boton("Instalar las marcadas", principal=True)
+        self.b_instalar = boton("Instalar lo marcado", principal=True)
         self.b_instalar.setEnabled(False)
-        self.b_quitar = boton("Quitar las marcadas", peligro=True)
+        self.b_quitar = boton("Quitar lo marcado", peligro=True)
         self.b_quitar.hide()
         self.acciones.addWidget(self.resumen, 1)
         self.acciones.addWidget(self.ocultar_ms)
@@ -229,7 +224,7 @@ class PaginaDrivers(Pagina):
 
         if not sistema.es_admin():
             for b in (self.b_instalar, self.b_respaldar, self.b_restaurar, self.b_quitar):
-                b.setToolTip("Necesita abrir NightkeeperPC como administrador.")
+                b.setToolTip("Requiere ejecutar NightkeeperPC como administrador.")
 
         # datos clave de la cabecera (se llenan cuando la pagina ya tiene los datos)
         self.cabecera.dato("dispositivos", "—", "Dispositivos", color=tema.APAGADO,
@@ -289,7 +284,6 @@ class PaginaDrivers(Pagina):
         self._bajo = bajo
         self.heroe.relleno(16 if bajo else 24)
         self.cifra.valor.setFont(tema.fuente(tema.T_CIFRA_L if bajo else tema.T_CIFRA_XL, 600, -1.5))
-        self.h_nota.setVisible(not bajo)
         self.h_titulo.setVisible(not bajo)
         self.capa.setSpacing(8 if bajo else 12)
         self.capa.setContentsMargins(24, 2 if bajo else 6, 24, 8 if bajo else 16)
@@ -309,26 +303,25 @@ class PaginaDrivers(Pagina):
         """La cifra protagonista: cuantos drivers nuevos hay en la ultima busqueda."""
         fuente = self._nombre_fuente(self._buscado_en if self.buscado else None)
         if self.buscando:
-            self.cifra.poner("Buscando…", f"Reviso {self._nombre_fuente()}: tarda de 30 segundos a "
-                                          "3 minutos.", color=tema.APAGADO)
+            self.cifra.poner("Buscando…", f"En {self._nombre_fuente()} · de 30 segundos a 3 minutos",
+                             color=tema.APAGADO)
             return
         n = len(self.actualizaciones)
         if n:
             peso = sum(a.tamano for a in self.actualizaciones)
             self.cifra.poner("1 driver nuevo" if n == 1 else f"{n} drivers nuevos",
-                             f"Más recientes que los tuyos en {fuente}"
+                             f"En {fuente}"
                              + (f" · {_tam(peso)} en total" if peso else "")
                              + (f" · {len(self._sin_revisar)} sin revisar" if self._sin_revisar else ""),
                              color="")
         elif self.buscado and self._sin_revisar:
-            self.cifra.poner("0 drivers nuevos", f"Lo que revisé está al día, pero faltaron "
-                                         f"{len(self._sin_revisar)} dispositivos. Vuelve a buscar en un rato.",
+            self.cifra.poner("0 drivers nuevos", f"{len(self._sin_revisar)} dispositivos sin revisar",
                              color="")
         elif self.buscado:
-            self.cifra.poner("Al día", f"{fuente} no tiene versiones más nuevas que las tuyas.",
+            self.cifra.poner("Al día", f"Sin versiones nuevas en {fuente}",
                              color=tema.VERDE)
         else:
-            self.cifra.poner("Sin buscar", f"Reviso {fuente} y te enseño lo que haya para tu PC.",
+            self.cifra.poner("Sin buscar", "",
                              color=tema.APAGADO)
 
     def _cambio_fuente(self):
@@ -341,14 +334,11 @@ class PaginaDrivers(Pagina):
 
     def _aviso_busqueda(self, al_dia: bool | None = None):
         if self.buscado if al_dia is None else al_dia:
-            self.vacio_act.poner("Tus drivers están al día",
-                                 f"{self._nombre_fuente(self._buscado_en)} no tiene versiones más "
-                                 "nuevas que las tuyas. Puedes probar con la otra fuente.")
+            otra = self._nombre_fuente("wu" if self._buscado_en == "catalogo" else "catalogo")
+            self.vacio_act.poner("Drivers al día", f"{otra[0].upper()}{otra[1:]} puede tener otras versiones.")
         else:
-            self.vacio_act.poner("¿Hay drivers nuevos para tu PC?",
-                                 f"Pulsa «{self._txt_buscar}» para revisar en "
-                                 f"{self._nombre_fuente()}. Tarda de 30 segundos a 3 minutos y no "
-                                 "instala nada hasta que tú lo digas.")
+            self.vacio_act.poner("Sin buscar",
+                                 f"Buscar en {self._nombre_fuente()} tarda de 30 segundos a 3 minutos.")
 
     def _cambiar_vista(self, vista: int):
         self.pilas.setCurrentIndex(vista)
@@ -381,15 +371,13 @@ class PaginaDrivers(Pagina):
         self._bloquear(True)
         self.ocupado("Buscando versiones viejas de drivers…")
         if not self.viejos:
-            self.vacio_viejos.poner("Buscando versiones viejas…",
-                                    "Reviso el almacén de drivers de Windows. Tarda unos segundos.",
-                                    buho=False)
+            self.vacio_viejos.poner("Buscando versiones viejas…", "", buho=False)
 
         def mal(texto):
             self.viejos_cargados = False          # al volver a la vista se intenta otra vez
             if not self.viejos:
-                self.vacio_viejos.poner("No pude revisar las versiones viejas",
-                                        "Vuelve a abrir esta vista para intentarlo otra vez.")
+                self.vacio_viejos.poner("No se pudieron leer las versiones viejas",
+                                        "Se reintenta al volver a abrir esta vista.")
             self._fallo(texto)
         en_fondo(lambda _: drivers.versiones_viejas(), self._llenar_viejos, mal)
 
@@ -406,17 +394,17 @@ class PaginaDrivers(Pagina):
             t.setItem(i, 1, celda(p.clase))
             t.setItem(i, 2, celda(p.version))
             t.setItem(i, 3, celda(p.fecha or "—"))
-            t.setItem(i, 4, celda(p.queda, tooltip="La versión que usas: esta no se toca."))
+            t.setItem(i, 4, celda(p.queda, tooltip="Versión en uso. No se quita."))
             t.setItem(i, 5, celda(_tam(p.tamano), orden=p.tamano, derecha=True))
         t.blockSignals(False)
         if lista:
             self.vacio_viejos.hide()
         else:
             self.vacio_viejos.poner("Nada que quitar",
-                                    "Windows no guarda versiones viejas de drivers que ya no se usen.")
+                                    "Windows no guarda versiones viejas sin usar.")
         total = sum(p.tamano for p in lista)
         self.cabecera.dato("viejas", _tam(total) if lista else "0", "En versiones viejas", color="",
-                           tooltip=f"{len(lista)} versiones viejas que ya no usa ningún dispositivo."
+                           tooltip=f"{len(lista)} versiones que ningún dispositivo usa."
                            if lista else "No hay versiones viejas guardadas.")
         self._bloquear(False)
         self.libre("")
@@ -431,12 +419,12 @@ class PaginaDrivers(Pagina):
             return
         m = self._viejos_marcados()
         if not self.viejos:
-            self.resumen.setText("No hay versiones viejas guardadas: nada que quitar.")
+            self.resumen.setText("")
+            self.resumen.setToolTip("")
         else:
             self.resumen.setText(
-                f"{len(self.viejos)} versiones viejas que ya no usa ningún dispositivo · {len(m)} "
-                f"marcadas · {_tam(sum(p.tamano for p in m))}. La versión que "
-                "usas se queda siempre.")
+                f"{len(m)} de {len(self.viejos)} marcadas · {_tam(sum(p.tamano for p in m))}")
+            self.resumen.setToolTip("La versión en uso nunca se quita.")
         self.b_quitar.setEnabled(bool(m) and sistema.es_admin() and self.c_act.isEnabled())
 
     def quitar_viejos(self):
@@ -445,8 +433,8 @@ class PaginaDrivers(Pagina):
                 self, "Quitar versiones viejas",
                 f"Se quitarán {len(m)} versiones viejas de drivers "
                 f"({_tam(sum(p.tamano for p in m))}). Antes se copia cada una a "
-                "%LOCALAPPDATA%\\NightkeeperPC\\respaldos\\Drivers quitados (en esta PC, fuera "
-                "de OneDrive): con «Restaurar respaldo» se devuelven.", si="Quitar", peligro=True):
+                "%LOCALAPPDATA%\\NightkeeperPC\\respaldos\\Drivers quitados; se devuelven con "
+                "«Restaurar respaldo».", si="Quitar", peligro=True):
             return
         self._bloquear(True)
         self.ocupado("Preparando…")
@@ -468,13 +456,13 @@ class PaginaDrivers(Pagina):
     def cargar_instalados(self):
         self.ocupado("Leyendo drivers instalados…")
         if not self.lista:
-            self.vacio_inst.poner("Leyendo tus drivers…", "Tarda unos segundos.", buho=False)
+            self.vacio_inst.poner("Leyendo drivers…", "", buho=False)
 
         def mal(texto):
             self.cargado = False                  # al volver a la vista se intenta otra vez
             if not self.lista:
-                self.vacio_inst.poner("No pude leer tus drivers",
-                                      "Vuelve a abrir esta vista para intentarlo otra vez.")
+                self.vacio_inst.poner("No se pudieron leer los drivers",
+                                      "Se reintenta al volver a abrir esta vista.")
             self._fallo(texto)
         en_fondo(lambda _: drivers.listar_drivers(), self._instalados, mal)
 
@@ -506,7 +494,7 @@ class PaginaDrivers(Pagina):
         t.setSortingEnabled(True)
         problemas = sum(1 for d in self.lista if d.problema)
         self.cabecera.dato("dispositivos", str(len(self.lista)), "Dispositivos", color="",
-                           tooltip="Drivers instalados en esta PC (contando los genéricos de Microsoft).")
+                           tooltip="Drivers instalados, incluidos los genéricos de Microsoft.")
         self.cabecera.dato("problemas", str(problemas), "Con problemas",
                            color=tema.ROJO if problemas else tema.VERDE,
                            tooltip="Dispositivos que Windows marca con error." if problemas
@@ -515,12 +503,11 @@ class PaginaDrivers(Pagina):
             self.vacio_inst.hide()
         else:
             self.vacio_inst.poner("Sin drivers para mostrar",
-                                  "Quita la marca de «Ocultar los drivers genéricos de Microsoft» "
-                                  "para verlos todos.")
+                                  "Los genéricos de Microsoft están ocultos.")
         if self.c_inst.isChecked():
-            self.resumen.setText(f"Ves {len(lista)} de {len(self.lista)} drivers"
-                                 + (f" · {problemas} con problemas" if problemas else
-                                    " · todos funcionan bien"))
+            self.resumen.setToolTip("")
+            self.resumen.setText(f"{len(lista)} de {len(self.lista)} drivers"
+                                 + (f" · {problemas} con problemas" if problemas else ""))
 
     # ------------------------------------------------------------ actualizaciones
     def _nombre_fuente(self, clave: str | None = None) -> str:
@@ -534,9 +521,7 @@ class PaginaDrivers(Pagina):
         self.buscando = True
         self._pintar_heroe()
         if not self.actualizaciones:
-            self.vacio_act.poner(f"Buscando en {self._nombre_fuente()}…",
-                                 "Tarda de 30 segundos a 3 minutos. Puedes seguir usando la PC.",
-                                 buho=False)
+            self.vacio_act.poner(f"Buscando en {self._nombre_fuente()}…", "", buho=False)
         f = drivers.buscar_en_catalogo if self._buscado_en == "catalogo" else drivers.buscar_actualizaciones
         en_fondo(f, self._encontradas, self._fallo_busqueda, lambda t: self.estado.setText(t))
 
@@ -544,8 +529,8 @@ class PaginaDrivers(Pagina):
         self.buscando = False
         self._pintar_heroe()
         if not self.actualizaciones:
-            self.vacio_act.poner("No pude terminar la búsqueda",
-                                 "Revisa tu conexión a internet y vuelve a intentarlo.")
+            self.vacio_act.poner("Búsqueda incompleta",
+                                 "Revisa la conexión a internet.")
         self._fallo(texto)
 
     def _encontradas(self, lista):
@@ -570,11 +555,11 @@ class PaginaDrivers(Pagina):
                 t.setItem(i, 1, celda(f"{a.tiene_version or '?'}  ·  {a.tiene_fecha or '?'}",
                                       color=tema.SECUNDARIO))
             else:
-                t.setItem(i, 1, celda("— no instalado", tooltip=(
-                    "No hay una versión instalada de este paquete. Suelen ser complementos "
-                    "(extensiones, componentes de audio o del panel del fabricante).")))
+                t.setItem(i, 1, celda("No instalado", tooltip=(
+                    "Sin versión instalada. Suele ser un complemento: extensión, componente "
+                    "de audio o panel del fabricante.")))
             nueva = celda(f"{a.version or '?'}  ·  {a.fecha or '?'}", color=tema.TEXTO,
-                          tooltip="La versión que se instala si la marcas.")
+                          tooltip="Versión que se instala.")
             nueva.setFont(negrita)
             t.setItem(i, 2, nueva)
             t.setItem(i, 3, celda(a.clase, color=tema.SECUNDARIO))
@@ -586,15 +571,15 @@ class PaginaDrivers(Pagina):
             self.vacio_act.hide()
         elif faltan:
             # no decir «al día» si hubo dispositivos que no se pudieron revisar
-            self.vacio_act.poner("No pude revisar todo",
-                                 f"Lo que sí se revisó está al día, pero no se pudo revisar: "
-                                 f"{self._lista_corta(faltan)}. Vuelve a buscar en un rato.")
+            self.vacio_act.poner("Búsqueda incompleta",
+                                 f"Lo revisado está al día. Sin revisar: "
+                                 f"{self._lista_corta(faltan)}.")
         else:
             self._aviso_busqueda()
         self._pintar_heroe()
         self._bloquear(False)
         if faltan:
-            self.libre(f"No se pudo revisar: {self._lista_corta(faltan)}. Vuelve a buscar.")
+            self.libre(f"Sin revisar: {self._lista_corta(faltan)}.")
         else:
             self.libre("")       # la tarjeta de arriba ya lo dice
         self._contar()
@@ -611,9 +596,7 @@ class PaginaDrivers(Pagina):
         if not self.c_act.isChecked():
             return
         if not self.actualizaciones:
-            self.resumen.setText(
-                "Nada por instalar: ya tienes lo más reciente."
-                if self.buscado else "Cuando busques, aquí eliges qué instalar.")
+            self.resumen.setText("")
             self.b_instalar.setEnabled(False)
             return
         m = self._marcadas()
@@ -626,14 +609,14 @@ class PaginaDrivers(Pagina):
 
     def instalar(self):
         m = self._marcadas()
-        catalogo = ("\n\nDel Catálogo: puede reemplazar el driver que puso el fabricante de tu "
-                    "laptop o PC." if any(a.origen == "catalogo" for a in m) else "")
+        catalogo = ("\n\nLos del Catálogo pueden reemplazar el driver del fabricante del equipo."
+                    if any(a.origen == "catalogo" for a in m) else "")
         if not m or not preguntar(
                 self, "Instalar drivers",
                 f"Se van a descargar e instalar {len(m)} drivers desde "
                 f"{self._nombre_fuente(self._buscado_en)}.\n\n"
-                "Antes se crea un punto de restauración. Puede que la pantalla parpadee o el "
-                "sonido o la red se corten unos segundos mientras se instalan." + catalogo,
+                "Antes se crea un punto de restauración. Durante la instalación la pantalla puede "
+                "parpadear y el sonido o la red cortarse unos segundos." + catalogo,
                 si="Instalar"):
             return
         self._bloquear(True)
@@ -648,7 +631,7 @@ class PaginaDrivers(Pagina):
             self._bloquear(False)
             self.libre("No se instaló nada.")
             return
-        self._nota_punto = mensaje if ok else "No se creó punto de restauración (elegiste seguir sin él)."
+        self._nota_punto = mensaje if ok else "Sin punto de restauración (se continuó sin él)."
         self.ocupado("Preparando…")
         en_fondo(lambda avisar: drivers.instalar(m, avisar), self._instaladas, self._fallo,
                  lambda t: self.estado.setText(t), ocupado="Instalación de drivers")
@@ -673,13 +656,13 @@ class PaginaDrivers(Pagina):
             texto += f"\n{self._nota_punto}"
         almacen = getattr(r, "solo_en_almacen", [])
         if almacen:
-            texto += ("\n\nQuedaron guardados en Windows, pero el dispositivo sigue con su driver "
-                      "de antes (Windows considera que el suyo es igual o mejor):\n"
+            texto += ("\n\nGuardados en Windows, pero el dispositivo conserva su driver anterior "
+                      "(Windows lo considera igual o mejor):\n"
                       + "\n".join(f"•  {x}" for x in almacen))
         if r.fallidas:
             texto += "\n\nNo se pudieron instalar:\n" + "\n".join(f"•  {x}" for x in r.fallidas)
         if r.reiniciar:
-            texto += "\n\nReinicia la computadora para terminar."
+            texto += "\n\nFalta reiniciar la PC para terminar."
         informar(self, "Drivers", texto,
                  error=not r.instaladas and not almacen and bool(r.fallidas))
         self.buscar()
@@ -688,11 +671,11 @@ class PaginaDrivers(Pagina):
     def preparar_kit(self):
         from ..core import kit_red
         base = QFileDialog.getExistingDirectory(
-            self, "¿Dónde preparar el kit? (la raíz de tu USB, junto al instalador)",
+            self, "Carpeta del kit (raíz de la USB, junto al instalador)",
             str(sistema.carpeta_datos()))
         if not base or not preguntar(
                 self, "Kit sin internet",
-                f"Se bajarán del Catálogo de Microsoft Update los drivers de red de unos "
+                f"Se descargarán del Catálogo de Microsoft Update los drivers de red de unos "
                 f"{len(kit_red.CHIPS)} chips comunes de Wi-Fi y Ethernet (Intel, Realtek, MediaTek, "
                 "Qualcomm, Broadcom y adaptadores USB) más los de esta PC: de 300 MB a 1 GB, tarda "
                 f"varios minutos.\n\nQuedan en:\n{Path(base) / kit_red.CARPETA}", si="Preparar"):
@@ -711,16 +694,16 @@ class PaginaDrivers(Pagina):
         chips = sum(len(p["chips"]) for p in m["paquetes"])
         informar(self, "Kit sin internet",
                  f"{len(m['paquetes'])} paquetes para {chips} chips de red "
-                 f"({_tam(kit_red.tamano(carpeta))}).\n\nEn la PC sin red: copia junto "
-                 "a la carpeta «Drivers de red» el instalador de NightkeeperPC y se instalan solos al "
-                 "instalarlo; o abre NightkeeperPC → Drivers → Kit sin internet → Instalar kit."
+                 f"({_tam(kit_red.tamano(carpeta))}).\n\nEn el equipo sin red: con el instalador de "
+                 "NightkeeperPC junto a la carpeta «Drivers de red», se instalan con el programa. "
+                 "También desde Drivers > Kit sin internet > Instalar kit en esta PC."
                  + (f"\n\nSin driver en el catálogo: {len(m['sin_driver'])} chips (ver kit.json)."
                     if m["sin_driver"] else ""))
         sistema.abrir_en_explorador(carpeta)
 
     def instalar_kit(self):
         from ..core import kit_red
-        carpeta = QFileDialog.getExistingDirectory(self, "Elige la carpeta «Drivers de red» del kit",
+        carpeta = QFileDialog.getExistingDirectory(self, "Carpeta «Drivers de red» del kit",
                                                    str(sistema.carpeta_datos()))
         if not carpeta:
             return
@@ -736,13 +719,13 @@ class PaginaDrivers(Pagina):
 
     # ------------------------------------------------------------ respaldo
     def respaldar(self):
-        base = QFileDialog.getExistingDirectory(self, "¿Dónde guardar el respaldo de drivers?",
+        base = QFileDialog.getExistingDirectory(self, "Carpeta para el respaldo de drivers",
                                                 str(sistema.carpeta_respaldos_pesados()))
         if not base:
             return
         destino = Path(base) / f"Drivers {time.strftime('%Y-%m-%d')}"
         self._bloquear(True)
-        self.ocupado("Copiando drivers… (puede tardar unos minutos)")
+        self.ocupado("Copiando drivers…")
         en_fondo(lambda _: drivers.respaldar(destino), lambda r: self._respaldo(r, destino), self._fallo)
 
     def _respaldo(self, r, destino):
@@ -754,11 +737,11 @@ class PaginaDrivers(Pagina):
             sistema.abrir_en_explorador(destino)
 
     def restaurar(self):
-        origen = QFileDialog.getExistingDirectory(self, "Elige la carpeta del respaldo de drivers",
+        origen = QFileDialog.getExistingDirectory(self, "Carpeta del respaldo de drivers",
                                                   str(sistema.carpeta_respaldos_pesados()))
         if not origen or not preguntar(
                 self, "Restaurar drivers",
-                f"Se instalarán todos los drivers que hay en:\n{origen}\n\n¿Continuar?", si="Instalar"):
+                f"Se instalarán todos los drivers de:\n{origen}", si="Instalar"):
             return
         self._bloquear(True)
         self.ocupado("Instalando drivers del respaldo…")

@@ -266,9 +266,9 @@ def crear_ahora(descripcion: str = DESCRIPCION_MANUAL) -> tuple[bool, str]:
     except Exception:     # noqa: BLE001
         return True, mensaje
     if despues > antes:
-        return True, "Listo: se creó un punto de restauración nuevo."
-    return True, ("Windows no creó uno nuevo porque ya hay uno de las últimas 24 horas (solo deja "
-                  "crear uno al día). Ese sigue sirviendo para volver atrás.")
+        return True, "Punto de restauración creado."
+    return True, ("Windows no creó uno nuevo: ya hay uno de las últimas 24 horas y solo permite uno "
+                  "al día.")
 
 
 def activar_proteccion() -> tuple[bool, str]:
@@ -276,9 +276,9 @@ def activar_proteccion() -> tuple[bool, str]:
     unidad = os.environ.get("SystemDrive", "C:").rstrip("\\") + "\\"
     try:
         sistema.powershell(f"Enable-ComputerRestore -Drive '{unidad}'", tiempo=120)
-        return True, f"Protección del sistema encendida en {unidad[:2]}."
+        return True, f"Protección del sistema activada en {unidad[:2]}."
     except Exception as e:     # noqa: BLE001
-        return False, f"No se pudo encender la protección del sistema.\n\nDetalle: {e}"
+        return False, f"No se pudo activar la protección del sistema.\n\nDetalle: {e}"
 
 
 def abrir_restaurar_sistema() -> None:
@@ -296,17 +296,17 @@ def borrar_viejos(ids_esperados: list[str], avisar=lambda _t: None) -> tuple[int
     que se le mostraron al usuario: si al volver a leer ya no coinciden (se creo un punto nuevo,
     Windows borro alguno), no se borra nada. Devuelve (borradas, errores)."""
     if not sistema.es_admin():
-        raise PermissionError("Para borrar puntos de restauración hay que abrir NightkeeperPC como "
+        raise PermissionError("Borrar puntos de restauración requiere ejecutar NightkeeperPC como "
                               "administrador.")
     actual = leer()
     plan = actual.viejas
     if not plan or {i.id.lower() for i in plan} != {i.lower() for i in ids_esperados}:
-        raise RuntimeError("La lista de puntos de restauración cambió desde que la viste. No se borró "
-                           "nada: vuelve a revisarla y prueba otra vez.")
+        raise RuntimeError("La lista de puntos de restauración cambió desde la última lectura. "
+                           "No se borró nada.")
     borradas, errores = 0, []
     for n, inst in enumerate(plan, 1):
         if not _ID.match(inst.id):          # nunca deberia pasar: plan_borrado ya filtra
-            errores.append(f"{inst.id}: identificador raro, no se tocó.")
+            errores.append(f"{inst.id}: identificador no válido, no se tocó.")
             continue
         avisar(f"Borrando punto viejo {n} de {len(plan)}…")
         try:
@@ -320,13 +320,13 @@ def borrar_viejos(ids_esperados: list[str], avisar=lambda _t: None) -> tuple[int
 
 # ---------------------------------------------------------------- textos para la ventana
 def texto_espacio(e: Estado) -> str:
-    """«Ocupan 6.6 GB de los 10.0 GB que Windows les deja usar.»"""
+    """«Ocupan 6.6 GB de un máximo de 10.0 GB.»"""
     if e.error_espacio and not e.usado:
         return "No se pudo leer cuánto espacio ocupan."
     usado = sistema.tamano_legible(e.usado)
     if e.maximo <= 0 or e.maximo >= 2**62:          # sin tope (vssadmin dice «UNBOUNDED»)
         return f"Ocupan {usado} del disco (sin tope)."
-    return f"Ocupan {usado} de los {sistema.tamano_legible(e.maximo)} que Windows les deja usar."
+    return f"Ocupan {usado} de un máximo de {sistema.tamano_legible(e.maximo)}."
 
 
 def texto_cantidad(n: int) -> str:
@@ -347,5 +347,4 @@ def texto_confirmar_borrado(e: Estado) -> str:
     queda = e.mas_reciente
     conserva = (f"Se conserva solo el más reciente: «{queda.descripcion}», del {queda.fecha_texto}."
                 if queda else "Se conserva solo la instantánea más reciente.")
-    return (f"Se borrarán {que}.\n\n{conserva}\n\nYa no podrás volver a las fechas borradas. "
-            "Esto no se puede deshacer.\n\n¿Borrarlos?")
+    return (f"Se borrarán {que}.\n\n{conserva}\n\nEsto no se puede deshacer.\n\n¿Borrarlos?")

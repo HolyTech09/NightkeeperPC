@@ -94,7 +94,7 @@ def bajar(datos: dict, avisar=lambda _: None) -> Path:
     if not url.startswith("https://github.com/HolyTech09/NightkeeperPC/releases/download/"):
         raise RuntimeError("El enlace del instalador no es del repositorio de NightkeeperPC.")
     if not se_puede_verificar(datos):
-        raise RuntimeError("GitHub no dio la huella (SHA-256) del instalador; no se puede revisar.")
+        raise RuntimeError("GitHub no publicó el SHA-256 del instalador. No se puede verificar.")
     carpeta = Path(tempfile.mkdtemp(prefix="NightkeeperPC-"))
     destino = carpeta / re.sub(r"[^\w.\- ]", "_", datos.get("nombre") or "Instalar.exe")
     req = urllib.request.Request(url, headers={"User-Agent": "NightkeeperPC"})
@@ -107,15 +107,15 @@ def bajar(datos: dict, avisar=lambda _: None) -> Path:
                 huella.update(bloque)
                 hecho += len(bloque)
                 if total:
-                    avisar(f"Bajando NightkeeperPC {datos['version']}… {hecho * 100 // total} %")
+                    avisar(f"Descargando NightkeeperPC {datos['version']}… {hecho * 100 // total} %")
     except BaseException:
         destino.unlink(missing_ok=True)      # no dejar un instalador a medias
         raise
     if datos.get("tamano") and hecho != datos["tamano"]:
         destino.unlink(missing_ok=True)
-        raise RuntimeError("La descarga quedó incompleta. Inténtalo otra vez.")
+        raise RuntimeError("Descarga incompleta. Inténtalo otra vez.")
     if huella.hexdigest() != datos["sha256"]:
         destino.unlink(missing_ok=True)
-        raise RuntimeError("El instalador bajado no coincide con el de GitHub (SHA-256 distinto). "
-                           "No se abrió. Inténtalo otra vez.")
+        raise RuntimeError("El instalador descargado no coincide con el de GitHub (SHA-256 distinto). "
+                           "No se abrió.")
     return destino
