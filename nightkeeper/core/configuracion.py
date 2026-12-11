@@ -106,7 +106,7 @@ def importar(origen: Path) -> list[str]:
         hecho.append("Perfiles de rendimiento importados.")
     if isinstance(datos.get("actualizador"), dict):
         actualizador.guardar_politicas({**actualizador.POLITICAS, **datos["actualizador"]})
-        hecho.append("Reglas para actualizar importadas.")
+        hecho.append("Excluidos y automático de Actualizar programas importados.")
     if isinstance(datos.get("no_actualizar"), dict) and datos["no_actualizar"]:
         historial.conservar([(k, v.get("texto", k) if isinstance(v, dict) else k, "Actualizar programas")
                              for k, v in datos["no_actualizar"].items()])

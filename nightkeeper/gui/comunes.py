@@ -1,5 +1,6 @@
 """Piezas compartidas por las paginas: trabajos en segundo plano, tablas, avisos y los componentes
-del tema «Bento amable» (Tarjeta, Cifra, MosaicoIcono, Cabecera, EstadoVacio, FilaLista, Lista)."""
+del tema «Bento amable» (Tarjeta, Cifra, MosaicoIcono, Cabecera, Veredicto, EstadoVacio, FilaLista,
+Lista)."""
 from __future__ import annotations
 
 import threading
@@ -583,6 +584,56 @@ class Cabecera(QFrame):
                 w.setText("")
                 w.hide()
             self._separar()
+
+
+class _Punto(QWidget):
+    """Punto de 8 px del color de estado de su Veredicto (leido de `tema` al pintar)."""
+
+    def __init__(self, padre: "Veredicto"):
+        super().__init__(padre)
+        self.setFixedSize(8, 8)
+        self.veredicto = padre
+
+    def paintEvent(self, _):
+        from . import tema
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(getattr(tema, Veredicto.NIVELES.get(self.veredicto.nivel, "DESHABILITADO"))))
+        p.drawEllipse(QRectF(0.5, 0.5, 7, 7))
+
+
+class Veredicto(QWidget):
+    """Punto de color y una linea de contexto, para que una cifra diga si esta bien o no:
+    «● 350,8 GB libres de 476 · Bien». `nivel`: «bien» (verde), «atencion» (ambar), «mal» (rojo) o
+    «» (gris: sin revisar). `poner(nivel, texto)` lo cambia; sin texto se esconde entero. Los colores
+    salen de `tema` al pintar, asi que siguen al modo claro u oscuro sin hacer nada."""
+    NIVELES = {"bien": "OK", "atencion": "AVISO", "mal": "ERROR", "": "DESHABILITADO"}
+
+    def __init__(self, nivel: str = "", texto: str = "", padre: QWidget | None = None):
+        super().__init__(padre)
+        self.nivel = ""
+        fila = QHBoxLayout(self)
+        fila.setContentsMargins(0, 0, 0, 0)
+        fila.setSpacing(6)
+        self.punto = _Punto(self)
+        fila.addWidget(self.punto, 0, Qt.AlignVCenter)
+        self.texto = QLabel()
+        self.texto.setObjectName("caption")
+        self.texto.setMinimumWidth(10)
+        self.texto.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        fila.addWidget(self.texto, 1)
+        self.poner(nivel, texto)
+
+    def poner(self, nivel: str, texto: str) -> None:
+        if nivel not in self.NIVELES:
+            raise ValueError(f"nivel desconocido: {nivel!r}")
+        self.nivel = nivel
+        self.texto.setText(texto)
+        self.setToolTip(texto)
+        self.setAccessibleName(texto)
+        self.setVisible(bool(texto))
+        self.punto.update()
 
 
 class EstadoVacio(QWidget):

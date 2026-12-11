@@ -155,7 +155,7 @@ def texto(c: dict) -> str:
     if act is not None:
         lineas += ["", "ACTUALIZAR PROGRAMAS"]
         if not act:
-            lineas.append("  Desactivado (Actualizar programas > Reglas).")
+            lineas.append("  Desactivado (Actualizar programas > Excluidos y automático).")
         elif act.get("pospuesta"):
             lineas.append(f"  Pospuesto: {act['pospuesta']}.")
         else:

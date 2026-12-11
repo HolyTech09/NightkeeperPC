@@ -442,6 +442,9 @@ _TITULOS = {
 
 class PaginaHerramientas(Pagina):
     ir_a = Signal(str)          # nombre de otra seccion a la que llevar (p. ej. «Espacio en disco»)
+    # cambio algo de la proteccion (puntos de restauracion o revision de discos) despues de la
+    # primera lectura: el Panel vuelve a leer su ficha «Protección»
+    proteccion_cambio = Signal()
 
     def _mostrar_tema(self, pref: str, _modo: str = "") -> None:
         """El selector de la barra de titulo cambio el tema: el combo dice lo mismo."""
@@ -700,6 +703,7 @@ class PaginaHerramientas(Pagina):
         arriba = QHBoxLayout()
         arriba.setSpacing(10)
         rotulo = _texto("Puntos de restauración", "rotulo")
+        rotulo.setWordWrap(False)       # con ajuste, la fila lo partia en dos lineas sobrando espacio
         rotulo.setToolTip("Copias del estado de Windows para volver atrás si algo falla. Tus documentos "
                           "no se tocan.")
         arriba.addWidget(rotulo, 0, Qt.AlignVCenter)
@@ -752,6 +756,10 @@ class PaginaHerramientas(Pagina):
 
     def resumen_restauracion(self, e: rest.Estado | None, fallo: str = ""):
         """La cifra protagonista: cuántos puntos de restauración hay (o por qué no se sabe)."""
+        if e is not None:
+            if getattr(self, "_restauracion_resumida", False):   # la primera lectura no cambia nada
+                self.proteccion_cambio.emit()
+            self._restauracion_resumida = True
         self.hero_pastilla.hide()
         self.b_ver_puntos.setText("Activar la protección" if e is not None and e.protegido is False
                                   else "Ver puntos")
@@ -1383,6 +1391,7 @@ class PaginaHerramientas(Pagina):
         self.libre("")
         if lista:
             self._poner_salud([d.nombre for d in lista if d.alerta])
+            self.proteccion_cambio.emit()
 
     def chkdsk(self):
         self._tarea_log("Buscando errores en los discos…", arreglos.revisar_volumenes,

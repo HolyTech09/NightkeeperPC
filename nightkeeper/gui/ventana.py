@@ -4,8 +4,9 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import (QAction, QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen,
+                           QShortcut)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel,
                                QMainWindow, QMenu, QPushButton, QScrollArea, QStackedWidget,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
@@ -15,14 +16,46 @@ from . import efectos, modo, tema
 from .comunes import en_fondo, preguntar, tareas_ocupadas, teclado
 from .pagina_panel import PaginaPanel
 
-# (titulo, clave). Al abrir solo se crea el Panel; las demas se importan y se crean una por una
-# despues del primer pintado (ver VentanaPrincipal._crear_siguiente), o en el momento si alguien
-# las pide antes: la ventana aparece sin esperar a las 11 paginas.
-SECCIONES = [("Panel", "panel"), ("Limpieza", "limpieza"), ("Espacio en disco", "espacio"),
-             ("Rendimiento", "rendimiento"), ("Desinstalador", "desinstalador"),
-             ("Actualizar programas", "actualizar"), ("Drivers", "drivers"),
-             ("Inicio de Windows", "inicio"), ("Privacidad", "privacidad"),
-             ("Herramientas", "herramientas"), ("Mi equipo", "equipo")]
+# Riel en grupos (separados por un hueco) en el orden de la tarea: primero liberar espacio, luego que
+# arranque y vaya mas rapido, luego tenerla al dia, y al final lo que se configura una vez. Cada
+# entrada: (titulo, clave). Las claves no cambian aunque cambie el titulo («desinstalador» se llama
+# «Programas»). «Mi equipo» va anclado abajo (como «Configuracion» en Windows 11).
+GRUPOS: list[list[tuple[str, str]]] = [
+    [("Panel", "panel")],
+    [("Limpieza", "limpieza"), ("Espacio en disco", "espacio"), ("Programas", "desinstalador")],
+    [("Al iniciar Windows", "inicio"), ("Rendimiento", "rendimiento")],
+    [("Actualizar programas", "actualizar"), ("Drivers", "drivers")],
+    [("Privacidad", "privacidad"), ("Herramientas", "herramientas")],
+]
+ABAJO: tuple[str, str] = ("Mi equipo", "equipo")
+# Al abrir solo se crea el Panel; las demas se importan y se crean una por una despues del primer
+# pintado (ver VentanaPrincipal._crear_siguiente), o en el momento si alguien las pide antes: la
+# ventana aparece sin esperar a las 11 paginas. El indice de SECCIONES es el de la pila y el boton.
+SECCIONES: list[tuple[str, str]] = [s for g in GRUPOS for s in g] + [ABAJO]
+# donde empieza un grupo nuevo (lleva hueco antes); el primero no
+INICIO_DE_GRUPO = {g[0][1] for g in GRUPOS[1:]}
+# nombre bajo el icono (corto: cabe en el riel)
+CORTOS = {"panel": "Panel", "limpieza": "Limpiar", "espacio": "Espacio", "desinstalador": "Programas",
+          "inicio": "Arranque", "rendimiento": "Velocidad", "actualizar": "Actualizar",
+          "drivers": "Drivers", "privacidad": "Privacidad", "herramientas": "Herramientas",
+          "equipo": "Mi PC"}
+# segunda linea del tooltip: que hay dentro, con el termino tecnico si lo hay
+AYUDAS = {"panel": "Resumen del estado de tu PC",
+          "limpieza": "Archivos temporales y basura",
+          "espacio": "Qué ocupa lugar en tus discos",
+          "desinstalador": "Quitar programas y sus restos (desinstalador)",
+          "inicio": "Programas que se abren solos al encender",
+          "rendimiento": "Perfiles y memoria RAM",
+          "actualizar": "Versiones nuevas de tus programas (winget)",
+          "drivers": "Controladores del hardware",
+          "privacidad": "Anuncios, sugerencias y envío de datos de Windows",
+          "herramientas": "Reparaciones, discos y puntos de restauración",
+          "equipo": "Ficha técnica del hardware y de Windows"}
+# nombres de antes, que otras paginas todavia piden con ir_a_nombre
+ALIAS = {"Desinstalador": "desinstalador", "Inicio de Windows": "inicio",
+         "Programas al iniciar": "inicio"}
+# atajo propio (ademas de Ctrl+1..9 y Ctrl+0 en el orden del riel)
+ATAJOS_PROPIOS = {"equipo": "E"}
 # rendimiento primero: arranca la vigilancia y la liberacion automatica de RAM
 ORDEN_DE_CREACION = ["rendimiento"] + [c for _, c in SECCIONES if c != "rendimiento"]
 
@@ -68,6 +101,22 @@ BORDE_REDIMENSION = 6
 # 1366x768 al 125 % deja unos 1092x566 utiles (sin la barra de tareas): la ventana minima cabe ahi
 MINIMO = (1060, 560)
 INACTIVO_MAX = 120          # segundos sin tocar la PC: despues no se avisa (nadie lo veria)
+
+
+def indice_de(nombre: str) -> int | None:
+    """Indice en SECCIONES de una seccion pedida por su titulo («Programas»), su clave
+    («desinstalador»), su nombre corto («Arranque») o un nombre de antes («Desinstalador»)."""
+    clave = ALIAS.get(nombre, nombre)
+    for i, (titulo, c) in enumerate(SECCIONES):
+        if clave in (titulo, c, CORTOS.get(c)):
+            return i
+    return None
+
+
+def tecla_de(indice: int) -> str:
+    """Tecla del atajo Ctrl+tecla de la seccion `indice` de SECCIONES ("" si no tiene)."""
+    clave = SECCIONES[indice][1]
+    return ATAJOS_PROPIOS.get(clave) or atajo(indice)
 
 
 def atajo(indice: int) -> str:
@@ -179,12 +228,13 @@ class BarraTitulo(QWidget):
                             "y ábrelo con clic derecho > Ejecutar como administrador.")
             c.addWidget(aviso, 0, Qt.AlignVCenter)
             c.addSpacing(8)
-        self.b_datos = QPushButton(" Respaldos y bitácoras")
+        self.b_datos = QPushButton(" Respaldos e historial")
         self.b_datos.setObjectName("botonBarra")
         self.b_datos.setIcon(efectos.icono("carpeta", tema.SECUNDARIO, 16))
         self.b_datos.setCursor(Qt.PointingHandCursor)
         self.b_datos.setFocusPolicy(Qt.TabFocus)
-        self.b_datos.setToolTip(f"Copias de seguridad e historial de NightkeeperPC:\n{sistema.carpeta_datos()}"
+        self.b_datos.setToolTip(f"Abre la carpeta con las copias de seguridad y el historial de lo que hizo "
+                                f"NightkeeperPC:\n{sistema.carpeta_datos()}"
                                 f"\nCopias de los drivers: {sistema.carpeta_respaldos_pesados(crear=False)}")
         self.b_datos.clicked.connect(lambda: sistema.abrir_en_explorador(sistema.carpeta_datos()))
         c.addWidget(self.b_datos, 0, Qt.AlignVCenter)
@@ -323,27 +373,100 @@ class Raiz(efectos.Fondo):
             self.ventana.windowHandle().startSystemResize(o)
 
 
+class BotonRiel(QPushButton):
+    """Boton del riel: icono y, debajo, el nombre corto de la seccion («Limpiar», «Mi PC»). Se pinta
+    solo, con los colores de `tema` al pintar: marcado = tinte del acento con icono y letra del
+    acento; con el raton encima, el gris de los botones planos; con el teclado, aro del acento."""
+
+    def __init__(self, corto: str):
+        super().__init__()
+        self.setObjectName("nav")
+        self.corto = corto
+        self.letra = 11                  # px del nombre; el Riel la pone igual en todos
+        self._fuente: QFont | None = None
+        self.setAttribute(Qt.WA_Hover)
+
+    def poner_letra(self, px: int) -> None:
+        if px != self.letra:
+            self.letra, self._fuente = px, None
+            self.update()
+
+    def fuente(self) -> QFont:
+        if self._fuente is None:
+            self._fuente = tema.fuente(self.letra)
+        return self._fuente
+
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        self.update()
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        marcado = self.isChecked()
+        fondo = tema.ACENTO_TINTE if marcado else tema.HOVER_NEUTRO if self.underMouse() else ""
+        if fondo:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(fondo))
+            p.drawRoundedRect(r, 12, 12)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(tema.ACENTO), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 11, 11)
+        lado = self.iconSize().width()
+        f = self.fuente()
+        alto_letra = QFontMetrics(f).height()
+        hueco = 2 if self.height() < 48 else 3
+        y = round((self.height() - lado - hueco - alto_letra) / 2)
+        self.icon().paint(p, QRect((self.width() - lado) // 2, y, lado, lado), Qt.AlignCenter,
+                          QIcon.Normal, QIcon.On if marcado else QIcon.Off)
+        p.setFont(f)
+        p.setPen(QColor(tema.ACENTO_HOVER if marcado else tema.TEXTO if self.underMouse() else tema.SECUNDARIO))
+        p.drawText(QRectF(0, y + lado + hueco, self.width(), alto_letra), Qt.AlignHCenter | Qt.AlignTop,
+                   self.corto)
+
+
 class Riel(QFrame):
-    """Riel de navegacion de 88 px: el logo arriba y un boton de 48x48 (radio 14) por seccion.
-    Marcado = tinte del acento con el icono del acento; cada boton dice su nombre en el tooltip y se
-    alcanza con Tab. En ventanas bajas los botones se achican (hasta 40 px) y, si aun asi no caben,
-    el riel se desplaza con la rueda (y solo, al llegar con Tab a uno que no se ve)."""
-    ANCHO = 88
+    """Riel de navegacion de 76 px: el logo arriba, las secciones en grupos separados por un hueco y
+    «Mi PC» anclado abajo. Cada boton lleva su icono y su nombre corto debajo; el nombre completo y
+    el atajo van en el tooltip, y se alcanza con Tab. En ventanas bajas primero se cierran los
+    huecos, luego se achican los botones (de 54 a 42 px de alto) y se esconde el logo; si aun asi no
+    caben, la lista se desplaza con la rueda (y sola, al llegar con Tab a uno que no se ve)."""
+    ANCHO = 76
+    ANCHO_BOTON = 70
+    LETRA = (11, 10)                 # px del nombre bajo el icono: normal y compacto
+    # (alto del boton, separacion entre botones, hueco entre grupos), del mas holgado al mas apretado
+    MEDIDAS = [(54, 4, 14), (54, 2, 10), (52, 2, 8), (50, 2, 6), (48, 2, 6), (46, 2, 6), (44, 2, 6),
+               (42, 2, 6)]
+    LOGO = 40 + 14                   # logo y su hueco de abajo
+    MARGEN = (18, 12)                # arriba (con logo) y abajo
+    SIN_LOGO_ARRIBA = 10
+    MIN_CON_LOGO = 46                # alto de boton por debajo del cual se esconde el logo
 
     def __init__(self):
         super().__init__()
         self.setObjectName("lateral")
         self.setFixedWidth(self.ANCHO)
         c = QVBoxLayout(self)
-        c.setContentsMargins(0, 18, 0, 12)
+        self.capa = c
+        c.setContentsMargins(0, self.MARGEN[0], 0, self.MARGEN[1])
         c.setSpacing(0)
+        self.caja_logo = QWidget()
+        self.caja_logo.setAttribute(Qt.WA_TranslucentBackground)
+        cl = QVBoxLayout(self.caja_logo)
+        cl.setContentsMargins(0, 0, 0, self.LOGO - 40)
+        cl.setSpacing(0)
         self.logo = QLabel()
         self.logo.setPixmap(efectos.pintar_logo(40))
         self.logo.setFixedSize(40, 40)
         self.logo.setToolTip("NightkeeperPC")
-        c.addWidget(self.logo, 0, Qt.AlignHCenter)
-        self.hueco_logo = c.itemAt(c.count() - 1)
-        c.addSpacing(14)
+        cl.addWidget(self.logo, 0, Qt.AlignHCenter)
+        c.addWidget(self.caja_logo)
         self.desplazar = QScrollArea()
         self.desplazar.setObjectName("rielDesplazable")
         self.desplazar.setFrameShape(QFrame.NoFrame)
@@ -356,14 +479,24 @@ class Riel(QFrame):
         interior.setAttribute(Qt.WA_TranslucentBackground)
         self.lista = QVBoxLayout(interior)
         self.lista.setContentsMargins(0, 2, 0, 2)
-        self.lista.setSpacing(6)
+        self.lista.setSpacing(0)
         self.lista.addStretch(1)
         self.desplazar.setWidget(interior)
         self.desplazar.viewport().setAutoFillBackground(False)
         interior.setAutoFillBackground(False)
         interior.setStyleSheet("QWidget#rielInterior { background: transparent; }")
         c.addWidget(self.desplazar, 1)
-        self.botones: list[QPushButton] = []
+        self.hueco_abajo = QWidget()          # separa «Mi PC» de la lista
+        self.hueco_abajo.setFixedHeight(8)
+        c.addWidget(self.hueco_abajo)
+        self.abajo = QVBoxLayout()
+        self.abajo.setContentsMargins(0, 0, 0, 0)
+        c.addLayout(self.abajo)
+        self.botones: list[BotonRiel] = []    # todos, en orden (el de abajo al final)
+        self._en_lista: list[BotonRiel] = []
+        self._separaciones: list[QWidget] = []  # una antes de cada boton de la lista menos el primero
+        self._grupo: list[bool] = []            # True si esa separacion abre un grupo nuevo
+        self.medida = self.MEDIDAS[0]
         # el alto util es el del visor: si cambia sin que cambie el riel (p. ej. al volver a aplicar
         # la hoja de estilo al cambiar de tema) los botones se vuelven a medir
         self.desplazar.viewport().installEventFilter(self)
@@ -374,14 +507,32 @@ class Riel(QFrame):
         self._acomodar()
         QTimer.singleShot(0, self._acomodar)
 
-    def agregar(self, b: QPushButton) -> None:
-        b.setFixedSize(48, 48)
+    def _preparar(self, b: BotonRiel) -> None:
+        b.setFixedSize(self.ANCHO_BOTON, self.MEDIDAS[0][0])
+        b.setIconSize(QSize(22, 22))
         b.installEventFilter(self)
-        self.lista.insertWidget(self.lista.count() - 1, b, 0, Qt.AlignHCenter)
         self.botones.append(b)
 
+    def agregar(self, b: BotonRiel, grupo_nuevo: bool = False) -> None:
+        """Agrega `b` a la lista; `grupo_nuevo`: deja antes el hueco de un grupo."""
+        self._preparar(b)
+        if self._en_lista:
+            sep = QWidget()
+            sep.setAttribute(Qt.WA_TranslucentBackground)
+            sep.setFixedHeight(1)
+            self.lista.insertWidget(self.lista.count() - 1, sep)
+            self._separaciones.append(sep)
+            self._grupo.append(grupo_nuevo)
+        self.lista.insertWidget(self.lista.count() - 1, b, 0, Qt.AlignHCenter)
+        self._en_lista.append(b)
+
+    def anclar_abajo(self, b: BotonRiel) -> None:
+        """Pone `b` al pie del riel, fuera de la lista que se desplaza."""
+        self._preparar(b)
+        self.abajo.addWidget(b, 0, Qt.AlignHCenter)
+
     def eventFilter(self, obj, e):
-        if e.type() == QEvent.FocusIn and obj in self.botones:
+        if e.type() == QEvent.FocusIn and obj in self._en_lista:
             self.desplazar.ensureWidgetVisible(obj, 0, 8)
         elif e.type() == QEvent.Resize and obj is self.desplazar.viewport():
             self._acomodar()
@@ -391,22 +542,51 @@ class Riel(QFrame):
         super().resizeEvent(e)
         self._acomodar()
 
+    def alto_lista(self, medida: tuple[int, int, int]) -> int:
+        """Alto que ocupan los botones de la lista (con sus separaciones) con `medida`."""
+        alto, sep, hueco = medida
+        return (len(self._en_lista) * alto + sum(hueco if g else sep for g in self._grupo)
+                + 4)                                   # margenes de la lista
+
+    def elegir(self, alto_riel: int) -> tuple[tuple[int, int, int], bool]:
+        """(medida, con logo) para un riel de `alto_riel` px. Se depende solo del alto del riel (no
+        del visor, que cambia al esconder el logo): asi no oscila."""
+        abajo = len(self.botones) - len(self._en_lista)
+        for logo in (True, False):
+            libre = (alto_riel - self.MARGEN[1] - (self.MARGEN[0] + self.LOGO if logo else self.SIN_LOGO_ARRIBA))
+            for m in self.MEDIDAS:
+                # con logo hasta 46 px; sin el, desde 46 (al bajar la ventana nunca crecen los botones)
+                if logo and m[0] < self.MIN_CON_LOGO:
+                    break
+                if not logo and m[0] > self.MIN_CON_LOGO:
+                    continue
+                if self.alto_lista(m) + abajo * (m[0] + self.hueco_abajo.height()) <= libre:
+                    return m, logo
+        return self.MEDIDAS[-1], False
+
     def _acomodar(self):
-        n = len(self.botones)
-        if not n:
+        if not self.botones:
             return
-        alto = self.desplazar.viewport().height() - 4
-        # 48 px y 6 de separacion si cabe; si no, se achica la separacion y luego el boton
-        esp, lado = 6, 48
-        while n * lado + (n - 1) * esp > alto and esp > 2:
-            esp -= 1
-        while n * lado + (n - 1) * esp > alto and lado > 40:
-            lado -= 1
-        self.lista.setSpacing(esp)
+        medida, logo = self.elegir(self.height())
+        self.medida = medida
+        if self.caja_logo.isHidden() == logo:
+            self.caja_logo.setVisible(logo)
+        arriba = self.MARGEN[0] if logo else self.SIN_LOGO_ARRIBA
+        if self.capa.contentsMargins().top() != arriba:
+            self.capa.setContentsMargins(0, arriba, 0, self.MARGEN[1])
+        alto, sep, hueco = medida
+        for w, g in zip(self._separaciones, self._grupo):
+            h = hueco if g else sep
+            if w.height() != h or w.minimumHeight() != h:
+                w.setFixedHeight(h)
+        letra = self.LETRA[0] if alto >= 48 else self.LETRA[1]
+        lado_icono = 22 if alto >= 50 else 20
         for b in self.botones:
-            if b.minimumSize() != QSize(lado, lado) or b.maximumSize() != QSize(lado, lado):
-                b.setFixedSize(lado, lado)
-                b.setIconSize(QSize(22 if lado >= 44 else 20, 22 if lado >= 44 else 20))
+            if b.minimumSize() != QSize(self.ANCHO_BOTON, alto) or b.maximumSize() != QSize(self.ANCHO_BOTON, alto):
+                b.setFixedSize(self.ANCHO_BOTON, alto)
+            if b.iconSize().width() != lado_icono:
+                b.setIconSize(QSize(lado_icono, lado_icono))
+            b.poner_letra(letra)
 
 
 class VentanaPrincipal(QMainWindow):
@@ -431,7 +611,7 @@ class VentanaPrincipal(QMainWindow):
         capa.setContentsMargins(1, 1, 1, 1)
         capa.setSpacing(0)
 
-        # ---------------- riel de iconos (88 px)
+        # ---------------- riel de iconos con su nombre (76 px)
         lateral = Riel()
         self.lateral = lateral
         capa.addWidget(lateral)
@@ -453,24 +633,28 @@ class VentanaPrincipal(QMainWindow):
         self._pintada = False
         grupo = QButtonGroup(self)
         self.botones: list[QPushButton] = []
-        for i, (nombre, ico) in enumerate(SECCIONES):
+        for i, (nombre, clave) in enumerate(SECCIONES):
             caja = Desplazable()
             self.pilas.addWidget(caja)
             self._cajas.append(caja)
-            self.paginas.append((nombre, ico, None))
-            b = teclado(QPushButton())
-            b.setObjectName("nav")
-            tecla = atajo(i)
-            b.setToolTip(f"{nombre} (Ctrl+{tecla})" if tecla else nombre)
+            self.paginas.append((nombre, clave, None))
+            b = teclado(BotonRiel(CORTOS.get(clave, nombre)))
+            tecla = tecla_de(i)
+            b.setToolTip((f"{nombre} (Ctrl+{tecla})" if tecla else nombre)
+                         + (f"\n{AYUDAS[clave]}" if clave in AYUDAS else ""))
             b.setAccessibleName(nombre)
+            if clave in AYUDAS:
+                b.setAccessibleDescription(AYUDAS[clave])
             b.setCheckable(True)
-            b.setProperty("seccion", ico)
-            b.setIcon(efectos.icono_doble(ico))
-            b.setIconSize(QSize(22, 22))
+            b.setProperty("seccion", clave)
+            b.setIcon(efectos.icono_doble(clave))
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=i: self.ir_a(k))
             grupo.addButton(b)
-            lateral.agregar(b)
+            if (nombre, clave) == ABAJO:
+                lateral.anclar_abajo(b)
+            else:
+                lateral.agregar(b, grupo_nuevo=clave in INICIO_DE_GRUPO)
             self.botones.append(b)
             if tecla:
                 QShortcut(QKeySequence(f"Ctrl+{tecla}"), self, lambda k=i: self.ir_a(k))
@@ -510,6 +694,12 @@ class VentanaPrincipal(QMainWindow):
         self._cajas[indice].poner(pagina)     # la caja ya esta en la ventana: un solo repulido
         if clave in ("panel", "herramientas"):
             pagina.ir_a.connect(self.ir_a_nombre)
+        if clave == "herramientas":
+            pagina.proteccion_cambio.connect(lambda: self.panel.actualizar_proteccion())
+        if clave == "actualizar":
+            pagina.buscadas.connect(lambda n, cuando: self.panel.poner_actualizaciones(n, cuando))
+            if (r := pagina.resumen()) is not None:     # la lista guardada de la ultima busqueda
+                self.panel.poner_actualizaciones(*r)
         if clave == "rendimiento" and hasattr(self, "_menu_perfiles"):
             self._llenar_perfiles(pagina)
         return pagina
@@ -550,8 +740,8 @@ class VentanaPrincipal(QMainWindow):
         self.pilas.setCurrentIndex(indice)
 
     def ir_a_nombre(self, nombre: str) -> None:
-        """Nombre de una pagina, o «Salud de los discos» / «Puntos de restauración» (Herramientas,
-        en esa tarjeta)."""
+        """Seccion por su titulo, clave, nombre corto o nombre de antes (ver indice_de), o «Salud de
+        los discos» / «Puntos de restauración» (Herramientas, en esa tarjeta)."""
         if nombre == "Salud de los discos":
             self.ir_a_salud()
             return
@@ -559,9 +749,9 @@ class VentanaPrincipal(QMainWindow):
             self.ir_a_nombre("Herramientas")
             self.herramientas.ir_a_restauracion()
             return
-        for i, (n, _, _) in enumerate(self.paginas):
-            if n == nombre:
-                self.ir_a(i)
+        i = indice_de(nombre)
+        if i is not None:
+            self.ir_a(i)
 
     def ir_a_salud(self) -> None:
         self.ir_a_nombre("Herramientas")
@@ -603,7 +793,7 @@ class VentanaPrincipal(QMainWindow):
         tipo = self.bandeja.tipo
         self.mostrar()
         if tipo == "instalacion":
-            self.ir_a_nombre("Desinstalador")
+            self.ir_a_nombre("desinstalador")
             self.desinstalador.cargar()
         elif tipo == "rendimiento":
             self.ir_a_nombre("Rendimiento")
@@ -653,7 +843,7 @@ class VentanaPrincipal(QMainWindow):
                     texto = ", ".join(nuevos[:3]) + (" y más" if len(nuevos) > 3 else "")
                     self.bandeja.avisar(
                         "instalacion", "Programas nuevos instalados" if len(nuevos) > 1
-                        else "Programa nuevo instalado", f"{texto}. Clic para abrir el Desinstalador.")
+                        else "Programa nuevo instalado", f"{texto}. Clic para verlos en Programas.")
             self._conocidos = actuales
 
         en_fondo(trabajo, listo, lambda _: None)

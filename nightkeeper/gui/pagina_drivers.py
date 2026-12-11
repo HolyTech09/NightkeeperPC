@@ -1,6 +1,7 @@
-"""Drivers «bento»: la tarjeta protagonista con cuantos drivers nuevos hay (y el boton para buscarlos)
-y, debajo, una tarjeta blanca con la lista de la vista elegida: actualizaciones, drivers instalados o
-versiones viejas."""
+"""Drivers «bento»: la tarjeta protagonista con cuantos drivers nuevos hay (y el boton para buscarlos
+en Windows Update; el Catalogo de Microsoft queda en «Opciones avanzadas») y, debajo, una tarjeta
+blanca con la lista de la vista elegida: actualizaciones, drivers instalados o versiones viejas.
+Lo poco frecuente (drivers de red en USB, respaldar y restaurar) va en el menu «Más ▾»."""
 from __future__ import annotations
 
 import time
@@ -8,21 +9,57 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QMenu, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from ..core import drivers, sistema
 from . import efectos, tema
-from .comunes import (Cifra, Pagina, Tarjeta, boton, celda, chip, en_fondo, informar, preguntar,
-                      sin_marco, tabla)
+from .comunes import (Cifra, Pagina, Tarjeta, boton, celda, chip, en_fondo, fecha_corta, informar,
+                      preguntar, sin_marco, tabla)
 
 BAJO = 700      # alto del visor por debajo del cual la pagina se compacta
 ANGOSTO = 1000  # ancho por debajo del cual se acortan los textos de los botones
+SUBTITULO = ("Si todo funciona, no necesitas tocarlos. Antes de instalar se crea un punto de "
+             "restauración.")
+AVISO_CATALOGO = ("El Catálogo de Microsoft busca cada dispositivo sin pasar por Windows Update. "
+                  "Puede ofrecer versiones más nuevas, pero también reemplazar el driver que puso "
+                  "el fabricante de tu equipo. Úsalo solo si un dispositivo falla.")
+CLAVE_ULTIMA = "drivers_ultima_busqueda"     # resumen de la ultima busqueda en preferencias.json
+KIT = "Drivers de red en USB"
 
 
 def _tam(n: int) -> str:
     """Tamaño legible con coma decimal, como se escribe en español («1,2 GB»)."""
     return sistema.tamano_legible(n).replace(".", ",")
+
+
+def leer_ultima() -> dict:
+    """Resumen de la ultima busqueda guardada ({} si nunca se busco): fecha, fuente, nuevos y
+    sin_revisar. Solo lectura de Documentos\\NightkeeperPC\\preferencias.json."""
+    try:
+        from ..core import configuracion
+        dato = configuracion.preferencias().get(CLAVE_ULTIMA)
+        return dato if isinstance(dato, dict) and dato.get("fecha") else {}
+    except Exception:       # noqa: BLE001 - sin el resumen la pagina funciona igual
+        return {}
+
+
+def guardar_ultima(resumen: dict) -> None:
+    try:
+        from ..core import configuracion
+        configuracion.guardar_preferencia(CLAVE_ULTIMA, resumen)
+    except Exception:       # noqa: BLE001
+        pass
+
+
+def texto_ultima(u: dict) -> str:
+    """«Última búsqueda: 8 dic, 21:48 · 2 drivers nuevos en Windows Update»."""
+    if not u:
+        return ""
+    n = int(u.get("nuevos") or 0)
+    fuente = "el Catálogo de Microsoft" if u.get("fuente") == "catalogo" else "Windows Update"
+    que = ("1 driver nuevo" if n == 1 else f"{n} drivers nuevos") if n else "sin drivers nuevos"
+    return f"Última búsqueda: {fecha_corta(str(u['fecha']))} · {que} en {fuente}"
 
 
 class _Vacio(QWidget):
@@ -78,7 +115,7 @@ class _Vacio(QWidget):
 
 class PaginaDrivers(Pagina):
     def __init__(self):
-        super().__init__("Drivers", "",
+        super().__init__("Drivers", SUBTITULO,
                          seccion="drivers")
         self.lista: list[drivers.Driver] = []
         self.actualizaciones: list[drivers.Actualizacion] = []
@@ -91,6 +128,7 @@ class PaginaDrivers(Pagina):
         self._nota_punto = ""            # como salio el punto de restauracion (va al informe)
         self._bajo: bool | None = None
         self._es_compacto: bool | None = None
+        self.ultima = leer_ultima()      # resumen de la ultima busqueda (de otra sesion)
 
         # ---------------------------------------------------- tarjeta protagonista
         self.heroe = Tarjeta(relleno=24)
@@ -101,7 +139,7 @@ class PaginaDrivers(Pagina):
         izq.setSpacing(4)
         self.h_titulo = QLabel("Actualizaciones de drivers")
         self.h_titulo.setObjectName("rotulo")
-        self.cifra = Cifra("—", "", tema.T_CIFRA_XL)
+        self.cifra = Cifra("", "", tema.T_CIFRA_XL)
         self.cifra.texto.setMinimumWidth(10)
         self.cifra.texto.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         izq.addWidget(self.h_titulo)
@@ -111,27 +149,43 @@ class PaginaDrivers(Pagina):
         der = QVBoxLayout()
         der.setSpacing(8)
         der.addStretch(1)
-        self.fuente = QComboBox()
-        self.fuente.addItem("Windows Update", "wu")
-        self.fuente.addItem("Catálogo de Microsoft", "catalogo")
-        self.fuente.setToolTip(
-            "Windows Update: los drivers que Windows ofrece para esta PC. Funciona aunque las "
-            "actualizaciones estén en pausa.\nCatálogo de Microsoft: busca cada dispositivo en el "
-            "sitio de Microsoft, sin pasar por Windows Update. Puede ofrecer versiones más recientes.")
-        self.fuente.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-        self.fuente.setAccessibleName("Buscar en")
         self.b_buscar = boton(self._txt_buscar, principal=True, icono="lupa")
-        self.b_buscar.setToolTip("Buscar en la fuente elegida. No se instala nada sin preguntarte.")
+        self.b_buscar.setToolTip("Busca en Windows Update los drivers que Windows ofrece para esta PC. "
+                                 "Funciona aunque las actualizaciones estén en pausa. No se instala "
+                                 "nada sin preguntarte.")
+        self.b_avanzado = boton("Opciones avanzadas ▾", fantasma=True)
+        self.b_avanzado.setCheckable(True)
+        self.b_avanzado.setToolTip("Buscar en el Catálogo de Microsoft.")
         busca = QHBoxLayout()
         busca.setSpacing(10)
-        self.etiqueta_fuente = QLabel("Buscar en")
-        self.etiqueta_fuente.setObjectName("tenue")
-        self.etiqueta_fuente.setBuddy(self.fuente)
-        busca.addWidget(self.etiqueta_fuente)
-        busca.addWidget(self.fuente)
+        busca.addWidget(self.b_avanzado)
         busca.addWidget(self.b_buscar)
         der.addLayout(busca)
         fila.addLayout(der)
+
+        # opciones avanzadas: el Catalogo, con su aviso a la vista (cerradas por defecto)
+        self.avanzado = QWidget()
+        av = QVBoxLayout(self.avanzado)
+        av.setContentsMargins(0, 8, 0, 0)
+        av.setSpacing(10)
+        linea = QFrame()
+        linea.setObjectName("separador")
+        linea.setFixedHeight(1)
+        av.addWidget(linea)
+        fila_av = QHBoxLayout()
+        fila_av.setSpacing(16)
+        self.aviso_catalogo = QLabel(AVISO_CATALOGO)
+        self.aviso_catalogo.setObjectName("tenue")
+        self.aviso_catalogo.setWordWrap(True)
+        self.aviso_catalogo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.b_catalogo = boton("Buscar en el Catálogo", icono="lupa")
+        self.b_catalogo.setToolTip("Busca cada dispositivo en el sitio de Microsoft. Los que no "
+                                   "tienes instalados vienen sin marcar.")
+        fila_av.addWidget(self.aviso_catalogo, 1)
+        fila_av.addWidget(self.b_catalogo, 0, Qt.AlignVCenter)
+        av.addLayout(fila_av)
+        self.avanzado.hide()
+        self.heroe.capa.addWidget(self.avanzado)
         self.capa.addWidget(self.heroe)
 
         # ---------------------------------------------------- vistas y herramientas
@@ -148,20 +202,26 @@ class PaginaDrivers(Pagina):
             g.addButton(c)
             barra.addWidget(c)
         barra.addStretch(1)
-        self.b_kit = boton("Kit sin internet ▾", fantasma=True)
-        self.b_kit.setToolTip("Drivers de red (Wi-Fi y cable) en una USB, para una PC que se queda "
-                              "sin internet después de formatear.")
-        menu = QMenu(self.b_kit)
-        menu.addAction("Preparar kit en una USB…", self.preparar_kit)
-        menu.addAction("Instalar kit en esta PC…", self.instalar_kit)
-        self.b_kit.clicked.connect(lambda: menu.exec(self.b_kit.mapToGlobal(self.b_kit.rect().bottomLeft())))
-        self.b_respaldar = boton("Respaldar drivers", fantasma=True, icono="carpeta")
-        self.b_restaurar = boton("Restaurar respaldo", fantasma=True, icono="historial")
-        self.b_respaldar.setToolTip("Guardar una copia de los drivers instalados en una carpeta, para reinstalarlos "
-                                    "después de formatear.")
-        self.b_restaurar.setToolTip("Reinstalar los drivers de una copia guardada antes.")
-        for b in (self.b_kit, self.b_respaldar, self.b_restaurar):
-            barra.addWidget(b)
+        # lo poco frecuente va junto en «Más ▾»: drivers de red en USB, respaldar y restaurar
+        self.b_mas = boton("Más ▾", fantasma=True)
+        self.b_mas.setToolTip("Drivers de red en USB, respaldar y restaurar drivers.")
+        self.menu_mas = QMenu(self.b_mas)
+        self.menu_mas.setToolTipsVisible(True)
+        self.menu_kit = self.menu_mas.addMenu(KIT)
+        self.menu_kit.setToolTipsVisible(True)
+        self.menu_kit.setToolTip("Drivers de red (Wi-Fi y cable) en una USB, para una PC que se "
+                                 "queda sin internet después de formatear.")
+        self.a_preparar_kit = self.menu_kit.addAction("Preparar en una USB…", self.preparar_kit)
+        self.a_instalar_kit = self.menu_kit.addAction("Instalar en esta PC…", self.instalar_kit)
+        self.menu_mas.addSeparator()
+        self.a_respaldar = self.menu_mas.addAction("Respaldar drivers…", self.respaldar)
+        self.a_restaurar = self.menu_mas.addAction("Restaurar un respaldo…", self.restaurar)
+        self.a_respaldar.setToolTip("Guardar una copia de los drivers instalados en una carpeta, para "
+                                    "reinstalarlos después de formatear.")
+        self.a_restaurar.setToolTip("Reinstalar los drivers de una copia guardada antes.")
+        self.b_mas.clicked.connect(
+            lambda: self.menu_mas.exec(self.b_mas.mapToGlobal(self.b_mas.rect().bottomLeft())))
+        barra.addWidget(self.b_mas)
         self.capa.addLayout(barra)
 
         # ---------------------------------------------------- la lista (tarjeta blanca)
@@ -220,15 +280,17 @@ class PaginaDrivers(Pagina):
         self.c_viejos.toggled.connect(lambda si: si and self._cambiar_vista(2))
         self.b_quitar.clicked.connect(self.quitar_viejos)
         self.ocultar_ms.toggled.connect(lambda _: self._llenar_instalados())
-        self.b_buscar.clicked.connect(self.buscar)
+        self.b_buscar.clicked.connect(lambda: self.buscar("wu"))
+        self.b_catalogo.clicked.connect(lambda: self.buscar("catalogo"))
+        self.b_avanzado.toggled.connect(self._ver_avanzado)
         self.b_instalar.clicked.connect(self.instalar)
-        self.b_respaldar.clicked.connect(self.respaldar)
-        self.b_restaurar.clicked.connect(self.restaurar)
-        self.fuente.currentIndexChanged.connect(lambda _: self._cambio_fuente())
 
         if not sistema.es_admin():
-            for b in (self.b_instalar, self.b_respaldar, self.b_restaurar, self.b_quitar):
-                b.setToolTip("Abre NightkeeperPC como administrador para usar esto.")
+            admin = "Abre NightkeeperPC como administrador para usar esto."
+            for b in (self.b_instalar, self.b_quitar):
+                b.setToolTip(admin)
+            for a in (self.a_respaldar, self.a_restaurar):
+                a.setToolTip(admin)
 
         # datos clave de la cabecera (se llenan cuando la pagina ya tiene los datos)
         self.cabecera.dato("dispositivos", "—", "Dispositivos", color=tema.APAGADO,
@@ -264,16 +326,11 @@ class PaginaDrivers(Pagina):
     def _compactar(self, si: bool):
         """En la ventana angosta se acortan textos para que todo quepa sin cortarse."""
         textos = ((self.c_inst, "Drivers instalados", "Instalados"),
-                  (self.b_kit, "Kit sin internet ▾", "Kit sin red ▾"),
-                  (self.b_respaldar, "Respaldar drivers", "Respaldar"),
-                  (self.b_restaurar, "Restaurar respaldo", "Restaurar"),
                   (self.b_buscar, "Buscar drivers nuevos", "Buscar"))
         for w, largo, corto in textos:
             w.setText(corto if si else largo)
         self._txt_buscar = "Buscar" if si else "Buscar drivers nuevos"
-        if not self.actualizaciones and not self.vacio_act.isHidden():
-            self._aviso_busqueda()      # el aviso nombra el boton con su texto actual
-        self.etiqueta_fuente.setVisible(not si)
+        self._texto_avanzado()
 
     def _acomodar_alto(self):
         """En ventanas bajas la tarjeta protagonista se encoge para dejarle sitio a la lista. Se mira
@@ -303,46 +360,55 @@ class PaginaDrivers(Pagina):
         self.estado.setVisible(bool(texto))     # sin nada que decir no ocupa lugar
 
     # ------------------------------------------------------------ tarjeta protagonista y avisos
+    def _poner_cifra(self, valor: str, texto: str, color: str = ""):
+        """La cifra grande solo cuando hay un resultado; sin el, queda solo la linea discreta."""
+        self.cifra.poner(valor, texto, color=color)
+        self.cifra.valor.setVisible(bool(valor))
+
     def _pintar_heroe(self):
-        """La cifra protagonista: cuantos drivers nuevos hay en la ultima busqueda."""
-        fuente = self._nombre_fuente(self._buscado_en if self.buscado else None)
+        """La cifra protagonista: cuantos drivers nuevos hay en la ultima busqueda. Antes de buscar
+        no hay cifra gigante: una linea con la ultima busqueda guardada o con lo que tarda."""
+        fuente = self._nombre_fuente(self._buscado_en)
         if self.buscando:
-            self.cifra.poner("Buscando…", f"En {self._nombre_fuente()} · de 30 segundos a 3 minutos",
-                             color=tema.APAGADO)
+            self._poner_cifra("", f"Buscando en {fuente}… Tarda de 30 segundos a 3 minutos.")
             return
         n = len(self.actualizaciones)
         if n:
             peso = sum(a.tamano for a in self.actualizaciones)
-            self.cifra.poner("1 driver nuevo" if n == 1 else f"{n} drivers nuevos",
-                             f"En {fuente}"
-                             + (f" · {_tam(peso)} en total" if peso else "")
-                             + (f" · {len(self._sin_revisar)} sin revisar" if self._sin_revisar else ""),
-                             color="")
+            self._poner_cifra("1 driver nuevo" if n == 1 else f"{n} drivers nuevos",
+                              f"En {fuente}"
+                              + (f" · {_tam(peso)} en total" if peso else "")
+                              + (f" · {len(self._sin_revisar)} sin revisar" if self._sin_revisar else ""))
         elif self.buscado and self._sin_revisar:
-            self.cifra.poner("0 drivers nuevos", f"{len(self._sin_revisar)} dispositivos sin revisar",
-                             color="")
+            self._poner_cifra("0 drivers nuevos", f"{len(self._sin_revisar)} dispositivos sin revisar")
         elif self.buscado:
-            self.cifra.poner("Al día", f"Sin versiones nuevas en {fuente}",
-                             color=tema.VERDE)
+            self._poner_cifra("Al día", f"Sin versiones nuevas en {fuente}", color=tema.VERDE)
+        elif self.ultima:
+            self._poner_cifra("", texto_ultima(self.ultima) + ". Busca otra vez para ver la lista.")
         else:
-            self.cifra.poner("Sin buscar", "",
-                             color=tema.APAGADO)
+            self._poner_cifra("", "Windows Update revisa si hay drivers nuevos para esta PC. Tarda "
+                                  "de 30 segundos a 3 minutos.")
 
-    def _cambio_fuente(self):
-        if not self.actualizaciones:
-            # sin resultados en pantalla: la busqueda anterior solo vale para su propia fuente
-            self.buscado = self.buscado and self.fuente.currentData() == self._buscado_en
-            self._aviso_busqueda()
-            self._contar()
-            self._pintar_heroe()
+    def _ver_avanzado(self, si: bool):
+        self.avanzado.setVisible(si)
+        self._texto_avanzado()
+
+    def _texto_avanzado(self):
+        corto = bool(self._es_compacto)
+        base = "Avanzado" if corto else "Opciones avanzadas"
+        self.b_avanzado.setText(f"{base} {'▴' if self.b_avanzado.isChecked() else '▾'}")
 
     def _aviso_busqueda(self, al_dia: bool | None = None):
         if self.buscado if al_dia is None else al_dia:
-            otra = self._nombre_fuente("wu" if self._buscado_en == "catalogo" else "catalogo")
-            self.vacio_act.poner("Drivers al día", f"{otra[0].upper()}{otra[1:]} puede tener otras versiones.")
+            if self._buscado_en == "catalogo":
+                self.vacio_act.poner("Drivers al día", "Windows Update puede tener otras versiones.")
+            else:
+                self.vacio_act.poner("Drivers al día", "Si un dispositivo falla, prueba en Opciones "
+                                     "avanzadas con el Catálogo de Microsoft.")
         else:
-            self.vacio_act.poner("Sin buscar",
-                                 f"Buscar en {self._nombre_fuente()} tarda de 30 segundos a 3 minutos.")
+            # la linea de arriba ya dice que hay que buscar y cuanto tarda: aqui solo que aparecen
+            self.vacio_act.poner("Drivers nuevos", "Aparecen aquí después de buscar. No se instala "
+                                 "nada sin preguntarte.")
 
     def _cambiar_vista(self, vista: int):
         self.pilas.setCurrentIndex(vista)
@@ -364,8 +430,7 @@ class PaginaDrivers(Pagina):
             self._contar_viejos()
 
     def _bloquear(self, si: bool):
-        for w in (self.b_buscar, self.b_respaldar, self.b_restaurar, self.c_act, self.c_inst,
-                  self.c_viejos, self.b_kit, self.fuente):
+        for w in (self.b_buscar, self.b_catalogo, self.c_act, self.c_inst, self.c_viejos, self.b_mas):
             w.setEnabled(not si)
         self.b_instalar.setEnabled(not si and bool(self._marcadas()))
         self.b_quitar.setEnabled(not si and bool(self._viejos_marcados()) and sistema.es_admin())
@@ -438,7 +503,7 @@ class PaginaDrivers(Pagina):
                 f"Se borrarán {len(m)} copias viejas de drivers que ningún dispositivo usa "
                 f"({_tam(sum(p.tamano for p in m))}). Antes se guarda una copia de cada una en "
                 "la carpeta de respaldos de NightkeeperPC («Drivers quitados»); se pueden "
-                "reinstalar con «Restaurar respaldo».", si="Quitar", peligro=True):
+                "reinstalar con Más > «Restaurar un respaldo».", si="Quitar", peligro=True):
             return
         self._bloquear(True)
         self.ocupado("Preparando…")
@@ -516,13 +581,14 @@ class PaginaDrivers(Pagina):
 
     # ------------------------------------------------------------ actualizaciones
     def _nombre_fuente(self, clave: str | None = None) -> str:
-        clave = clave or self.fuente.currentData()
+        clave = clave or self._buscado_en
         return "el Catálogo de Microsoft" if clave == "catalogo" else "Windows Update"
 
-    def buscar(self):
+    def buscar(self, fuente: str = "wu"):
+        """fuente: «wu» (Windows Update, el boton principal) o «catalogo» (Opciones avanzadas)."""
         self._bloquear(True)
         self.ocupado("Preparando…")
-        self._buscado_en = self.fuente.currentData()
+        self._buscado_en = "catalogo" if fuente == "catalogo" else "wu"
         self.buscando = True
         self._pintar_heroe()
         if not self.actualizaciones:
@@ -544,6 +610,9 @@ class PaginaDrivers(Pagina):
         self.actualizaciones = lista
         self.buscado = True
         self.buscando = False
+        self.ultima = {"fecha": time.strftime("%Y-%m-%d %H:%M"), "fuente": self._buscado_en,
+                       "nuevos": len(lista), "sin_revisar": len(self._sin_revisar)}
+        guardar_ultima(self.ultima)
         t = self.t_act
         t.blockSignals(True)
         t.clearContents()
@@ -673,16 +742,16 @@ class PaginaDrivers(Pagina):
             texto += "\n\nFalta reiniciar la PC para terminar."
         informar(self, "Drivers", texto,
                  error=not r.instaladas and not almacen and bool(r.fallidas))
-        self.buscar()
+        self.buscar(self._buscado_en)
 
-    # ------------------------------------------------------------ kit sin internet
+    # ------------------------------------------------------------ drivers de red en USB
     def preparar_kit(self):
         from ..core import kit_red
         base = QFileDialog.getExistingDirectory(
-            self, "Carpeta del kit (raíz de la USB, junto al instalador)",
+            self, "Carpeta para los drivers de red (raíz de la USB, junto al instalador)",
             str(sistema.carpeta_datos()))
         if not base or not preguntar(
-                self, "Kit sin internet",
+                self, KIT,
                 f"Se descargarán del Catálogo de Microsoft los drivers de unos "
                 f"{len(kit_red.CHIPS)} modelos comunes de tarjeta de red, Wi-Fi y de cable (Intel, "
                 "Realtek, MediaTek, Qualcomm, Broadcom y adaptadores USB), más los de esta PC. "
@@ -699,13 +768,13 @@ class PaginaDrivers(Pagina):
         from ..core import kit_red
         m, carpeta = r
         self._bloquear(False)
-        self.libre("Kit listo.")
+        self.libre("Drivers de red listos en la USB.")
         chips = sum(len(p["chips"]) for p in m["paquetes"])
-        informar(self, "Kit sin internet",
+        informar(self, KIT,
                  f"{len(m['paquetes'])} paquetes para {chips} modelos de tarjeta de red "
                  f"({_tam(kit_red.tamano(carpeta))}).\n\nEn la PC sin internet: copia el instalador "
                  "de NightkeeperPC junto a la carpeta «Drivers de red» y los drivers se instalan con "
-                 "el programa. También desde Drivers > Kit sin internet > Instalar kit en esta PC."
+                 f"el programa. También desde Drivers > Más > {KIT} > Instalar en esta PC."
                  + (f"\n\n{len(m['sin_driver'])} modelos no tienen driver en el Catálogo "
                     "(lista en kit.json)."
                     if m["sin_driver"] else ""))
@@ -713,18 +782,18 @@ class PaginaDrivers(Pagina):
 
     def instalar_kit(self):
         from ..core import kit_red
-        carpeta = QFileDialog.getExistingDirectory(self, "Carpeta «Drivers de red» del kit",
+        carpeta = QFileDialog.getExistingDirectory(self, "Carpeta «Drivers de red» de la USB",
                                                    str(sistema.carpeta_datos()))
         if not carpeta:
             return
         c = Path(carpeta)
         if not any(c.glob("*.cab")) and not any((c / kit_red.CARPETA).glob("*.cab")):
-            informar(self, "Kit sin internet", "Esa carpeta no tiene un kit de drivers de red.", error=True)
+            informar(self, KIT, "Esa carpeta no tiene drivers de red preparados con NightkeeperPC.", error=True)
             return
         self._bloquear(True)
         self.ocupado("Instalando…")
         en_fondo(lambda avisar: kit_red.instalar(c, avisar),
-                 lambda t: (self._bloquear(False), self.libre(""), informar(self, "Kit sin internet", t)),
+                 lambda t: (self._bloquear(False), self.libre(""), informar(self, KIT, t)),
                  self._fallo, lambda t: self.estado.setText(t), ocupado="Instalación del kit de red")
 
     # ------------------------------------------------------------ respaldo

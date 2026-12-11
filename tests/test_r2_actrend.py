@@ -68,6 +68,9 @@ def pagina(app, monkeypatch):
     from nightkeeper.gui import pagina_actualizar
     avisos = []
     monkeypatch.setattr(pagina_actualizar, "informar", lambda *a, **k: avisos.append(a))
+    # sin lista guardada ni escritura en Documentos\NightkeeperPC
+    monkeypatch.setattr(pagina_actualizar, "leer_ultima", lambda: ("", []))
+    monkeypatch.setattr(pagina_actualizar, "guardar_ultima", lambda *a: None)
     p = pagina_actualizar.PaginaActualizar()
     lista = [actualizador.Actualizacion("Uno", "id.1", "1.0", "1.5"),
              actualizador.Actualizacion("Dos", "id.2", "2.3", "3.0"),
@@ -82,6 +85,8 @@ def test_no_llama_a_winget_al_mostrarse(app, monkeypatch):
     from nightkeeper.core import actualizador
     monkeypatch.setattr(actualizador, "disponible", lambda: True)
     monkeypatch.setattr(actualizador, "buscar", lambda: pytest.fail("no debia buscar solo"))
+    from nightkeeper.gui import pagina_actualizar
+    monkeypatch.setattr(pagina_actualizar, "leer_ultima", lambda: ("", []))   # sin lista guardada
     from nightkeeper.gui.pagina_actualizar import PaginaActualizar
     p = PaginaActualizar()
     p.show()
@@ -143,33 +148,67 @@ def test_nunca_actualizar_guarda_y_quita(pagina, monkeypatch):
 
 
 # ---------------------------------------------------------------- rendimiento (pagina)
-def test_rendimiento_no_repinta_el_estilo_si_no_cambia_el_nivel(app, monkeypatch):
+def _cfg_rend(activo="normal"):
+    from nightkeeper.core import rendimiento as ren
+    return {"perfiles": ren.perfiles_por_defecto(), "activo": activo, "estado": {},
+            "auto_ram": {"activo": False, "limite": 80}, "vigilar": False, "nunca_cerrar": []}
+
+
+def test_rendimiento_no_repite_la_ram_en_la_cabecera(app, monkeypatch):
     from nightkeeper.core import rendimiento as ren
     from nightkeeper.gui import comunes
     from nightkeeper.gui.pagina_rendimiento import PaginaRendimiento
-    monkeypatch.setattr(ren, "cargar_config", lambda: {
-        "perfiles": ren.perfiles_por_defecto(), "activo": "normal", "estado": {},
-        "auto_ram": {"activo": False, "limite": 80}, "vigilar": False, "nunca_cerrar": []})
+    monkeypatch.setattr(ren, "cargar_config", lambda: _cfg_rend())
     monkeypatch.setattr(ren, "memoria", lambda: ren.Memoria(100, 60))     # 40 %
+    claves = []
+    original = comunes.Cabecera.dato
+
+    def espia(self, clave, *a, **k):
+        claves.append(clave)
+        return original(self, clave, *a, **k)
+
+    monkeypatch.setattr(comunes.Cabecera, "dato", espia)
     p = PaginaRendimiento()
     p.reloj.stop()
     p.show()
     app.processEvents()
-    colores = []
-    original = comunes.Cabecera.dato
-
-    def espia(self, clave, valor, etiqueta="", color=None, tooltip=""):
-        if clave == "ram":
-            colores.append(color)
-        return original(self, clave, valor, etiqueta, color, tooltip)
-
-    monkeypatch.setattr(comunes.Cabecera, "dato", espia)
     p._medir()
-    p._medir()
-    monkeypatch.setattr(ren, "memoria", lambda: ren.Memoria(100, 10))     # 90 %
-    p._medir()
-    assert colores[:2] == [None, None] and colores[2] is not None
+    assert "ram" not in claves and "ram" not in p.cabecera.datos
+    assert p.barra.subtexto      # el anillo si dice el porcentaje
     p.close()
+    p.deleteLater()
+
+
+def test_editor_de_perfil_abre_plegado_en_el_perfil_activo(app, monkeypatch):
+    from nightkeeper.core import rendimiento as ren
+    from nightkeeper.gui.pagina_rendimiento import PaginaRendimiento
+    cfg = _cfg_rend("gamer")
+    monkeypatch.setattr(ren, "cargar_config", lambda: cfg)
+    monkeypatch.setattr(ren, "guardar_config", lambda c: None)
+    p = PaginaRendimiento()
+    p.reloj.stop()
+    gamer = next(x for x in cfg["perfiles"] if x.clave == "gamer")
+    assert p.combo.currentData() == "gamer"
+    assert p.t_editor.text() == f"Ajustes de {gamer.nombre}"
+    assert p.editor.isHidden() and p.combo.isHidden()
+    assert "Personalizar perfil" in p.b_plegar.text()
+    p.b_plegar.click()
+    assert not p.editor.isHidden() and not p.combo.isHidden()
+    p.b_plegar.click()
+    assert p.editor.isHidden()
+    # el usuario elige otro perfil para editar: el editor no se mueve si el activo no cambia
+    p.combo.setCurrentIndex(p.combo.findData("trabajo"))
+    p._marcar_activo()
+    assert p.combo.currentData() == "trabajo" and "Trabajo" in p.t_editor.text()
+    # cambia el perfil activo: el editor lo sigue
+    cfg["activo"] = "gamer"
+    p._activo_editor = "trabajo"
+    p._marcar_activo()
+    assert p.combo.currentData() == "gamer"
+    # Normal no tiene ajustes: el editor se queda donde estaba
+    cfg["activo"] = "normal"
+    p._marcar_activo()
+    assert p.combo.currentData() == "gamer"
     p.deleteLater()
 
 
@@ -198,7 +237,7 @@ def test_privacidad_explica_la_casilla(app, monkeypatch):
     monkeypatch.setattr(privacidad, "estados", lambda: [])
     from nightkeeper.gui.pagina_privacidad import PaginaPrivacidad
     p = PaginaPrivacidad()
-    assert p.t.horizontalHeaderItem(0).text() == "Desactivar"
+    assert p.t.horizontalHeaderItem(0).text() == "Bloquear"
     assert "Aplicar" in p.t.horizontalHeaderItem(0).toolTip()
     p.deleteLater()
 
@@ -212,7 +251,7 @@ def test_panel_explica_el_primer_uso(app, monkeypatch):
     assert p.b_arreglar.toolTip() == pagina_panel.ANTES
     assert all(f.boton.toolTip() == pagina_panel.ANTES for f in p.fichas)
     p._poner_auto("")
-    assert "Mantenimiento automático desactivado" in p.ultima_auto.text()
+    assert p.f_auto.valor.text() == "Apagado"
     p._poner_auto("semanal")
-    assert "Mantenimiento automático: cada semana" in p.ultima_auto.text()
+    assert p.f_auto.valor.text() == "Cada domingo"
     p.deleteLater()

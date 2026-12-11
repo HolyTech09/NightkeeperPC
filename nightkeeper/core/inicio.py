@@ -14,6 +14,7 @@ import struct
 import time
 import winreg
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 HKCU, HKLM = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
@@ -36,6 +37,15 @@ class Elemento:
     tarea: str = ""          # ruta completa de la tarea («\Carpeta\Nombre»), solo las «Tarea»
     disparo: str = ""        # «sesion» o «arranque», solo las «Tarea»
     editor: str = ""         # quien firma el programa (o el autor de la tarea), solo las «Tarea»
+    # los llena completar(): nombre para el usuario, por que conviene dejarlo y su peso tipico
+    amigable: str = ""       # «Seguridad de Windows» en lugar de «SecurityHealth»
+    dejar: str = ""          # motivo para no deshabilitarlo («Protege la PC»); vacio si da igual
+    tipico: str = ""         # «alto», «medio» o «bajo» segun el tipo de programa; vacio si no se sabe
+
+    @property
+    def visible(self) -> str:
+        """Nombre para mostrar: el amigable si se conoce, si no el de Windows."""
+        return self.amigable or self.nombre
 
     @property
     def es_tarea(self) -> bool:
@@ -542,3 +552,197 @@ def cambiar_tarea(e: Elemento, activar: bool) -> None:
         raise OSError(f"Windows no dejó {'habilitar' if activar else 'deshabilitar'} la tarea."
                       + (f" ({primera[:160]})" if primera else "")) from err
     e.activo = activar
+
+
+# ---------------------------------------------------------------- nombre amigable e impacto
+# Programas conocidos: (patron, nombre amigable, motivo para dejarlo, impacto tipico). El patron se
+# busca en el nombre y en el ejecutable sin espacios ni signos. Los mas especificos van primero.
+# Con «=» delante, el nombre o el ejecutable deben ser exactamente eso (patrones cortos).
+SEGURIDAD = "Protege la PC. Si lo deshabilitas, puedes quedar sin avisos de virus."
+AUDIO = "Controla el sonido. Sin él pueden fallar las bocinas o el micrófono."
+TOUCHPAD = "Controla el touchpad. Sin él pueden dejar de servir los gestos."
+GRAFICOS = "Es parte del driver de video. Sin él pueden fallar las pantallas o el brillo."
+CONOCIDOS: list[tuple[str, str, str, str]] = [
+    ("securityhealth", "Seguridad de Windows", SEGURIDAD, "bajo"),
+    ("msascui", "Seguridad de Windows", SEGURIDAD, "bajo"),
+    ("windowsdefender", "Seguridad de Windows", SEGURIDAD, "bajo"),
+    ("avastui", "Antivirus Avast", SEGURIDAD, "medio"),
+    ("avgui", "Antivirus AVG", SEGURIDAD, "medio"),
+    ("bdagent", "Antivirus Bitdefender", SEGURIDAD, "medio"),
+    ("=egui", "Antivirus ESET", SEGURIDAD, "medio"),
+    ("avpui", "Antivirus Kaspersky", SEGURIDAD, "medio"),
+    ("mcuicnt", "Antivirus McAfee", SEGURIDAD, "medio"),
+    ("nortonui", "Antivirus Norton", SEGURIDAD, "medio"),
+    ("mbamtray", "Malwarebytes", SEGURIDAD, "medio"),
+    ("rtkaudu", "Audio Realtek", AUDIO, "bajo"),
+    ("rtkngui", "Audio Realtek", AUDIO, "bajo"),
+    ("rthdvcpl", "Audio Realtek", AUDIO, "bajo"),
+    ("realtekaudio", "Audio Realtek", AUDIO, "bajo"),
+    ("waveslivesvc", "Audio Waves MaxxAudio", AUDIO, "bajo"),
+    ("maxxaudio", "Audio Waves MaxxAudio", AUDIO, "bajo"),
+    ("nahimic", "Audio Nahimic", AUDIO, "bajo"),
+    ("dolby", "Audio Dolby", AUDIO, "bajo"),
+    ("syntp", "Touchpad Synaptics", TOUCHPAD, "bajo"),
+    ("synaptics", "Touchpad Synaptics", TOUCHPAD, "bajo"),
+    ("etdctrl", "Touchpad ELAN", TOUCHPAD, "bajo"),
+    ("elantech", "Touchpad ELAN", TOUCHPAD, "bajo"),
+    ("igfx", "Gráficos Intel", GRAFICOS, "bajo"),
+    ("igcc", "Gráficos Intel", GRAFICOS, "bajo"),
+    ("nvdisplaycontainer", "Gráficos NVIDIA", GRAFICOS, "bajo"),
+    ("nvcontainer", "Gráficos NVIDIA", GRAFICOS, "bajo"),
+    ("amdrsserv", "Gráficos AMD", GRAFICOS, "bajo"),
+    ("radeonsoftware", "Gráficos AMD", GRAFICOS, "medio"),
+    ("microsoftedgeupdate", "Actualizador de Microsoft Edge", "", "bajo"),
+    ("edgeupdate", "Actualizador de Microsoft Edge", "", "bajo"),
+    ("googleupdate", "Actualizador de Google", "", "bajo"),
+    ("braveupdate", "Actualizador de Brave", "", "bajo"),
+    ("bravesoftwareupdate", "Actualizador de Brave", "", "bajo"),
+    ("adobearm", "Actualizador de Adobe", "", "bajo"),
+    ("ccxprocess", "Adobe Creative Cloud", "", "alto"),
+    ("creativecloud", "Adobe Creative Cloud", "", "alto"),
+    ("bitwarden", "Bitwarden", "", "medio"),
+    ("onedrive", "OneDrive", "", "medio"),
+    ("steam", "Steam", "", "alto"),          # antes que «teams»: «SteamService» lo contiene
+    ("msteams", "Microsoft Teams", "", "alto"),
+    ("teams", "Microsoft Teams", "", "alto"),
+    ("msedge", "Microsoft Edge", "", "medio"),
+    ("discord", "Discord", "", "alto"),
+    ("epicgameslauncher", "Epic Games", "", "alto"),
+    ("spotify", "Spotify", "", "medio"),
+    ("dropbox", "Dropbox", "", "alto"),
+    ("googledrivefs", "Google Drive", "", "alto"),
+    ("whatsapp", "WhatsApp", "", "medio"),
+    ("=zoom", "Zoom", "", "medio"),
+    ("lightshot", "Lightshot", "", "bajo"),
+    ("ctfmon", "Teclado de Windows", "Hace funcionar el teclado en pantalla y el cambio de idioma.",
+     "bajo"),
+]
+DRIVER = "Viene con un driver. Sin él puede fallar el dispositivo."
+WINDOWS = "Es parte de Windows."
+
+# impacto medido por «Calcular turnos» (escalonado): segundos de procesador y MB de disco en los
+# primeros 20 s. A partir de aqui es «alto» o «medio».
+IMPACTO_ALTO = (4.0, 60.0)
+IMPACTO_MEDIO = (1.0, 15.0)
+
+
+def _plano(texto: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", texto.lower())
+
+
+def conocido(nombre: str, exe: str = "") -> tuple[str, str, str] | None:
+    """(nombre amigable, motivo para dejarlo, impacto tipico) si es un programa conocido."""
+    partes = (_plano(nombre), _plano(Path(exe).stem if exe else ""))
+    for patron, amigable, dejar, tipico in CONOCIDOS:
+        if patron.startswith("="):
+            if patron[1:] in partes:
+                return amigable, dejar, tipico
+        elif any(patron in p for p in partes):
+            return amigable, dejar, tipico
+    return None
+
+
+_GENERICAS = {"", "electron", "launcher", "update", "updater", "setup", "application", "app",
+              "host", "service", "tray", "helper"}
+
+
+def _descripcion_util(texto: str, exe: str) -> str:
+    """La descripcion del archivo solo sirve si dice algo mas que el nombre del archivo."""
+    t = " ".join((texto or "").split())
+    if t.lower() in _GENERICAS or t.lower().endswith((".exe", ".dll")) or len(t) > 60:
+        return ""
+    if _plano(t) == _plano(Path(exe).stem) or tecnico(t):     # «LMMStartUpApp» no aclara nada
+        return ""
+    return t
+
+
+def tecnico(nombre: str) -> bool:
+    """«SecurityHealth», «electron.app.Bitwarden» o «RtkAudUService»: un nombre pensado para
+    Windows, no para la gente. «Discord» o «OnScreen Control» ya se entienden."""
+    n = nombre.strip()
+    if not n or " " in n:
+        return False
+    return bool(re.search(r"[._]", n) or re.search(r"[a-z][A-Z]", n))
+
+
+@lru_cache(maxsize=512)
+def descripcion_archivo(ruta: str) -> str:
+    """«Descripción del archivo» (o «Nombre del producto») de un .exe, como la muestra el
+    Explorador en Propiedades > Detalles. Vacio si no tiene o no se puede leer."""
+    if not ruta or not os.path.isfile(ruta):
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        ver = ctypes.WinDLL("version")
+        ver.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+        ver.GetFileVersionInfoSizeW.restype = wintypes.DWORD
+        ver.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                            ctypes.c_void_p]
+        ver.GetFileVersionInfoW.restype = wintypes.BOOL
+        ver.VerQueryValueW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR,
+                                       ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.UINT)]
+        ver.VerQueryValueW.restype = wintypes.BOOL
+        tam = ver.GetFileVersionInfoSizeW(ruta, None)
+        if not tam:
+            return ""
+        buf = ctypes.create_string_buffer(tam)
+        if not ver.GetFileVersionInfoW(ruta, 0, tam, buf):
+            return ""
+        ptr, largo = ctypes.c_void_p(), wintypes.UINT()
+        idiomas = []
+        if ver.VerQueryValueW(buf, "\\VarFileInfo\\Translation", ctypes.byref(ptr),
+                              ctypes.byref(largo)) and ptr.value:
+            pares = (ctypes.c_uint16 * (largo.value // 2)).from_address(ptr.value)
+            idiomas = [f"{pares[i]:04x}{pares[i + 1]:04x}" for i in range(0, len(pares) - 1, 2)]
+        for idioma in idiomas + ["040904b0", "040904e4", "080a04b0"]:
+            for campo in ("FileDescription", "ProductName"):
+                if ver.VerQueryValueW(buf, f"\\StringFileInfo\\{idioma}\\{campo}", ctypes.byref(ptr),
+                                      ctypes.byref(largo)) and ptr.value and largo.value:
+                    texto = ctypes.wstring_at(ptr.value, largo.value).rstrip("\x00").strip()
+                    if texto:
+                        return texto
+    except (OSError, AttributeError, ValueError):
+        return ""
+    return ""
+
+
+def completar(elementos: list[Elemento], leer_archivos: bool = True) -> list[Elemento]:
+    """Llena amigable, dejar y tipico. Primero la tabla de conocidos (en español); si no esta, la
+    descripcion del ejecutable. `leer_archivos`: False para no abrir los .exe (pruebas)."""
+    windir = os.path.normcase(os.environ.get("WINDIR", r"C:\Windows"))
+    for e in elementos:
+        exe = e.ejecutable
+        c = conocido(e.nombre, exe)
+        if c:
+            e.amigable, e.dejar, e.tipico = c
+        elif leer_archivos and tecnico(e.nombre):
+            e.amigable = _descripcion_util(descripcion_archivo(exe), exe)
+        else:
+            e.amigable = ""
+        if not e.dejar:
+            ruta = os.path.normcase(exe)
+            if ruta.startswith(os.path.join(windir, "system32", "driverstore")):
+                e.dejar = DRIVER
+            elif ruta.startswith(windir + os.sep) and not e.es_tarea:
+                e.dejar = WINDOWS
+        if e.amigable.lower() == e.nombre.lower():
+            e.amigable = ""
+    return elementos
+
+
+def impacto(e: Elemento, perfil: dict | None = None) -> tuple[str, str]:
+    """(nivel, fuente). nivel: «alto», «medio», «bajo», «ninguno» (no arranca) o «» (no se sabe).
+    fuente: «medido» (con el perfil de «Calcular turnos»), «aprox» (por el tipo de programa) o «»."""
+    if not e.activo:
+        return "ninguno", ""
+    if perfil and perfil.get("cpu") is not None:
+        cpu, disco = sum(perfil.get("cpu") or []), sum(perfil.get("disco") or [])
+        if cpu >= IMPACTO_ALTO[0] or disco >= IMPACTO_ALTO[1]:
+            return "alto", "medido"
+        if cpu >= IMPACTO_MEDIO[0] or disco >= IMPACTO_MEDIO[1]:
+            return "medio", "medido"
+        return "bajo", "medido"
+    if e.tipico:
+        return e.tipico, "aprox"
+    return "", ""

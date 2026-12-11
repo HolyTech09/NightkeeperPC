@@ -366,7 +366,8 @@ QPushButton#botonTema::menu-indicator {{ image: none; width: 0; }}
 QLabel#avisoAdmin {{ background: {AVISO_TINTE}; color: {AVISO_TEXTO}; border-radius: 13px; padding: 4px 12px;
     font-size: {T_CAPTION}px; font-weight: 600; }}
 
-/* ---- riel de navegacion */
+/* ---- riel de navegacion: ventana.BotonRiel se pinta solo (fondo, icono y nombre corto con los
+   tokens de este modulo); aqui solo se quita el alto minimo de los botones normales */
 QFrame#lateral {{ background: transparent; border: none; }}
 QPushButton#nav {{ background: transparent; border: 2px solid transparent; border-radius: 14px; padding: 0;
     min-height: 0; }}

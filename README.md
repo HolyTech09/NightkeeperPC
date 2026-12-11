@@ -25,8 +25,8 @@ Después de cambiar el código, `construir_exe.bat` vuelve a generar `Nightkeepe
 
 ## Qué hace cada sección
 
-Cada sección tiene su color (Limpieza menta, Espacio en disco lima, Rendimiento ámbar, Desinstalador
-coral, Actualizar azul, Drivers violeta, Inicio cielo, Privacidad índigo, Herramientas acero, Mi
+Cada sección tiene su color (Limpieza menta, Espacio en disco lima, Rendimiento ámbar, Programas
+coral, Actualizar azul, Drivers violeta, Al iniciar Windows cielo, Privacidad índigo, Herramientas acero, Mi
 equipo fucsia) y una cabecera con sus
 datos clave, para ubicarte de un vistazo. El logo es un búho: el que cuida tu PC de noche.
 
@@ -34,8 +34,8 @@ datos clave, para ubicarte de un vistazo. El logo es un búho: el que cuida tu P
 programas de arranque, restos de programas borrados y drivers con problemas) y da una
 calificación de salud de 0 a 100. Mientras analiza, una bitácora muestra cada cosa que revisa
 (cada carpeta de basura con lo que encontró, cada programa de arranque, cada resto, los drivers con
-problema) y los cinco pasos se van marcando. *Arreglar todo* borra la basura y libera la RAM; lo demás se
-revisa en su sección con el botón de cada tarjeta. *Ver historial* muestra cada limpieza con el
+problema) y los cinco pasos se van marcando. *Limpiar y liberar memoria* borra la basura y libera la RAM; lo demás se
+revisa en su sección con el botón de cada tarjeta. La ficha *Liberado* muestra cada limpieza con el
 espacio libre del disco antes y después, y cuánto has liberado en total. Si al analizar queda
 poco espacio en el disco de Windows, te ofrece ir a *Espacio en disco*.
 
@@ -97,7 +97,7 @@ usuario completa y archivos como `pagefile.sys` no se pueden quitar desde aquí.
   «Hibernar», conservas el Inicio rápido), **apagarlo** o volver a encenderlo. Siempre pregunta
   antes y dice qué pierdes.
 
-**Desinstalador.** Lista los programas y las apps de la Tienda con su tamaño y fecha.
+**Programas.** Lista los programas y las apps de la Tienda con su tamaño y fecha.
 - *Desinstalar* abre el desinstalador oficial y, al terminar, rastrea los restos. Con Ctrl+clic o
   Mayús+clic se eligen **varios programas**: sus desinstaladores se abren uno tras otro y al final
   se ven los restos de todos juntos.
@@ -133,7 +133,7 @@ actualiza; tu configuración se queda igual.
 tienen versión nueva y actualizarlos sin asistentes. Los que pueden dar problemas al subir de
 versión mayor (Podman, Docker Desktop, Python) vienen desmarcados con un aviso. Con los
 desmarcados: *Saltar versión* no la vuelve a proponer hasta que salga otra más nueva y *Nunca
-actualizar* los saca de la lista para siempre. En *Reglas…*:
+actualizar* los saca de la lista para siempre. En *Excluidos y automático…*:
 - programas que nunca se actualizan, con comodines (`Microsoft.*`, `*Podman*`);
 - **actualizar solos en el mantenimiento automático**: solo versiones menores (3.1 → 3.2, nunca
   3 → 4), sin aviso y con el programa cerrado; opcionalmente, solo los de una lista;
@@ -150,13 +150,13 @@ cada dispositivo por su Hardware ID y ofrece lo que tenga fecha más nueva que l
 muestra la versión y fecha que **tienes** junto a la **nueva**. Marca e instala; antes se crea un
 punto de restauración, y un paquete del catálogo solo se instala si su `.inf` nombra tu dispositivo.
 *Drivers instalados* muestra todos, con los que tienen problemas hasta arriba. *Respaldar drivers*
-copia todos a una carpeta y *Restaurar respaldo* los reinstala (útil después de formatear).
+copia todos a una carpeta y *Más > Restaurar un respaldo* los reinstala (útil después de formatear).
 *Versiones viejas* lista las versiones anteriores que Windows guarda cada vez que se actualiza un
 driver (las de video pesan cerca de 1 GB cada una) y las quita. Nunca toca la versión más nueva ni
 una que esté en uso, y antes copia cada una a `%LOCALAPPDATA%\NightkeeperPC\respaldos\Drivers
 quitados` (en tu PC, fuera de OneDrive): si no se pudo copiar, no se quita.
 
-*Kit sin internet*: para PCs que se quedan sin red después de formatear (Windows ya trae video,
+*Drivers de red en USB* (en *Más*): para PCs que se quedan sin red después de formatear (Windows ya trae video,
 discos y USB; lo que suele faltar es el Wi-Fi o la Ethernet, y sin red no hay Windows Update).
 - *Preparar kit en una USB…* (en una PC con internet) baja del Catálogo de Microsoft Update los
   drivers de red de 63 chips comunes (Intel, Realtek, MediaTek, Qualcomm/Killer, Broadcom y
@@ -165,7 +165,7 @@ discos y USB; lo que suele faltar es el Wi-Fi o la Ethernet, y sin red no hay Wi
   instala sola al instalar. También con *Instalar kit en esta PC…*. Solo se usan para
   dispositivos **sin driver**: lo que ya funciona no se toca.
 
-**Inicio de Windows.** Lo que arranca al prender la PC. Desmarca para que no arranque. Usa el
+**Al iniciar Windows.** Lo que arranca al prender la PC. Desmarca para que no arranque. Usa el
 mismo sistema que el Administrador de tareas, así que no se borra nada y se puede revertir.
 *Retrasar…* saca un programa del inicio normal y lo abre 30 segundos a 5 minutos después de
 entrar, para que Windows responda antes (aparece como «Retrasado»). *Quitar retraso* lo devuelve
@@ -252,7 +252,7 @@ desinstalarlo.
 - **Misma configuración en varias PCs**: exporta `nightkeeper.json` en una PC ya configurada y
   ponlo junto al instalador (por ejemplo en una USB): al instalar se aplica solo.
 - **USB de mantenimiento completa**: `Instalar NightkeeperPC.exe` + `nightkeeper.json` + la
-  carpeta `Drivers de red` (Drivers → Kit sin internet). Al instalar, primero se instala la red,
+  carpeta `Drivers de red` (Drivers → Más → Drivers de red en USB). Al instalar, primero se instala la red,
   después la configuración y, al final, si dejas marcada la casilla, se abre NightkeeperPC para
   reinstalar los programas de la lista.
 - Al desinstalarlo quita el mantenimiento automático y devuelve al inicio normal los programas que

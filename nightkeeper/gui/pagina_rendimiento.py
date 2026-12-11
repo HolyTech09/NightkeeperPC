@@ -146,24 +146,34 @@ class PaginaRendimiento(Pagina):
         c.addLayout(botones)
         capa.addWidget(tarjeta)
 
-        # ---------------- configurar perfil
+        # ---------------- configurar perfil: plegado; abre en el perfil activo y su titulo lo nombra
         tarjeta = Tarjeta(relleno=20)
         c = tarjeta.capa
         c.setSpacing(14)
         cab, _ = _titulo_tarjeta("herramientas", "rendimiento", "Ajustes del perfil")
+        self.t_editor = cab.itemAt(1).widget()          # «Ajustes de Gamer»
         self.combo = QComboBox()
         self.combo.setMinimumWidth(150)
         self.combo.setAccessibleName("Perfil a configurar")
+        self.combo.setToolTip("Elegir otro perfil para cambiar sus ajustes.")
         for p in self.cfg["perfiles"]:
             if p.clave != "normal":
                 self.combo.addItem(efectos.icono(_ICONO_PERFIL.get(p.clave, "panel"), tema.ACENTO, 16),
                                    p.nombre, p.clave)
-        cab.insertWidget(2, self.combo, 0, Qt.AlignVCenter)
-        cab.insertSpacing(2, 4)
+        self.b_plegar = boton("Personalizar perfil ▸", fantasma=True)
+        self.b_plegar.setCheckable(True)
+        self.b_plegar.setAccessibleName("Personalizar perfil")
+        cab.insertWidget(3, self.combo, 0, Qt.AlignVCenter)
+        cab.addWidget(self.b_plegar, 0, Qt.AlignVCenter)
         c.addLayout(cab)
+        self.editor = QWidget()
+        self.editor.setObjectName("cuerpoInterior")       # fondo transparente (hoja de la pagina)
+        ce = QVBoxLayout(self.editor)
+        ce.setContentsMargins(0, 0, 0, 0)
+        ce.setSpacing(14)
         sep = QFrame()
         sep.setObjectName("separador")
-        c.addWidget(sep)
+        ce.addWidget(sep)
 
         g = QGridLayout()
         g.setHorizontalSpacing(20)
@@ -211,7 +221,8 @@ class PaginaRendimiento(Pagina):
                               "programas de la empresa ya están protegidos.")
         g.addWidget(self.nunca, 4, 1)
         g.setColumnStretch(1, 1)
-        c.addLayout(g)
+        ce.addLayout(g)
+        c.addWidget(self.editor)
         self._columnas = 0
         self._acomodar(3)
         capa.addWidget(tarjeta)
@@ -226,6 +237,7 @@ class PaginaRendimiento(Pagina):
         self.limite.valueChanged.connect(self._guardar_auto)
         self.ch_vigilar.toggled.connect(self._guardar_auto)
         self.combo.currentIndexChanged.connect(self._mostrar_perfil)
+        self.b_plegar.toggled.connect(self.plegar_editor)
         self.plan.currentIndexChanged.connect(self._guardar_perfil)
         self.cerrar.editingFinished.connect(self._guardar_perfil)
         for ch in (*self.ch_serv.values(), self.ch_notif, self.ch_ram, self.ch_juego, self.ch_wsl,
@@ -234,13 +246,15 @@ class PaginaRendimiento(Pagina):
         self.nunca.editingFinished.connect(self._guardar_perfil)
 
         self._cargando = False
-        self._mostrar_perfil()
+        self._activo_editor = None      # ultimo perfil activo que se llevo al editor
+        self.plegar_editor(False)
         self._marcar_activo()
+        self._mostrar_perfil()
         self.reloj = QTimer(self)
         self.reloj.timeout.connect(self._medir)
         self.reloj.start(2000)
         self._ultimo_auto = 0
-        self._nivel_ram = None      # color del dato «RAM en uso»: solo se toca si cambia
+        self._ram_pintada = False   # oculta, la memoria se pinta una vez y luego solo se vigila
         self._medir()
 
     def _tarjeta_memoria(self) -> Tarjeta:
@@ -299,7 +313,7 @@ class PaginaRendimiento(Pagina):
         c.addLayout(auto)
         self.ch_vigilar = QCheckBox("Avisar al instalar un programa nuevo")
         self.ch_vigilar.setToolTip("Avisa junto al reloj cuando aparece un programa nuevo en la PC, "
-                                   "para revisarlo en el Desinstalador. Con esta opción, NightkeeperPC sigue abierto junto al "
+                                   "para revisarlo en Programas. Con esta opción, NightkeeperPC sigue abierto junto al "
                                    "reloj al cerrar la ventana.")
         self.ch_vigilar.setChecked(bool(self.cfg.get("vigilar", True)))
         c.addWidget(self.ch_vigilar)
@@ -382,7 +396,7 @@ class PaginaRendimiento(Pagina):
 
     def _medir(self):
         m = ren.memoria()
-        if self._nivel_ram is None or self.isVisible():     # oculta: solo vigila el limite
+        if not self._ram_pintada or self.isVisible():       # oculta: solo vigila el limite
             self._pintar_ram(m)
         if self.ch_auto.isChecked() and not self.trabajando and m.porcentaje >= self.limite.value():
             import time
@@ -395,15 +409,9 @@ class PaginaRendimiento(Pagina):
             self.barra.poner(m.porcentaje, f"{m.porcentaje:.0f} %", "en uso")
         libre = _tam(m.total - m.en_uso)
         self.cifra_ram.poner(_tam(m.en_uso), f"de {_tam(m.total)} · {libre} libres")
-        nivel = (tema.ROJO if m.porcentaje >= 85
-                 else tema.AMBAR if m.porcentaje >= 70 else tema.TEXTO)
-        # el estilo y la etiqueta solo se ponen cuando cambia el nivel (si no, cada 2 s se
-        # recalculaba el estilo de la cabecera sin que nada cambiara)
-        nuevo = nivel != self._nivel_ram
-        self._nivel_ram = nivel
-        self.cabecera.dato("ram", f"{m.porcentaje:.0f} %", "Memoria en uso" if nuevo else "",
-                           color=nivel if nuevo else None,
-                           tooltip=f"Memoria (RAM): {_tam(m.en_uso)} de {_tam(m.total)}")
+        # el porcentaje ya lo dice el anillo (que se pone ambar o rojo si va llena): la cabecera
+        # no lo repite
+        self._ram_pintada = True
 
     def liberar(self, silencioso: bool = False):
         if self.trabajando:
@@ -446,9 +454,34 @@ class PaginaRendimiento(Pagina):
     def _perfil(self, clave: str) -> ren.Perfil:
         return next(p for p in self.cfg["perfiles"] if p.clave == clave)
 
+    def plegar_editor(self, abierto: bool) -> None:
+        """Abre o pliega los ajustes del perfil. Va plegado por defecto: el uso diario es elegir
+        perfil, no editarlo."""
+        if self.b_plegar.isChecked() != abierto:
+            self.b_plegar.setChecked(abierto)       # vuelve a entrar por toggled
+            return
+        self.editor.setVisible(abierto)
+        self.combo.setVisible(abierto)
+        self.b_plegar.setText("Ocultar ajustes ▾" if abierto else "Personalizar perfil ▸")
+        self.b_plegar.setToolTip("" if abierto else "Plan de energía, programas que cierra y "
+                                 "servicios que pausa.")
+
+    def _llevar_editor_al_activo(self) -> None:
+        """El editor muestra el perfil activo (Normal no tiene ajustes: se queda en el que estaba).
+        Solo se mueve cuando cambia el perfil activo, para no sacar al usuario de lo que edita."""
+        activo = self.cfg.get("activo", "normal")
+        if activo == self._activo_editor:
+            return
+        self._activo_editor = activo
+        i = self.combo.findData(activo)
+        if i >= 0 and i != self.combo.currentIndex():
+            self.combo.setCurrentIndex(i)           # dispara _mostrar_perfil
+
     def _mostrar_perfil(self, *_):
         self._cargando = True
         p = self._perfil(self.combo.currentData())
+        self.t_editor.setText(f"Ajustes de {p.nombre}")
+        self.t_editor.setAccessibleName(f"Ajustes del perfil {p.nombre}")
         self.plan.setCurrentIndex(max(0, self.plan.findData(p.plan)))
         self.cerrar.setText(", ".join(p.cerrar))
         for s, ch in self.ch_serv.items():
@@ -498,6 +531,7 @@ class PaginaRendimiento(Pagina):
             efectos.poner_imagen(ico, efectos.mosaico(icono, tema.ACENTO, tema.SUPERFICIE, 40) if marcado
                           else efectos.mosaico(icono, tema.SECUNDARIO, tema.HUNDIDO, 40))
             insignia.setVisible(marcado)
+        self._llevar_editor_al_activo()
         self._datos_perfil()
 
     def activar(self, clave: str):
@@ -601,7 +635,7 @@ class PaginaRendimiento(Pagina):
             b.hide()
             b.clicked.connect(lambda _=False, a=accion: self._cambiar_hibernacion(a))
             fila.addWidget(b)
-        self.h_reintentar = boton("Reintentar", icono="actualizar")
+        self.h_reintentar = boton("Reintentar", icono="recargar")
         self.h_reintentar.hide()
         self.h_reintentar.clicked.connect(self._leer_hibernacion)
         fila.addWidget(self.h_reintentar)

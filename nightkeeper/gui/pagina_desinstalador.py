@@ -18,6 +18,9 @@ from .comunes import (ORDEN, Cabecera, Cifra, EstadoVacio, Pagina, Tarjeta, boto
 SECCION = "desinstalador"
 GRANDE = 1024 ** 3          # desde 1 GB el tamano va en negrita y la rayita en el acento pleno
 BAJO = 700                  # con un visor mas bajo que esto la pagina se compacta
+TITULO = "Programas"
+MAS_LARGO, MAS_CORTO = "Más opciones ▾", "Más ▾"
+RELEER = "Volver a leer"
 
 
 def _tam(n: int) -> str:
@@ -269,7 +272,7 @@ def _raya() -> QFrame:
 
 class PaginaDesinstalador(Pagina):
     def __init__(self):
-        super().__init__("Desinstalador", "", seccion=SECCION)
+        super().__init__(TITULO, "", seccion=SECCION)
         self.cabecera.subtitulo.hide()
         self.programas: list[des.Programa] = []
         self.apps: list[des.Programa] = []
@@ -296,15 +299,21 @@ class PaginaDesinstalador(Pagina):
         fila.addWidget(self.d_mayor, 1, Qt.AlignVCenter)
         fila.addWidget(self._rayas[1], 0, Qt.AlignVCenter)
         fila.addWidget(self.d_extra, 1, Qt.AlignVCenter)
-        self.b_monitor = boton("Instalar y vigilar", icono="lupa")
-        self.b_monitor.setToolTip("Abre un instalador y anota todo lo que agrega a la PC, para "
+        # lo que se usa poco va junto en un menu, para no competir con «Desinstalar»
+        self.b_mas = boton(MAS_LARGO)
+        self.b_mas.setToolTip("Instalar un programa vigilado o buscar restos de programas que ya "
+                              "desinstalaste")
+        self.menu_mas = QMenu(self.b_mas)
+        self.menu_mas.setToolTipsVisible(True)
+        self.a_monitor = self.menu_mas.addAction("Instalar y vigilar…", self.monitorear)
+        self.a_monitor.setToolTip("Abre un instalador y anota todo lo que agrega a la PC, para "
                                   "quitar el programa completo cuando lo desinstales")
-        self.b_viejos = boton("Buscar restos antiguos", icono="basura")
-        self.b_viejos.setToolTip("Carpetas, ajustes del registro y servicios que dejaron "
+        self.a_viejos = self.menu_mas.addAction("Buscar restos antiguos", self.restos_viejos)
+        self.a_viejos.setToolTip("Carpetas, ajustes del registro y servicios que dejaron "
                                  "programas que ya desinstalaste")
-        fila.addStretch(0)            # sin datos chicos, los botones no se estiran
-        fila.addWidget(self.b_monitor, 0, Qt.AlignVCenter)
-        fila.addWidget(self.b_viejos, 0, Qt.AlignVCenter)
+        self.b_mas.clicked.connect(self.abrir_mas)
+        fila.addStretch(0)            # sin datos chicos, el boton no se estira
+        fila.addWidget(self.b_mas, 0, Qt.AlignVCenter)
         self.resumen_tarjeta.capa.addLayout(fila)
         self._fila_resumen = fila
         self.capa.addWidget(self.resumen_tarjeta)
@@ -341,7 +350,8 @@ class PaginaDesinstalador(Pagina):
         self.buscar.setClearButtonEnabled(True)
         self.buscar.setMinimumWidth(150)
         self.buscar.addAction(_icono_lupa(), QLineEdit.LeadingPosition)
-        self.b_actualizar = boton("Actualizar", fantasma=True, icono="actualizar")
+        self.b_actualizar = boton(RELEER, fantasma=True, icono="recargar")
+        self.b_actualizar.setToolTip("Leer otra vez la lista de programas instalados")
         barra.addWidget(self.c_prog)
         barra.addWidget(self.c_apps)
         barra.addSpacing(4)
@@ -389,18 +399,14 @@ class PaginaDesinstalador(Pagina):
         self.b_restos = boton("Solo buscar restos")
         self.b_restos.setToolTip("Busca lo que el programa tiene en carpetas y en el registro, "
                                  "sin desinstalarlo")
-        self.b_forzar = boton("Desinstalación forzada", peligro=True)
-        self.b_forzar.setToolTip("Para programas que no se dejan desinstalar. Cierra el programa "
-                                 "y borra sus archivos, ajustes y servicios. Antes crea un punto "
-                                 "de restauración para poder regresar Windows a como estaba.")
         self.b_desinstalar = boton("Desinstalar", principal=True)
         self.b_desinstalar.setToolTip("Abre el desinstalador del programa y después busca lo que "
                                       "dejó: carpetas, accesos directos, ajustes del registro, "
                                       "servicios, tareas programadas y permisos de red (firewall)."
-                                      "\nCtrl+clic para elegir varios.")
+                                      "\nCtrl+clic para elegir varios. Clic derecho para "
+                                      "más acciones.")
         acciones.addWidget(self.resumen, 1)
         acciones.addWidget(self.b_restos)
-        acciones.addWidget(self.b_forzar)
         acciones.addWidget(self.b_desinstalar)
         self.lista_tarjeta.capa.addLayout(acciones)
         self.capa.addWidget(self.lista_tarjeta, 1)
@@ -413,12 +419,10 @@ class PaginaDesinstalador(Pagina):
         self.b_actualizar.clicked.connect(self.cargar)
         self.b_desinstalar.clicked.connect(self.desinstalar)
         self.b_restos.clicked.connect(self.solo_restos)
-        self.b_forzar.clicked.connect(self.forzar)
-        self.b_viejos.clicked.connect(self.restos_viejos)
-        self.b_monitor.clicked.connect(self.monitorear)
         self.b_termino.clicked.connect(self.terminar_monitor)
         self.b_cancelar_monitor.clicked.connect(self.cancelar_monitor)
-        self.t.doubleClicked.connect(lambda *_: self.desinstalar())
+        # el doble clic solo muestra la ficha: desinstalar siempre pasa por el boton o el menu
+        self.t.doubleClicked.connect(self.ver_detalles)
         self.t.customContextMenuRequested.connect(self._menu)
         self.t.itemSelectionChanged.connect(self._seleccion)
         self._datos_resumen()
@@ -439,8 +443,7 @@ class PaginaDesinstalador(Pagina):
                 self._ajustando = False
             self.c_apps.setText("Apps" if estrecha else "Apps de la Tienda")
             self.c_apps.setToolTip("Apps de la Tienda de Microsoft" if estrecha else "")
-            self.b_viejos.setText("Restos antiguos" if estrecha else "Buscar restos antiguos")
-            self.b_monitor.setText("Vigilar" if estrecha else "Instalar y vigilar")
+            self.b_mas.setText(MAS_CORTO if estrecha else MAS_LARGO)
             self._datos_resumen()
 
     def eventFilter(self, obj, e):
@@ -477,10 +480,8 @@ class PaginaDesinstalador(Pagina):
         """Lo que mide la tarjeta de arriba con los textos largos (los datos chicos con un minimo
         de 140 px): con menos ancho que eso se usan los cortos. Se mide con la letra real."""
         extra = 0
-        for w, largo in ((self.b_viejos, "Buscar restos antiguos"),
-                         (self.b_monitor, "Instalar y vigilar")):
-            fm = w.fontMetrics()
-            extra += fm.horizontalAdvance(largo) - fm.horizontalAdvance(w.text())
+        fm = self.b_mas.fontMetrics()
+        extra += fm.horizontalAdvance(MAS_LARGO) - fm.horizontalAdvance(self.b_mas.text())
         m = self.capa.contentsMargins()
         r = self.resumen_tarjeta.capa.contentsMargins()
         return (self._fila_resumen.minimumSize().width() + extra + 2 * 140
@@ -655,7 +656,7 @@ class PaginaDesinstalador(Pagina):
         if texto:
             self.vacio.poner(f"Sin resultados para «{texto}»", "", "Borrar búsqueda")
         elif self.c_prog.isChecked():
-            self.vacio.poner("No hay programas instalados", "", "Actualizar")
+            self.vacio.poner("No hay programas instalados", "", RELEER)
         else:
             self.vacio.poner("No hay apps de la Tienda", "", "")
         self.vista.setCurrentWidget(self.vacio)
@@ -676,7 +677,6 @@ class PaginaDesinstalador(Pagina):
         self.b_desinstalar.setEnabled(n >= 1)
         self.b_desinstalar.setText(f"Desinstalar {n} programas" if n > 1 else "Desinstalar")
         self.b_restos.setEnabled(n == 1)
-        self.b_forzar.setEnabled(n == 1 and self.c_prog.isChecked())
         if n == 1:
             p = elegidos[0]
             texto = p.nombre + (f" · {_tam(p.tamano)}" if p.tamano else "")
@@ -696,16 +696,50 @@ class PaginaDesinstalador(Pagina):
         if len(elegidos) == 1:
             p = elegidos[0]
             m.addAction("Solo buscar restos", self.solo_restos)
-            if p.tipo == "escritorio":
-                m.addAction("Desinstalación forzada", self.forzar)
+            m.addAction("Ver detalles", lambda: self.mostrar_detalles(p))
             if p.ubicacion:
                 m.addAction("Abrir carpeta de instalación",
                             lambda: sistema.abrir_en_explorador(p.ubicacion))
+            if p.tipo == "escritorio":
+                # lo riesgoso va al final y separado, lejos de un clic por error
+                m.addSeparator()
+                forzada = m.addAction("Desinstalación forzada…", self.forzar)
+                forzada.setToolTip("Para programas que no se dejan desinstalar. Cierra el programa "
+                                   "y borra sus archivos, ajustes y servicios. Antes crea un punto "
+                                   "de restauración para poder regresar Windows a como estaba.")
+                m.setToolTipsVisible(True)
         m.exec(self.t.viewport().mapToGlobal(pos))
 
+    def abrir_mas(self):
+        """Abre «Más opciones» debajo de su boton."""
+        self.menu_mas.exec(self.b_mas.mapToGlobal(self.b_mas.rect().bottomLeft()))
+
+    def ver_detalles(self, index=None):
+        """Doble clic en una fila: la ficha del programa. Nunca desinstala."""
+        fila = index.row() if index is not None and index.isValid() else self.t.currentRow()
+        item = self.t.item(fila, 0) if fila >= 0 else None
+        p = item.data(Qt.UserRole) if item is not None else None
+        if p is not None:
+            self.mostrar_detalles(p)
+
+    @staticmethod
+    def texto_detalles(p: des.Programa) -> str:
+        """Lo que se sabe del programa, una linea por dato (sin los que estan vacios)."""
+        datos = [("Editor", p.editor), ("Versión", p.version), ("Instalado", p.fecha),
+                 ("Tamaño", _tam(p.tamano) if p.tamano else ""), ("Carpeta", p.ubicacion)]
+        lineas = [f"{k}: {v}" for k, v in datos if v]
+        if p.tipo == "tienda":
+            lineas.append("App de la Tienda de Microsoft")
+        lineas.append("")
+        lineas.append("Para quitarlo, usa «Desinstalar». Clic derecho para más acciones.")
+        return "\n".join(lineas).strip()
+
+    def mostrar_detalles(self, p: des.Programa):
+        informar(self, p.nombre, self.texto_detalles(p))
+
     def _bloquear(self, si: bool):
-        for w in (self.t, self.b_desinstalar, self.b_restos, self.b_forzar, self.b_actualizar,
-                  self.b_viejos, self.b_monitor, self.c_prog, self.c_apps):
+        for w in (self.t, self.b_desinstalar, self.b_restos, self.b_actualizar,
+                  self.b_mas, self.c_prog, self.c_apps):
             w.setEnabled(not si)
         if not si:
             self._seleccion()

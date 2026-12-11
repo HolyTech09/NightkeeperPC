@@ -30,6 +30,7 @@ class Ajuste:
     descripcion: str
     valores: list[tuple[str, str, str, int]] = field(default_factory=list)   # (colmena, ruta, nombre, valor privado)
     nota: str = ""
+    recomendado: bool = True    # entra en «Marcar lo recomendado» (Copilot y Recall no: son funciones que hay quien usa)
 
     @property
     def requiere_admin(self) -> bool:
@@ -66,11 +67,13 @@ AJUSTES = [
     Ajuste("copilot", "Copilot (asistente con IA)",
            "Desactiva Copilot de Windows y quita su botón de la barra de tareas.",
            [(HKCU, r"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1),
-            (HKCU, ADV, "ShowCopilotButton", 0)], nota="Se nota al cerrar sesión y volver a entrar."),
+            (HKCU, ADV, "ShowCopilotButton", 0)], nota="Se nota al cerrar sesión y volver a entrar.",
+           recomendado=False),
     Ajuste("recall", "Recall (capturas de pantalla con IA)",
            "Windows deja de guardar capturas de la pantalla para buscarlas después. Solo en equipos "
            "Copilot+.",
-           [(HKCU, r"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1)]),
+           [(HKCU, r"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1)],
+           recomendado=False),
     Ajuste("actividad", "Historial de actividad",
            "Windows deja de guardar la lista de apps y archivos que usas y de subirla a la nube.",
            [(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\System", "PublishUserActivities", 0),

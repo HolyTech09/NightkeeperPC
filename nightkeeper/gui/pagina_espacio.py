@@ -32,6 +32,13 @@ MAX_FILAS = 500
 ICONO = "espacio"
 ALTO_BAJO = 700                   # con el visor más bajo que esto, la página se compacta
 AYUDA_VIEJOS = "Archivos grandes sin cambios en meses: instaladores, videos, copias viejas."
+# fotos y videos: nunca se proponen solos y, si se eligen, la confirmacion lo dice aparte
+FOTOS_VIDEOS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".gif", ".bmp", ".tif", ".tiff", ".webp",
+                ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".mp4", ".mov", ".avi", ".mkv", ".wmv",
+                ".m4v", ".3gp", ".mts", ".m2ts"}
+VACIO_INICIO = ("Carpetas y archivos más grandes",
+                "«Analizar» los ordena de mayor a menor. Un disco con medio millón de archivos tarda "
+                "unos 15 segundos.")
 AYUDA_PAPELERA = ("Se puede recuperar mientras no se vacíe la Papelera. Las carpetas de Windows "
                   "y de programas están protegidas.")
 
@@ -59,6 +66,10 @@ def _hace(t: float) -> str:
         return f"hace {meses} mes{'es' if meses != 1 else ''}"
     anios = meses // 12
     return f"hace {anios} año{'s' if anios != 1 else ''}"
+
+
+def es_foto_o_video(ruta: str) -> bool:
+    return os.path.splitext(ruta)[1].lower() in FOTOS_VIDEOS
 
 
 def _nombre_disco(d: espacio.Disco) -> str:
@@ -450,8 +461,7 @@ class PaginaEspacio(Pagina):
         self.contenido.capa.addLayout(vistas)
 
         self.pila = QStackedWidget()
-        self.inicio = _Vacio("Sin analizar",
-                             "Un disco con medio millón de archivos tarda unos 15 segundos.")
+        self.inicio = _Vacio(*VACIO_INICIO)
         self.aviso = _Aviso()
         self.arbol = QTreeView()
         self.modelo = _ModeloArbol(self.arbol)
@@ -647,11 +657,12 @@ class PaginaEspacio(Pagina):
         usado = d.usado / d.total if d.total else 0
         poco = d.libre < 0.10 * d.total
         self.barra_disco.poner(usado, tema.AVISO if poco else tema.ACENTO)
-        # antes de analizar la cifra grande ya dice lo libre del disco: la leyenda sobraría
+        # antes de analizar la cifra grande ya dice lo libre del disco: la leyenda solo dice lo usado
         repetida = self.res is None and not self.analizando
-        self.leyenda.setText("" if repetida else
+        aviso = " · poco espacio libre" if poco else ""
+        self.leyenda.setText(f"{_legible(d.usado)} usados ({usado * 100:.0f} %){aviso}" if repetida else
                              f"{_nombre_disco(d)}: {_legible(d.usado)} de {_legible(d.total)} usados "
-                             f"({usado * 100:.0f} %)" + (" · poco espacio libre" if poco else ""))
+                             f"({usado * 100:.0f} %){aviso}")
         self.leyenda.setStyleSheet(f"color: {tema.AMBAR};" if poco else "")
         self.barra_disco.setToolTip(f"{_legible(d.libre)} libres en {_nombre_disco(d)}.")
         if repetida:
@@ -956,6 +967,10 @@ class PaginaEspacio(Pagina):
         texto = ("\n".join(lineas) +
                  f"\n\nTotal: {_legible(total)}. Se puede recuperar mientras no se vacíe la Papelera. "
                  "Si un programa usa estos archivos, puede dejar de funcionar.")
+        fotos = sum(1 for r, _, n in libres if n is None and es_foto_o_video(r))
+        if fotos:
+            texto += (f"\n\n{'Hay 1 foto o video' if fotos == 1 else f'Hay {fotos} fotos o videos'} en "
+                      "la lista. Revisa que no sean personales antes de seguir.")
         if bloqueados:
             texto += (f"\n\n{len(bloqueados)} se dejan como están porque son de Windows, de "
                       "programas o carpetas principales.")

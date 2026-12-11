@@ -440,7 +440,7 @@ def _motivo_clave(c: str, r: _Reglas) -> str:
         return "Papelera o carpeta interna de Windows en este disco."
     for s in r.sistema:
         if c == s or c.startswith(s + "\\"):
-            return "Carpeta de Windows o de programas instalados. Para eso están Limpieza y Desinstalador."
+            return "Carpeta de Windows o de programas instalados. Para eso están Limpieza y Programas."
     if c == r.usuarios or os.path.dirname(c) == r.usuarios:
         return "Carpeta completa de una cuenta de usuario."
     if c == r.perfil or r.perfil.startswith(c + "\\"):

@@ -213,7 +213,7 @@ def _esperar_si_ocupada(condiciones: dict) -> tuple[str, int]:
 
 def correr() -> int:
     """Lo que hace la tarea: limpia lo marcado (sin la Papelera), actualiza si se pidio, revisa
-    los discos y deja un informe de todo (Panel → Ver historial → Mantenimiento automático).
+    los discos y deja un informe de todo (Panel → ficha Automático → Ver informes).
     El informe se guarda por etapas: si la corrida se corta, queda como «interrumpida»."""
     import logging
     import time

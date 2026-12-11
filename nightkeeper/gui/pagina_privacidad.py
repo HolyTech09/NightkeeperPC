@@ -1,8 +1,11 @@
 """Privacidad de Windows: interruptores que se pueden deshacer.
 
-Aspecto «Bento amable»: una tarjeta protagonista con la cifra de ajustes desactivados («2 de 10»),
-una barrita por ajuste (verde desactivado, ambar activado, gris lo que no se puede cambiar) y la tabla
-de ajustes dentro de una tarjeta blanca. Si no hay ajustes o no se pudieron leer, sale el buho.
+Aspecto «Bento amable»: una tarjeta protagonista con la cifra de ajustes bloqueados («2 de 10»),
+una barrita por ajuste (verde bloqueado, gris permitido, gris claro lo que no se puede cambiar) y la
+tabla de ajustes dentro de una tarjeta blanca. Si no hay ajustes o no se pudieron leer, sale el buho.
+
+Una sola palabra en toda la seccion: la casilla dice «Bloquear» y el estado «Bloqueado» o
+«Permitido». Permitido va en gris, no en ambar: dejar algo como viene de fabrica no es un error.
 """
 from __future__ import annotations
 
@@ -18,26 +21,34 @@ from .comunes import Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, informar
 SECCION = "privacidad"
 VACIO = ("Sin ajustes disponibles", "Ninguno aplica a esta versión de Windows.")
 
+# palabras de la seccion (una sola familia: Bloquear / Bloqueado / Permitido)
+COLUMNA = "Bloquear"
+BLOQUEADO = "Bloqueado"
+PERMITIDO = "Permitido"
+MARCAR = "Marcar lo recomendado"
+
+
 # colores de estado (solo para estado): relleno de puntos y barritas, y su variante para letra
 # (funciones: se leen al usarlos, los colores cambian con el modo claro/oscuro)
-def _apagado() -> str:
+def _bloqueado() -> str:
     return tema.OK
 
 
-def _apagado_texto() -> str:
+def _bloqueado_texto() -> str:
     return tema.OK_TEXTO
 
 
-def _encendido() -> str:
-    return tema.AVISO
-
-
-def _encendido_texto() -> str:
-    return tema.AVISO_TEXTO
-
-
-def _bloqueado() -> str:
+def _permitido() -> str:
     return tema.BORDE_FUERTE
+
+
+def _permitido_texto() -> str:
+    return tema.SECUNDARIO
+
+
+def _fijo() -> str:
+    """Lo que no se puede cambiar desde aqui (organizacion o falta de permisos)."""
+    return tema.HUNDIDO
 
 
 def _punto(color: str, tam: int) -> QIcon:
@@ -55,7 +66,7 @@ def _punto(color: str, tam: int) -> QIcon:
 
 
 class _Barritas(QWidget):
-    """Una pildora por ajuste: verde = desactivado, ambar = activado, gris = no se puede cambiar.
+    """Una pildora por ajuste: verde = bloqueado, gris = permitido, gris claro = no se puede cambiar.
     Se ve de un vistazo cuanto falta, sin anillos ni degradados."""
 
     def __init__(self, padre: QWidget | None = None):
@@ -91,13 +102,13 @@ class PaginaPrivacidad(Pagina):
         self._bajo = None
         self._color = ""
 
-        # ---- tarjeta protagonista: cuantos ajustes ya estan apagados
+        # ---- tarjeta protagonista: cuantos ajustes ya estan bloqueados
         self.heroe = Tarjeta(relleno=22)
         fila = QHBoxLayout()
         fila.setSpacing(28)
         textos = QVBoxLayout()
         textos.setSpacing(2)
-        self.res_titulo = QLabel("Ajustes desactivados")
+        self.res_titulo = QLabel("Ajustes bloqueados")
         self.res_titulo.setObjectName("rotulo")
         self.cifra = Cifra("", "", tema.T_CIFRA_XL)
         textos.addWidget(self.res_titulo)
@@ -123,11 +134,12 @@ class PaginaPrivacidad(Pagina):
         acciones.addStretch(1)
         botones = QHBoxLayout()
         botones.setSpacing(10)
-        self.b_todo = boton("Marcar todo")
-        self.b_todo.setToolTip("Marca todos los ajustes que se pueden cambiar.")
+        self.b_todo = boton(MARCAR)
+        self.b_todo.setToolTip("Marca los ajustes que conviene bloquear. Copilot y Recall quedan "
+                               "como están: márcalos a mano si no los usas.")
         self.b_aplicar = boton("Aplicar", principal=True, icono="escudo")
         self.b_aplicar.setIconSize(QSize(16, 16))
-        self.b_aplicar.setToolTip("Desactiva lo marcado y restaura lo desmarcado.")
+        self.b_aplicar.setToolTip("Bloquea lo marcado y deja como estaba lo desmarcado.")
         botones.addWidget(self.b_todo)
         botones.addWidget(self.b_aplicar)
         acciones.addLayout(botones)
@@ -144,13 +156,13 @@ class PaginaPrivacidad(Pagina):
         self.caja = Tarjeta(relleno=4)
         self.caja.capa.setSpacing(0)
         self.pila = QStackedWidget()
-        # la casilla dice como debe quedar: marcada = desactivado en Windows
-        self.t = tabla(["Desactivar", "Estado actual", "Qué hace"], estirar=2)
+        # la casilla dice como debe quedar: marcada = bloqueado en Windows
+        self.t = tabla([COLUMNA, "Estado actual", "Qué hace"], estirar=2)
         sin_marco(self.t)
         self.t.setFrameShape(QFrame.NoFrame)
         self.t.horizontalHeaderItem(0).setToolTip(
-            "Marcado: se desactiva en Windows. Desmarcado: se restaura el valor anterior. "
-            "Nada cambia hasta pulsar «Aplicar».")
+            "Marcado: se bloquea en Windows. Desmarcado: queda permitido, como estaba antes "
+            "(se restaura el valor anterior del registro). Nada cambia hasta pulsar «Aplicar».")
         self.t.setWordWrap(True)
         self.t.setIconSize(QSize(16, 16))
         # alto segun el texto (minimo 48) para que la descripcion no se corte en ventana chica
@@ -173,7 +185,7 @@ class PaginaPrivacidad(Pagina):
         self.terminar_capa()
 
         self.b_aplicar.clicked.connect(self.aplicar)
-        self.b_todo.clicked.connect(self.marcar_todo)
+        self.b_todo.clicked.connect(self.marcar_recomendado)
         self.t.itemChanged.connect(lambda *_: self._contar())
         self.cargar()
         self._acomodar_alto()
@@ -241,16 +253,18 @@ class PaginaPrivacidad(Pagina):
             elif not e.puede:
                 estado, color = "Solo como administrador", tema.SECUNDARIO
             else:
-                estado, color = ("Desactivado", _apagado_texto()) if e.activo else ("Activado", _encendido_texto())
+                estado, color = ((BLOQUEADO, _bloqueado_texto()) if e.activo
+                                 else (PERMITIDO, _permitido_texto()))
             ce = celda(estado, color=color)
             if e.empresa:
                 ce.setToolTip("Lo fijó tu empresa o escuela (directiva de grupo). "
                               "NightkeeperPC no lo modifica.")
             elif e.activo:
-                ce.setIcon(efectos.icono("escudo", _apagado_texto(), 16))
+                ce.setIcon(efectos.icono("escudo", _bloqueado_texto(), 16))
+                ce.setToolTip("Bloqueado. Se permite de nuevo al desmarcarlo y aplicar.")
             elif e.puede:
-                ce.setIcon(_punto(_encendido(), 16))
-                ce.setToolTip("Activado. Se desactiva al marcarlo y aplicar.")
+                ce.setIcon(_punto(_permitido(), 16))
+                ce.setToolTip("Permitido. Se bloquea al marcarlo y aplicar.")
             else:
                 ce.setToolTip("Abre NightkeeperPC como administrador para cambiarlo.")
             self.t.setItem(i, 1, ce)
@@ -266,11 +280,11 @@ class PaginaPrivacidad(Pagina):
         self._contar()
 
     def _resumen(self):
-        """Cifra, frase y barritas con lo que ya esta desactivado (sin leer nada nuevo)."""
+        """Cifra, frase y barritas con lo que ya esta bloqueado (sin leer nada nuevo)."""
         total = len(self.estados)
         hechos = sum(1 for e in self.estados if e.activo)
         faltan = sum(1 for e in self.estados if not e.activo and not e.empresa and e.puede)
-        bloqueados = sum(1 for e in self.estados if not e.activo and (e.empresa or not e.puede))
+        fijos = sum(1 for e in self.estados if not e.activo and (e.empresa or not e.puede))
         self.heroe.setVisible(bool(total))      # sin ajustes la tarjeta del buho lo dice todo
         if not total:
             self.cifra.poner("—", "")
@@ -278,20 +292,20 @@ class PaginaPrivacidad(Pagina):
             self.res_texto.setText("")
         else:
             if hechos == total:
-                frase = "Todo desactivado."
+                frase = "Todo bloqueado."
             elif faltan:
-                frase = f"{faltan} por desactivar"
+                frase = "1 permitido" if faltan == 1 else f"{faltan} permitidos"
             else:
                 frase = "El resto no se puede cambiar desde aquí."
             self.cifra.poner(f"{hechos} de {total}", "")
-            self._color_cifra(_apagado_texto() if hechos == total else "")
+            self._color_cifra(_bloqueado_texto() if hechos == total else "")
             self.res_texto.setText(frase)
-        self.barritas.poner([_apagado() if e.activo else _bloqueado() if (e.empresa or not e.puede)
-                             else _encendido() for e in self.estados])
+        self.barritas.poner([_bloqueado() if e.activo else _fijo() if (e.empresa or not e.puede)
+                             else _permitido() for e in self.estados])
         # el desglose que antes iba en letra chica, ahora en el tooltip de las barritas
-        partes = [f"Verde: {hechos} desactivados", f"Ámbar: {faltan} activados"] if total else []
-        if bloqueados:
-            partes.append(f"Gris: {bloqueados} sin permiso para cambiar (organización o administrador)")
+        partes = [f"Verde: {hechos} bloqueados", f"Gris: {faltan} permitidos"] if total else []
+        if fijos:
+            partes.append(f"Gris claro: {fijos} sin permiso para cambiar (organización o administrador)")
         self.barritas.setToolTip("\n".join(partes))
 
     def _cambios(self) -> dict[str, bool]:
@@ -313,15 +327,23 @@ class PaginaPrivacidad(Pagina):
             self.cuenta.setStyleSheet("")
             self.cuenta.setText("")
         self.b_aplicar.setEnabled(bool(n))
-        # «Marcar todo» solo si queda alguna casilla que se pueda marcar
-        self.b_todo.setEnabled(any(not (e.empresa or not e.puede) and self.t.item(i, 0) is not None
+        # «Marcar lo recomendado» solo si queda alguna casilla recomendada sin marcar
+        self.b_todo.setEnabled(any(self._recomendable(e) and self.t.item(i, 0) is not None
                                    and self.t.item(i, 0).checkState() != Qt.Checked
                                    for i, e in enumerate(self.estados)))
 
-    def marcar_todo(self):
+    @staticmethod
+    def _recomendable(e) -> bool:
+        """Se puede cambiar y conviene bloquearlo (Copilot y Recall quedan fuera: hay quien los usa)."""
+        return e.ajuste.recomendado and not e.empresa and e.puede
+
+    def marcar_recomendado(self):
+        """Marca lo recomendado. No desmarca nada: lo que el usuario marco a mano se respeta."""
         for i, e in enumerate(self.estados):
-            if not (e.empresa or not e.puede):
+            if self._recomendable(e):
                 self.t.item(i, 0).setCheckState(Qt.Checked)
+
+    marcar_todo = marcar_recomendado      # nombre de antes
 
     def aplicar(self):
         errores = privacidad.aplicar(self._cambios())

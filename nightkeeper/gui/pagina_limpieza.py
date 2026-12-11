@@ -2,16 +2,15 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPalette
-from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QHeaderView, QLabel,
                                QSizePolicy, QStackedWidget, QStyle, QStyledItemDelegate,
                                QStyleOptionViewItem, QVBoxLayout)
 
 from ..core import historial, limpiadores, limpieza, programada, sistema
 from . import efectos, tema
-from .comunes import (Cifra, EstadoVacio, MosaicoIcono, Pagina, Tarjeta, boton, celda, en_fondo,
+from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, fecha_corta,
                       preguntar, sin_marco, tabla)
-
-AUTO_LARGO, AUTO_CORTO = "Mantenimiento automático", "Automático"
+from .dialogos import CORTOS, aviso_automatico, cambiar_automatico
 
 COL_NOMBRE, COL_TAM, COL_ELEM, COL_RES = 0, 1, 2, 3
 BYTES = Qt.UserRole + 1
@@ -26,7 +25,24 @@ TITULOS = {"Windows": "Windows",
            limpiadores.GRUPO: "Otros programas (winapp2.ini)",
            limpiadores.GRUPO_PROPIOS: "Mis limpiadores (limpiadores.json)"}
 
-SIN_ANALIZAR = "Sin analizar"
+# antes de analizar: una frase discreta (no una cifra gigante que dice «nada»)
+ANTES_DE_ANALIZAR = "Mide cuánto puedes liberar"
+AYUDA_AUTO = ("El mantenimiento automático limpia lo marcado en esta lista (salvo la Papelera). "
+              "Se configura en el Panel, en la ficha Automático.")
+
+
+def texto_automatico(frec: str | None) -> str:
+    """Enlace corto de Limpieza: «Automático: cada domingo». None = aún no se sabe."""
+    if frec is None:
+        return "Automático: …"
+    return f"Automático: {CORTOS.get(frec, frec).lower()}"
+
+
+def texto_ultima_limpieza(veces: int, fecha: str, ultimo: int) -> str:
+    """Línea bajo la frase de antes de analizar: el último resultado guardado, si lo hay."""
+    if not veces:
+        return "Analizar solo mide. Nada se borra sin confirmar."
+    return f"Última limpieza: {fecha_corta(fecha)}, {_tam(ultimo)} liberados"
 
 
 def _tam(n: int) -> str:
@@ -83,21 +99,6 @@ class _BarraTamano(QStyledItemDelegate):
         p.restore()
 
 
-class _ComboSinRueda(QComboBox):
-    """Combo que no cambia con la rueda del ratón si no tiene el foco: así no se crea ni se borra
-    la tarea programada solo por pasar la rueda encima al desplazarse."""
-
-    def __init__(self):
-        super().__init__()
-        self.setFocusPolicy(Qt.StrongFocus)
-
-    def wheelEvent(self, e):
-        if self.hasFocus():
-            super().wheelEvent(e)
-        else:
-            e.ignore()
-
-
 class PaginaLimpieza(Pagina):
     def __init__(self):
         super().__init__("Limpieza",
@@ -123,7 +124,8 @@ class PaginaLimpieza(Pagina):
         self.b_analizar = efectos.BotonAnalisis("Analizar", 96)
         self.b_analizar.setToolTip("Mide cuánto ocupa cada elemento. No borra nada.")
         h.addWidget(self.b_analizar, 0, Qt.AlignVCenter)
-        self.cifra = Cifra(SIN_ANALIZAR, "", tema.T_CIFRA_XL)
+        self.cifra = Cifra("…", "", tema.T_CIFRA_XL)
+        self._frase = False          # la cifra es una frase (antes de analizar): letra mas chica
         self.cifra.texto.setMinimumWidth(10)
         self.cifra.texto.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.cifra.setMinimumWidth(10)
@@ -145,37 +147,6 @@ class PaginaLimpieza(Pagina):
         self.heroe.capa.addLayout(h)
         arriba.addWidget(self.heroe, 1)
 
-        # ---- mantenimiento automatico
-        self.tarjeta_auto = Tarjeta(relleno=20)
-        self.tarjeta_auto.setMinimumWidth(290)
-        self.tarjeta_auto.setMaximumWidth(380)
-        ta = self.tarjeta_auto.capa
-        ta.setSpacing(4)
-        fila_auto = QHBoxLayout()
-        fila_auto.setSpacing(12)
-        self.i_auto = MosaicoIcono("reloj", "limpieza", 40)
-        fila_auto.addWidget(self.i_auto, 0, Qt.AlignTop)
-        auto = self.l_auto = QLabel(AUTO_LARGO)
-        auto.setObjectName("fuerte")
-        fila_auto.addWidget(auto, 1, Qt.AlignVCenter)
-        ta.addLayout(fila_auto)
-        ta.addStretch(1)
-        self.c_auto = _ComboSinRueda()
-        for clave, nombre in programada.NOMBRES.items():
-            self.c_auto.addItem(nombre, clave)
-        ayuda = ("Limpia lo marcado aquí (salvo la Papelera), actualiza los programas en "
-                 "automático de «Actualizar», revisa los discos y deja un informe en el Panel. "
-                 "Funciona aunque NightkeeperPC esté cerrado (usa el Programador de tareas de "
-                 "Windows).")
-        self.c_auto.setToolTip(ayuda)
-        auto.setToolTip(ayuda)
-        self.c_auto.setEnabled(False)          # hasta saber si la tarea ya existe
-        self.c_auto.setAccessibleName(AUTO_LARGO)
-        self.frec_auto = ""
-        self.c_auto.currentIndexChanged.connect(self._programar)
-        ta.addSpacing(6)
-        ta.addWidget(self.c_auto)
-        arriba.addWidget(self.tarjeta_auto, 0)
         self.capa.addLayout(arriba)
 
         # ---- la lista, en una tarjeta blanca
@@ -191,6 +162,21 @@ class PaginaLimpieza(Pagina):
         t_lista.setToolTip("Pasa el ratón sobre una fila para ver qué incluye. Los archivos en uso "
                            "se omiten.")
         cab.addWidget(t_lista, 1, Qt.AlignVCenter)
+        # el mantenimiento automatico vive en el Panel: aqui solo un enlace corto que lo cambia
+        self.frec_auto: str | None = None
+        self.l_auto = QLabel(texto_automatico(None) + " ·")
+        self.l_auto.setObjectName("caption")
+        self.l_auto.setToolTip(AYUDA_AUTO)
+        enlace = QHBoxLayout()          # «Automático: cada domingo · Cambiar» se lee junto
+        enlace.setSpacing(0)
+        enlace.addWidget(self.l_auto, 0, Qt.AlignVCenter)
+        self.b_auto = boton("Cambiar", fantasma=True)
+        self.b_auto.setToolTip("Cambiar cuándo se hace el mantenimiento automático y qué incluye")
+        self.b_auto.setAccessibleName("Cambiar el mantenimiento automático")
+        self.b_auto.setEnabled(False)          # hasta saber si la tarea ya existe
+        self.b_auto.clicked.connect(self._cambiar_auto)
+        enlace.addWidget(self.b_auto, 0, Qt.AlignVCenter)
+        cab.addLayout(enlace)
         self.b_winapp2 = boton("Más programas…", icono="programas")
         self.b_winapp2.setToolTip(
             "Descarga una lista comunitaria con dónde guardan sus temporales miles de programas "
@@ -237,6 +223,7 @@ class PaginaLimpieza(Pagina):
 
         self.b_analizar.clicked.connect(self.analizar)
         self.b_limpiar.clicked.connect(self.limpiar)
+        aviso_automatico.cambiado.connect(self._frecuencia_leida)
         self._cargar()
 
     # ------------------------------------------------------------ estado de la pagina
@@ -280,24 +267,34 @@ class PaginaLimpieza(Pagina):
         if not getattr(self, "_auto_pedida", False):     # la tarea solo se lee una vez
             self._auto_pedida = True
             en_fondo(lambda _: programada.frecuencia(), self._frecuencia_leida,
-                     lambda _: self.c_auto.setEnabled(True))
+                     lambda _: self.b_auto.setEnabled(True))
 
     def _frecuencia_leida(self, frec: str):
         self.frec_auto = frec
-        self._poner_auto(frec)
-        self.c_auto.setEnabled(True)
+        self.l_auto.setText(texto_automatico(frec) + " ·")
+        self.b_auto.setEnabled(True)
 
-    def _poner_auto(self, frec: str):
-        """Cambia el combo sin volver a programar la tarea."""
-        self.c_auto.blockSignals(True)
-        self.c_auto.setCurrentIndex(max(0, self.c_auto.findData(frec)))
-        self.c_auto.blockSignals(False)
+    def _cambiar_auto(self):
+        """El mismo diálogo que la ficha Automático del Panel (dialogos.cambiar_automatico)."""
+        if self.frec_auto is None:
+            return
+
+        def fin(texto):
+            self.b_auto.setEnabled(True)
+            self.libre(texto)
+
+        def fallo(texto):
+            self.b_auto.setEnabled(True)
+            self.mostrar_fallo(texto)
+
+        self.b_auto.setEnabled(False)
+        if cambiar_automatico(self, self.frec_auto, fin, fallo):
+            self.ocupado("Guardando el mantenimiento automático…")
+        else:
+            self.b_auto.setEnabled(True)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        # en ventana angosta la etiqueta se acorta para no cortar texto
-        ancha = self.width() >= 960
-        self.l_auto.setText(AUTO_LARGO if ancha else AUTO_CORTO)
         self._acomodar_alto()
 
     def eventFilter(self, obj, e):
@@ -318,8 +315,7 @@ class PaginaLimpieza(Pagina):
         self._bajo = bajo
         self.heroe.relleno(14 if bajo else 24)
         self.b_analizar.poner_tam(80 if bajo else 96)
-        self.tarjeta_auto.relleno(14 if bajo else 20)
-        self.cifra.valor.setFont(tema.fuente(tema.T_CIFRA_L if bajo else tema.T_CIFRA_XL, 600, -1.5))
+        self._fuente_cifra()
         self.cifra.layout().setSpacing(2 if bajo else 6)
         self.capa.setSpacing(6 if bajo else 12)
         self.capa.setContentsMargins(24, 2 if bajo else 6, 24, 8 if bajo else 16)
@@ -329,35 +325,58 @@ class PaginaLimpieza(Pagina):
         self.vacio.poner_mascota(56 if bajo else 88)
         self.vacio.layout().setContentsMargins(24, 4 if bajo else 24, 24, 4 if bajo else 24)
 
+    def _fuente_cifra(self):
+        """Cifra grande para numeros; una frase (antes de analizar, sin lista) va mas chica."""
+        bajo = bool(self._bajo)
+        if self._frase:
+            tam = tema.T_CIFRA_S if bajo else tema.T_CIFRA_M
+        else:
+            tam = tema.T_CIFRA_L if bajo else tema.T_CIFRA_XL
+        self.cifra.valor.setFont(tema.fuente(tam, 600, -1.5 if tam >= 40 else -0.5))
+
+    def _poner_cifra(self, valor: str, texto: str, color: str, frase: bool = False):
+        if frase != self._frase:
+            self._frase = frase
+            self._fuente_cifra()
+        self.cifra.poner(valor, texto, color)
+
     def _heroe(self):
         """La cifra de arriba cuenta lo que importa en cada momento."""
         apagado = tema.APAGADO
         if self.fase == "cargando":
-            self.cifra.poner("…", "", apagado)
+            self._poner_cifra("…", "", apagado)
         elif self.fase == "error":
-            self.cifra.poner("Sin lista", "", apagado)
+            self._poner_cifra("No se pudo cargar la lista", "", apagado, frase=True)
         elif self.fase == "analizando":
-            self.cifra.poner(_tam(self._por_limpiar()),
+            self._poner_cifra(_tam(self._por_limpiar()),
                              f"Analizando: {self.actual}…" if self.actual else "Analizando…", "")
         elif self.fase == "limpiando":
-            self.cifra.poner(_tam(self.liberado or 0),
+            self._poner_cifra(_tam(self.liberado or 0),
                              f"Limpiando: {self.actual}…" if self.actual else "Limpiando…", "")
         elif self.liberado is not None:
-            self.cifra.poner(_tam(self.liberado),
-                             "Espacio liberado" if self.liberado else "No se liberó espacio",
-                             tema.VERDE)
+            self._poner_cifra(_tam(self.liberado),
+                              "Espacio liberado" if self.liberado else "No se liberó espacio",
+                              tema.VERDE)
         elif not self.analisis:
-            self.cifra.poner(SIN_ANALIZAR, "", apagado)
+            self._poner_cifra(ANTES_DE_ANALIZAR, self._ultima_limpieza(), "", frase=True)
         else:
             total = self._por_limpiar()
             encontrado = sum(a.bytes for a in self.analisis.values())
             if encontrado == 0:
-                self.cifra.poner("Nada que limpiar", "", tema.VERDE)
+                self._poner_cifra("Nada que limpiar", "", tema.VERDE)
             elif total == 0:
-                self.cifra.poner(_tam(0), f"Nada marcado · {_tam(encontrado)} en total", "")
+                self._poner_cifra(_tam(0), f"Nada marcado · {_tam(encontrado)} en total", "")
             else:
                 extra = (f" · {_tam(encontrado)} en total" if encontrado - total >= MB else "")
-                self.cifra.poner(_tam(total), "Por liberar" + extra, "")
+                self._poner_cifra(_tam(total), "Por liberar" + extra, "")
+
+    def _ultima_limpieza(self) -> str:
+        """El último resultado guardado (historial.jsonl, lectura local)."""
+        try:
+            rs = historial.registros()
+        except Exception:      # noqa: BLE001
+            rs = []
+        return texto_ultima_limpieza(len(rs), rs[0].fecha if rs else "", rs[0].liberado if rs else 0)
 
     # ------------------------------------------------------------
     def _llenar(self):
@@ -470,38 +489,6 @@ class PaginaLimpieza(Pagina):
             self._fallo(t)
 
         en_fondo(trabajo, fin, fallo)
-
-    def _programar(self):
-        frec = self.c_auto.currentData()
-        if frec == self.frec_auto:
-            return
-        if frec:
-            si = "Cambiar" if self.frec_auto else "Activar"
-            texto = (f"NightkeeperPC hará el mantenimiento por su cuenta "
-                     f"{programada.NOMBRES[frec].lower()}, desde las 12:00, cuando no estés "
-                     "usando la PC.\n\n"
-                     "Limpia lo marcado aquí (salvo la Papelera) y actualiza los programas en "
-                     "automático, aunque NightkeeperPC esté cerrado. Se desactiva aquí mismo.")
-        else:
-            texto = "NightkeeperPC dejará de hacer el mantenimiento por su cuenta."
-            si = "Desactivar"
-        if not preguntar(self, "Mantenimiento automático", texto, si=si):
-            self._poner_auto(self.frec_auto)
-            return
-        self.c_auto.setEnabled(False)
-        self.ocupado("Guardando el mantenimiento automático…")
-
-        def fin(texto):
-            self.frec_auto = frec
-            self.c_auto.setEnabled(True)
-            self.libre(texto)
-
-        def fallo(t):
-            self._poner_auto(self.frec_auto)
-            self.c_auto.setEnabled(True)
-            self.mostrar_fallo(t)
-
-        en_fondo(lambda _: programada.programar(frec), fin, fallo)
 
     def _marcadas(self) -> list[int]:
         return [i for i, f in self.fila_de.items()

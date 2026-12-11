@@ -1,11 +1,12 @@
-"""Ventanas pequenas: historial de limpiezas y lista de lo que el usuario decidio conservar."""
+"""Ventanas pequenas: historial de limpiezas, lista de lo que el usuario decidio conservar y el
+mantenimiento automatico (frecuencia y que incluye), que se cambia desde el Panel o desde Limpieza."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QVBoxLayout
 
 from ..core import historial
-from .comunes import boton, celda, coma, fecha_corta, tabla, tam
+from .comunes import boton, celda, coma, en_fondo, fecha_corta, informar, tabla, tam
 
 
 # como se guarda el origen en historial.jsonl -> como se lee en la tabla
@@ -70,7 +71,7 @@ class DialogoInformes(QDialog):
         self.corridas = informe.corridas()
         capa = _base(self, "Mantenimiento automático",
                      "" if self.corridas else
-                     "Todavía no se ha ejecutado. Se activa en Limpieza.")
+                     "Todavía no se ha ejecutado. Se activa en el Panel, en la ficha Automático.")
         self.t = tabla(["Fecha", "Resultado"], estirar=1)
         for c in self.corridas:
             f = self.t.rowCount()
@@ -152,7 +153,7 @@ class DialogoReglasActualizar(QDialog):
         super().__init__(padre)
         self.resize(720, 600)
         self.pol = actualizador.politicas()
-        capa = _base(self, "Reglas para actualizar",
+        capa = _base(self, "Excluidos y automático",
                      "Un programa por línea, con su nombre o su Id (el de la lista de Actualizar "
                      "programas). El asterisco cubre lo que sea: Microsoft.* son todos los de Microsoft.")
         capa.addWidget(QLabel("No actualizar nunca:"))
@@ -235,3 +236,148 @@ class DialogoElegir(QDialog):
     def elegidos(self) -> list[int]:
         return sorted(self.t.item(f, 0).data(Qt.UserRole + 7) for f in range(self.t.rowCount())
                       if self.t.item(f, 0).checkState() == Qt.Checked)
+
+
+# ---------------------------------------------------------------- mantenimiento automatico
+# como se nombra la frecuencia en las fichas y enlaces («Automático: cada domingo»)
+CORTOS = {"": "Apagado", "diaria": "Cada día", "semanal": "Cada domingo", "mensual": "Cada mes"}
+
+
+class _AvisoAutomatico(QObject):
+    """Se emite cuando cambia el mantenimiento automatico (frecuencia o lo que incluye), para que el
+    Panel y Limpieza digan lo mismo sin conectarse entre si. Lleva la frecuencia («» = apagado)."""
+    cambiado = Signal(str)
+
+
+aviso_automatico = _AvisoAutomatico()
+
+
+def que_incluye(actualiza: bool) -> list[str]:
+    """Lo que hace cada corrida, como se dice en la ficha y en el diálogo."""
+    return ["Limpia lo marcado en Limpieza", *(["actualiza programas"] if actualiza else []),
+            "revisa los discos"]
+
+
+class DialogoAutomatico(QDialog):
+    """Cuándo corre el mantenimiento automático y qué incluye, con casillas a la vista. Solo
+    recoge la elección: `aplicar_automatico` la guarda (programar la tarea tarda, va en otro hilo)."""
+
+    def __init__(self, padre, frec: str, actualiza: bool | None = None):
+        from ..core import programada
+        super().__init__(padre)
+        self.resize(560, 0)
+        if actualiza is None:
+            actualiza = _actualiza_en_automatico()
+        capa = _base(self, "Mantenimiento automático",
+                     "NightkeeperPC lo hace por su cuenta, aunque esté cerrado, cuando la PC lleva "
+                     "10 minutos sin usarse. Si a esa hora está apagada, lo hace al encenderla.")
+        fila = QHBoxLayout()
+        fila.addWidget(QLabel("Cuándo"))
+        self.c_frec = QComboBox()
+        self.c_frec.setAccessibleName("Cuándo")
+        for clave, nombre in programada.NOMBRES.items():
+            self.c_frec.addItem(nombre, clave)
+        self.c_frec.setCurrentIndex(max(0, self.c_frec.findData(frec)))
+        fila.addWidget(self.c_frec, 1)
+        capa.addLayout(fila)
+        capa.addSpacing(6)
+        capa.addWidget(QLabel("Qué incluye"))
+        self.c_limpiar = QCheckBox("Limpiar lo marcado en Limpieza")
+        self.c_limpiar.setChecked(True)
+        self.c_limpiar.setEnabled(False)
+        self.c_limpiar.setToolTip("Siempre se incluye. La Papelera de reciclaje nunca se vacía sola. "
+                                  "Lo que se limpia se elige en Limpieza.")
+        self.c_actualizar = QCheckBox("Actualizar programas")
+        self.c_actualizar.setChecked(bool(actualiza))
+        self.c_actualizar.setToolTip("Solo cambios pequeños de versión (3.1 a 3.2, nunca 3 a 4), sin "
+                                     "ventanas y con el programa cerrado. Los programas excluidos se "
+                                     "eligen en Actualizar programas.")
+        self.c_discos = QCheckBox("Revisar la salud de los discos")
+        self.c_discos.setChecked(True)
+        self.c_discos.setEnabled(False)
+        self.c_discos.setToolTip("Siempre se incluye. Si un disco da señales de falla, se avisa en el "
+                                 "Panel.")
+        for c in (self.c_limpiar, self.c_actualizar, self.c_discos):
+            capa.addWidget(c)
+        self.nota = QLabel("")
+        self.nota.setObjectName("caption")
+        self.nota.setWordWrap(True)
+        capa.addWidget(self.nota)
+        capa.addStretch(1)
+        botones = QHBoxLayout()
+        informes = boton("Ver informes")
+        informes.setToolTip("Qué hizo cada mantenimiento automático")
+        informes.clicked.connect(lambda: DialogoInformes(self).exec())
+        botones.addWidget(informes)
+        botones.addStretch(1)
+        cancelar, guardar = boton("Cancelar"), boton("Guardar", principal=True)
+        cancelar.clicked.connect(self.reject)
+        guardar.clicked.connect(self.accept)
+        botones.addWidget(cancelar)
+        botones.addWidget(guardar)
+        capa.addLayout(botones)
+        self.c_frec.currentIndexChanged.connect(lambda _i: self._sincronizar())
+        self._sincronizar()
+
+    def _sincronizar(self):
+        """Apagado: las casillas no aplican y se dice que no se hara nada solo."""
+        activo = bool(self.frecuencia())
+        self.c_actualizar.setEnabled(activo)
+        self.nota.setText("" if activo else "Apagado: NightkeeperPC no hará nada por su cuenta.")
+        self.nota.setVisible(not activo)
+
+    def frecuencia(self) -> str:
+        return self.c_frec.currentData() or ""
+
+    def actualiza(self) -> bool:
+        return self.c_actualizar.isChecked()
+
+
+def _actualiza_en_automatico() -> bool:
+    try:
+        from ..core import actualizador
+        return bool(actualizador.politicas().get("automatico"))
+    except Exception:     # noqa: BLE001
+        return False
+
+
+def aplicar_automatico(frec_antes: str, frec: str, actualiza: bool, al_terminar=None,
+                       al_fallar=None) -> bool:
+    """Guarda si se actualizan programas (al momento) y, si cambio la frecuencia, programa o quita
+    la tarea en otro hilo. Al terminar emite `aviso_automatico.cambiado`. True si hubo que
+    programar (el resultado llega despues por `al_terminar(texto)` o `al_fallar(texto)`)."""
+    from ..core import actualizador, programada
+    try:
+        pol = actualizador.politicas()
+        if bool(pol.get("automatico")) != bool(actualiza):
+            pol["automatico"] = bool(actualiza)
+            actualizador.guardar_politicas(pol)
+    except Exception:     # noqa: BLE001 - no poder guardar esto no debe impedir programar
+        pass
+    if frec == frec_antes:
+        aviso_automatico.cambiado.emit(frec)
+        if al_terminar:
+            al_terminar("")
+        return False
+
+    def fin(texto):
+        aviso_automatico.cambiado.emit(frec)
+        if al_terminar:
+            al_terminar(texto)
+
+    def fallo(texto):
+        if al_fallar:
+            al_fallar(texto)
+
+    en_fondo(lambda _: programada.programar(frec), fin, fallo)
+    return True
+
+
+def cambiar_automatico(padre, frec: str, al_terminar=None, al_fallar=None) -> bool:
+    """Abre el diálogo y, si se guarda, aplica la elección. False si se canceló."""
+    d = DialogoAutomatico(padre, frec)
+    if d.exec() != QDialog.Accepted:
+        return False
+    aplicar_automatico(frec, d.frecuencia(), d.actualiza(), al_terminar,
+                       al_fallar or (lambda t: informar(padre, "No se pudo", t, error=True)))
+    return True

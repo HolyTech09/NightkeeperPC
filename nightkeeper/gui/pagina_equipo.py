@@ -238,7 +238,7 @@ class PaginaEquipo(Pagina):
         self.b_copiar = boton("Copiar ficha")
         self.b_copiar.setToolTip("Copia la ficha como texto.")
         self.b_copiar.setEnabled(False)
-        self.b_releer = boton("Volver a leer", fantasma=True, icono="actualizar")
+        self.b_releer = boton("Volver a leer", fantasma=True, icono="recargar")
         caja.capa.addLayout(self._titulo("Ficha del equipo", self.b_copiar, self.b_releer))
         self.msg_ficha = QLabel("Leyendo datos del equipo…")
         self.msg_ficha.setObjectName("tenue")

@@ -166,16 +166,24 @@ _TRAZOS = {
     "limpieza": '<path d="M14 3l-3.5 8"/><path d="M6.5 11h9l1.5 10H5z"/><path d="M9 15v3M12.5 15v3"/>'
                 '<path d="M19 4l.7 1.3L21 6l-1.3.7L19 8l-.7-1.3L17 6l1.3-.7z"/>',
     "rendimiento": '<path d="M13 2L5 13h6l-1 9 8-11h-6z"/>',
-    "desinstalador": '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" '
-                     'height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/>'
-                     '<path d="M14 15l5 5M19 15l-5 5"/>',
+    # Programas (antes Desinstalador): ventana de programa con un menos (quitar), no una cuadricula con X
+    "desinstalador": '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17"/>'
+                     '<path d="M6.5 6.8h.01M9 6.8h.01"/><path d="M9 14.5h6"/>',
     "drivers": '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" '
                'height="5" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
-    "inicio": '<path d="M12 3v8"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>',
+    # Al iniciar Windows: cronometro con «play» (arrancar), no el boton de encendido (se leia «apagar»)
+    "inicio": '<circle cx="12" cy="13.5" r="7.5"/><path d="M10 2.5h4M12 2.5V6"/>'
+              '<path d="M10.6 10.6v5.8l4.6-2.9z"/>',
     "herramientas": '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 '
                     '5.2-5.4l-2.6 2.6-2.3-.5-.5-2.3z"/>',
+    # flechas en circulo = «volver a leer» (botones de recargar). La SECCION Actualizar se pinta con
+    # «descargar» (ver ICONO_DE_SECCION): las flechas circulares se leian como «recargar»
     "actualizar": '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/>'
                   '<path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/>',
+    "recargar": '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/>'
+                '<path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/>',
+    "descargar": '<path d="M12 3.5v10"/><path d="M7.5 9.5L12 14l4.5-4.5"/>'
+                 '<path d="M4 14.5V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3.5"/>',
     "privacidad": '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/>'
                   '<path d="M9.5 12a2.5 2.5 0 0 1 5 0v0"/><rect x="9" y="12" width="6" height="4.5" rx="1"/>',
     "espacio": '<path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 2.6A9 9 0 0 1 21.4 9H15z"/>',
@@ -231,6 +239,16 @@ _TRAZOS = {
 }
 
 
+# Seccion cuyo dibujo (riel y mosaicos) no es el trazo del mismo nombre. «actualizar» sigue siendo
+# las flechas en circulo para los botones de recargar que lo piden por nombre (icono("actualizar")).
+ICONO_DE_SECCION = {"actualizar": "descargar"}
+
+
+def trazo_de_seccion(nombre: str) -> str:
+    """Nombre del trazo con que se dibuja `nombre` en el riel y en los mosaicos."""
+    return ICONO_DE_SECCION.get(nombre, nombre)
+
+
 def _svg(nombre: str, color: str, grosor: float = 1.8) -> bytes:
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
             f'stroke-width="{grosor}" stroke-linecap="round" stroke-linejoin="round">'
@@ -283,7 +301,7 @@ def mosaico(nombre: str, c1: str | None = None, c2: str | None = None, tam: int 
     radio = lado_pm * 0.3
     p.drawRoundedRect(QRectF(0, 0, lado_pm, lado_pm), radio, radio)
     lado = lado_pm * 0.5
-    QSvgRenderer(QByteArray(_svg(nombre, trazo, 1.9))).render(
+    QSvgRenderer(QByteArray(_svg(trazo_de_seccion(nombre), trazo, 1.9))).render(
         p, QRectF((lado_pm - lado) / 2, (lado_pm - lado) / 2, lado, lado))
     p.end()
     pm.setDevicePixelRatio(escala)
@@ -294,7 +312,7 @@ def icono_doble(nombre: str, tam: int = 20, color: str | None = None) -> QIcon:
     """Icono gris que se vuelve del acento al estar marcado (riel de navegacion)."""
     ico = QIcon()
     for estado, c in ((QIcon.Off, tema.SECUNDARIO), (QIcon.On, color or tema.ACENTO)):
-        base = icono(nombre, c, tam)
+        base = icono(trazo_de_seccion(nombre), c, tam)
         for pm_tam in (QSize(tam, tam), QSize(tam * 2, tam * 2)):
             ico.addPixmap(base.pixmap(pm_tam), QIcon.Normal, estado)
     return recordar(ico, icono_doble, nombre, tam, color)
