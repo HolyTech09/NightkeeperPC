@@ -16,7 +16,7 @@ from .comunes import (ORDEN, Cabecera, Cifra, EstadoVacio, Pagina, Tarjeta, boto
                       en_fondo, informar, preguntar, sin_marco, tabla)
 
 SECCION = "desinstalador"
-GRANDE = 1024 ** 3          # desde 1 GB el tamano va en negrita y la rayita en indigo pleno
+GRANDE = 1024 ** 3          # desde 1 GB el tamano va en negrita y la rayita en el acento pleno
 BAJO = 700                  # con un visor mas bajo que esto la pagina se compacta
 
 
@@ -26,7 +26,7 @@ def _tam(n: int) -> str:
 
 
 class _BarraTamano(QStyledItemDelegate):
-    """Pinta debajo del tamano una rayita indigo proporcional a lo que ocupa el programa."""
+    """Pinta debajo del tamano una rayita del acento proporcional a lo que ocupa el programa."""
 
     def __init__(self, padre=None):
         super().__init__(padre)

@@ -1,9 +1,15 @@
 """Pintura propia del tema «Bento amable»: fondo liso, iconos de trazo, mosaicos pastel, sombras
-suaves pintadas, el boton redondo de Analizar (con su avance real) y el medidor de anillo fino."""
+suaves pintadas, el boton redondo de Analizar (con su avance real) y el medidor de anillo fino.
+
+Todo lo pintado aqui lee los colores de `tema` al pintar. Los iconos y mosaicos ya hechos (QIcon y
+QPixmap) se anotan en `_HECHOS` con su receta, para rehacerlos con los colores nuevos al cambiar de
+modo (ver gui/modo.py)."""
 from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+
+from collections import OrderedDict
 
 from PySide6.QtCore import QByteArray, QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
@@ -13,15 +19,85 @@ from PySide6.QtWidgets import QGraphicsDropShadowEffect, QWidget
 from . import tema
 
 
-# ---------------------------------------------------------------- ventana clara de Windows
-def ventana_clara(hwnd: int) -> bool:
-    """Marco claro y esquinas redondeadas de Windows 11 (sin acrilico: el fondo se pinta liso).
-    Devuelve False siempre: la ventana se pinta entera."""
+# ---------------------------------------------------------------- recetas de iconos ya hechos
+# cacheKey del QIcon/QPixmap -> (funcion, argumentos). Acotado: las tablas hacen muchos.
+_HECHOS: "OrderedDict[tuple, tuple]" = OrderedDict()
+_MAX_HECHOS = 6000
+
+
+def _clave(obj) -> str | None:
+    """Clave de un QIcon (su cacheKey) o de un QPixmap (su contenido)."""
+    if isinstance(obj, QPixmap):
+        if obj.isNull():
+            return None
+        import hashlib
+        img = obj.toImage()
+        return f"p{img.width()}x{img.height()}:" + hashlib.blake2b(bytes(img.constBits()), digest_size=16).hexdigest()
+    return f"i{obj.cacheKey()}"
+
+
+def poner_imagen(etiqueta, pm: QPixmap) -> None:
+    """etiqueta.setPixmap(pm) recordando la receta en la etiqueta: QLabel guarda una copia
+    reescalada a la pantalla, que ya no se reconoce por su contenido."""
+    etiqueta.setPixmap(pm)
+    etiqueta.setProperty("nkReceta", _clave(pm) or "")
+
+
+def rehacer_etiqueta(etiqueta, mapa: dict[str, str]) -> bool:
+    """Rehace el pixmap de una etiqueta puesta con poner_imagen (o reconocible por su contenido)."""
+    clave = etiqueta.property("nkReceta")
+    receta = _HECHOS.get(clave) if clave else None
+    if receta is None:
+        pm = etiqueta.pixmap()
+        nuevo = rehacer(pm, mapa) if pm is not None and not pm.isNull() else None
+        if nuevo is None:
+            return False
+        etiqueta.setPixmap(nuevo)
+        return True
+    poner_imagen(etiqueta, _hacer(receta, mapa))
+    return True
+
+
+def _hacer(receta: tuple, mapa: dict[str, str]):
+    funcion, args = receta
+    nuevos = tuple(mapa.get(a.upper(), a) if isinstance(a, str) and a.startswith("#") else a for a in args)
+    return funcion(*nuevos)
+
+
+def recordar(obj, funcion, *args):
+    """Anota como se hizo `obj` (QIcon o QPixmap) para rehacerlo al cambiar de modo. Devuelve `obj`."""
+    try:
+        _HECHOS[_clave(obj)] = (funcion, args)
+        if len(_HECHOS) > _MAX_HECHOS:
+            _HECHOS.popitem(last=False)
+    except Exception:     # noqa: BLE001
+        pass
+    return obj
+
+
+def rehacer(obj, mapa: dict[str, str]):
+    """El mismo icono o mosaico con los colores del modo nuevo (los argumentos que eran colores del
+    modo anterior se traducen con `mapa`), o None si `obj` no lo hizo este modulo."""
+    try:
+        receta = _HECHOS.get(_clave(obj))
+    except Exception:     # noqa: BLE001
+        return None
+    if receta is None:
+        return None
+    return _hacer(receta, mapa)
+
+
+# ---------------------------------------------------------------- marco de Windows
+def ventana_clara(hwnd: int, oscura: bool | None = None) -> bool:
+    """Marco del modo del tema (claro u oscuro) y esquinas redondeadas de Windows 11 (sin acrilico:
+    el fondo se pinta liso). Devuelve False siempre: la ventana se pinta entera."""
+    if oscura is None:
+        oscura = tema.oscuro()
     try:
         dwm = ctypes.windll.dwmapi
         h = wintypes.HWND(hwnd)
-        claro = ctypes.c_int(0)
-        dwm.DwmSetWindowAttribute(h, 20, ctypes.byref(claro), 4)        # modo claro
+        modo = ctypes.c_int(1 if oscura else 0)
+        dwm.DwmSetWindowAttribute(h, 20, ctypes.byref(modo), 4)         # 20 = modo oscuro del marco
         esquinas = ctypes.c_int(2)
         dwm.DwmSetWindowAttribute(h, 33, ctypes.byref(esquinas), 4)     # esquinas redondeadas
     except Exception:     # noqa: BLE001
@@ -31,7 +107,7 @@ def ventana_clara(hwnd: int) -> bool:
 
 # ---------------------------------------------------------------- fondo
 class Fondo(QWidget):
-    """Fondo liso #F6F5F2 de la ventana. Sin brillos, degradados ni animaciones."""
+    """Fondo liso (tema.FONDO) de la ventana. Sin brillos, degradados ni animaciones."""
 
     def __init__(self, padre=None):
         super().__init__(padre)
@@ -51,7 +127,11 @@ _CAPAS_SOMBRA = 7
 
 
 def pintar_sombra(p: QPainter, r: QRectF, radio: float, fuerza: float = 1.0) -> None:
-    """Sombra suave debajo del rectangulo redondeado `r` (pintar antes que la tarjeta)."""
+    """Sombra suave debajo del rectangulo redondeado `r` (pintar antes que la tarjeta). En modo
+    oscuro (tema.SOMBRA_FUERZA 0) no pinta nada."""
+    fuerza *= tema.SOMBRA_FUERZA
+    if fuerza <= 0:
+        return
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
@@ -142,17 +222,24 @@ _TRAZOS = {
     "marcador": '<path d="M6 4h12v17l-6-4-6 4z"/>',
     "restauracion": '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5"/>'
                     '<path d="M12 7.5V12l3 2"/>',
+    # selector de tema (barra de titulo)
+    "sol": '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4'
+           'M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    "luna": '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    "tema_auto": '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
     "optimizar": '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/><path d="M7 17h.01M17 17h.01"/>',
 }
 
 
 def _svg(nombre: str, color: str, grosor: float = 1.8) -> bytes:
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
-            f'stroke-width="{grosor}" stroke-linecap="round" stroke-linejoin="round">{_TRAZOS[nombre]}</svg>'
-            ).encode()
+            f'stroke-width="{grosor}" stroke-linecap="round" stroke-linejoin="round">'
+            f'{_TRAZOS[nombre].replace("currentColor", color)}</svg>').encode()
 
 
-def icono(nombre: str, color: str = tema.TEXTO, tam: int = 20) -> QIcon:
+def icono(nombre: str, color: str | None = None, tam: int = 20) -> QIcon:
+    """Icono de trazo de `color` (por defecto tema.TEXTO)."""
+    color = color or tema.TEXTO
     render = QSvgRenderer(QByteArray(_svg(nombre, color)))
     ico = QIcon()
     for escala in (1, 2):
@@ -163,7 +250,13 @@ def icono(nombre: str, color: str = tema.TEXTO, tam: int = 20) -> QIcon:
         p.end()
         pm.setDevicePixelRatio(escala)
         ico.addPixmap(pm)
-    return ico
+    return recordar(ico, icono, nombre, color, tam)
+
+
+def icono_pixmap(nombre: str, color: str | None = None, tam: int = 20) -> QPixmap:
+    """Lo mismo que icono(...).pixmap(tam, tam), para un QLabel (tambien se rehace al cambiar de modo)."""
+    color = color or tema.TEXTO
+    return recordar(icono(nombre, color, tam).pixmap(tam, tam), icono_pixmap, nombre, color, tam)
 
 
 def _colores_mosaico(nombre: str, c1: str | None, c2: str | None) -> tuple[str, str]:
@@ -171,7 +264,7 @@ def _colores_mosaico(nombre: str, c1: str | None, c2: str | None) -> tuple[str, 
     la seccion del mismo nombre. Con colores propios: c1 es el trazo y c2 el fondo (si es claro)."""
     if c1 is None or (c1, c2) == tema.seccion("")[:2]:
         return tema.mosaico_de(nombre)
-    tinte = c2 if c2 and QColor(c2).lightness() > 215 else tema.mezcla(c1, "#FFFFFF", 0.86)
+    tinte = c2 or tema.mezcla(c1, tema.SUPERFICIE, 0.86)
     return tinte, c1
 
 
@@ -194,22 +287,22 @@ def mosaico(nombre: str, c1: str | None = None, c2: str | None = None, tam: int 
         p, QRectF((lado_pm - lado) / 2, (lado_pm - lado) / 2, lado, lado))
     p.end()
     pm.setDevicePixelRatio(escala)
-    return pm
+    return recordar(pm, mosaico, nombre, c1, c2, tam)
 
 
-def icono_doble(nombre: str, tam: int = 20, color: str = tema.ACENTO) -> QIcon:
-    """Icono gris que se vuelve indigo al estar marcado (riel de navegacion)."""
+def icono_doble(nombre: str, tam: int = 20, color: str | None = None) -> QIcon:
+    """Icono gris que se vuelve del acento al estar marcado (riel de navegacion)."""
     ico = QIcon()
-    for estado, c in ((QIcon.Off, tema.SECUNDARIO), (QIcon.On, color)):
+    for estado, c in ((QIcon.Off, tema.SECUNDARIO), (QIcon.On, color or tema.ACENTO)):
         base = icono(nombre, c, tam)
         for pm_tam in (QSize(tam, tam), QSize(tam * 2, tam * 2)):
             ico.addPixmap(base.pixmap(pm_tam), QIcon.Normal, estado)
-    return ico
+    return recordar(ico, icono_doble, nombre, tam, color)
 
 
 # ---------------------------------------------------------------- boton de analisis
 class BotonAnalisis(QWidget):
-    """Boton redondo indigo de 96 px con un aro claro de 6 px. Mientras trabaja, el aro se llena con
+    """Boton redondo del acento de 96 px con un aro claro de 6 px. Mientras trabaja, el aro se llena con
     el avance REAL (`progreso(0..1)`); si no se sabe cuanto falta, el aro queda quieto."""
     clicked = Signal()
 
@@ -323,7 +416,7 @@ class BotonAnalisis(QWidget):
         c = QPointF(self.width() / 2, self.height() / 2)
         r = self.diametro / 2
         aro = 6
-        if self.hasFocus():                    # foco del teclado: aro indigo por fuera
+        if self.hasFocus():                    # foco del teclado: aro del acento por fuera
             p.setPen(QPen(QColor(tema.ACENTO), 2))
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(c, r + 2.5, r + 2.5)
@@ -363,7 +456,7 @@ class BotonAnalisis(QWidget):
 
 # ---------------------------------------------------------------- medidor circular
 class Medidor(QWidget):
-    """Anillo fino con la cifra en medio (RAM, salud, % protegido…). El arco es indigo; ambar o rojo
+    """Anillo fino con la cifra en medio (RAM, salud, % protegido…). El arco es del acento; ambar o rojo
     solo cuando el valor es un aviso. `alto_es_bueno`: salud y % protegido (rojo abajo, no arriba)."""
 
     def __init__(self, tam: int = 150, grosor: int = 8, padre=None,
@@ -371,7 +464,7 @@ class Medidor(QWidget):
         super().__init__(padre)
         self.setFixedSize(tam, tam)
         self.grosor = max(4, min(grosor, 8))          # anillo fino
-        self.colores = colores or (tema.ACENTO, tema.ACENTO_HOVER)
+        self._colores = colores               # None: el acento del modo actual (se lee al pintar)
         self.alto_es_bueno = alto_es_bueno
         self.valor = 0.0
         self.mostrado = 0.0
@@ -393,6 +486,14 @@ class Medidor(QWidget):
         else:
             self.mostrado += dif * 0.2
         self.update()
+
+    @property
+    def colores(self) -> tuple[str, str]:
+        return self._colores or (tema.ACENTO, tema.ACENTO_HOVER)
+
+    @colores.setter
+    def colores(self, valor: tuple[str, str] | None) -> None:
+        self._colores = valor
 
     def color(self) -> str:
         if self.alto_es_bueno:
@@ -452,13 +553,13 @@ def pintar_logo(tam: int = 34) -> QPixmap:
     base = _recursos()
     svg = base / ("nightkeeper_chico.svg" if tam <= 24 and (base / "nightkeeper_chico.svg").exists()
                   else "nightkeeper.svg")
-    return _svg_a_pixmap(svg, tam) or _logo_viejo(tam)
+    return recordar(_svg_a_pixmap(svg, tam) or _logo_viejo(tam), pintar_logo, tam)
 
 
 def pintar_mascota(tam: int = 120) -> QPixmap:
     """El buho de cuerpo entero, sin el cuadro del logo (estados vacios). `tam` = alto en px."""
     pm = _svg_a_pixmap(_recursos() / "nightkeeper_mascota.svg", round(tam * 200 / 204), tam)
-    return pm or pintar_logo(tam)
+    return recordar(pm, pintar_mascota, tam) if pm else pintar_logo(tam)
 
 
 def _logo_viejo(tam: int) -> QPixmap:

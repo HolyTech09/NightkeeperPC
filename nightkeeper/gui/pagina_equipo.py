@@ -20,8 +20,13 @@ from .comunes import (Cifra, EstadoVacio, MosaicoIcono, Pagina, Tarjeta, boton, 
                       tabla)
 
 # color de letra (titulos, cifras) y de relleno (anillo, puntos) segun equipo.nivel_bateria
-_TEXTO_NIVEL = {"bien": tema.OK_TEXTO, "gastada": tema.AVISO_TEXTO, "cambiar": tema.ERROR_TEXTO}
-_RELLENO_NIVEL = {"bien": tema.OK, "gastada": tema.AVISO, "cambiar": tema.ERROR}
+# (se leen al usarlos: los colores cambian con el modo claro/oscuro)
+def _texto_nivel(nivel: str, otro: str) -> str:
+    return {"bien": tema.OK_TEXTO, "gastada": tema.AVISO_TEXTO, "cambiar": tema.ERROR_TEXTO}.get(nivel, otro)
+
+
+def _relleno_nivel(nivel: str, otro: str) -> str:
+    return {"bien": tema.OK, "gastada": tema.AVISO, "cambiar": tema.ERROR}.get(nivel, otro)
 
 
 def _coma(texto: str) -> str:
@@ -94,7 +99,7 @@ class _MedidorBateria(efectos.Medidor):
     Medidor (70 % y 40 %), para que coincida con el titulo y la tarjeta."""
 
     def color(self) -> str:
-        return _RELLENO_NIVEL.get(equipo.nivel_bateria(round(self.valor)), tema.ACENTO)
+        return _relleno_nivel(equipo.nivel_bateria(round(self.valor)), tema.ACENTO)
 
 
 class PaginaEquipo(Pagina):
@@ -480,7 +485,7 @@ class PaginaEquipo(Pagina):
                    "gastada": "Batería desgastada",
                    "cambiar": "Conviene cambiar la batería"}
         self.bat_titulo.setText(titulos[nivel])
-        self.bat_titulo.setStyleSheet(f"color: {_TEXTO_NIVEL.get(nivel, tema.TEXTO)};")
+        self.bat_titulo.setStyleSheet(f"color: {_texto_nivel(nivel, tema.TEXTO)};")
         self.bat_detalle.setText(_coma(equipo.texto_bateria(b)))
 
     def _poner_wu(self, f: equipo.Ficha, ahora: datetime):

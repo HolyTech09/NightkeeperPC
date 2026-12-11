@@ -40,7 +40,7 @@ def _color_tamano(n: int) -> str:
 
 
 class _BarraTamano(QStyledItemDelegate):
-    """Pinta debajo del tamaño una barrita índigo proporcional al más grande del análisis."""
+    """Pinta debajo del tamaño una barrita del acento proporcional al más grande del análisis."""
 
     def __init__(self, pagina):
         super().__init__(pagina.t)

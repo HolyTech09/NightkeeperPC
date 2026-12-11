@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, 
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from ..core import sistema
-from . import efectos, tema
+from . import efectos, modo, tema
 from .comunes import en_fondo, preguntar, tareas_ocupadas, teclado
 from .pagina_panel import PaginaPanel
 
@@ -188,7 +188,24 @@ class BarraTitulo(QWidget):
                                 f"{sistema.carpeta_respaldos_pesados(crear=False)}")
         self.b_datos.clicked.connect(lambda: sistema.abrir_en_explorador(sistema.carpeta_datos()))
         c.addWidget(self.b_datos, 0, Qt.AlignVCenter)
+        c.addSpacing(2)
+        self.b_tema = QPushButton()
+        self.b_tema.setObjectName("botonTema")
+        self.b_tema.setCursor(Qt.PointingHandCursor)
+        self.b_tema.setFocusPolicy(Qt.TabFocus)
+        self.b_tema.setIconSize(QSize(16, 16))
+        menu = QMenu(self.b_tema)
+        self.acciones_tema: dict[str, QAction] = {}
+        for clave in modo.PREFERENCIAS:
+            a = menu.addAction(modo.NOMBRES[clave])
+            a.setCheckable(True)
+            a.triggered.connect(lambda _=False, k=clave: modo.poner(k))
+            self.acciones_tema[clave] = a
+        self.b_tema.setMenu(menu)
+        c.addWidget(self.b_tema, 0, Qt.AlignVCenter)
         c.addSpacing(6)
+        self.mostrar_tema(modo.preferencia())
+        modo.aviso.cambiado.connect(lambda pref, _m: self.mostrar_tema(pref))
         self.b_version = QPushButton("")
         self.b_version.setObjectName("botonVersion")
         self.b_version.setCursor(Qt.PointingHandCursor)
@@ -200,6 +217,18 @@ class BarraTitulo(QWidget):
         self.b_cerrar = self._boton("cerrar", "botonCerrar", ventana.close, "Cerrar")
         for b in (self.b_min, self.b_max, self.b_cerrar):
             c.addWidget(b)
+
+    def mostrar_tema(self, pref: str) -> None:
+        """Icono y tooltip del selector de tema: sol, luna o medio circulo (automatico)."""
+        try:
+            self.b_tema.setIcon(efectos.icono(modo.ICONOS.get(pref, "tema_auto"), tema.SECUNDARIO, 16))
+        except RuntimeError:          # la barra ya no existe
+            return
+        texto = f"Tema: {modo.NOMBRES.get(pref, 'Automático')}"
+        self.b_tema.setToolTip(texto)
+        self.b_tema.setAccessibleName(texto)
+        for clave, a in self.acciones_tema.items():
+            a.setChecked(clave == pref)
 
     def _boton(self, ico: str, nombre: str, accion, texto: str) -> QPushButton:
         b = QPushButton()
@@ -217,7 +246,7 @@ class BarraTitulo(QWidget):
 
     def eventFilter(self, obj, e):
         if obj is self.b_cerrar and e.type() in (QEvent.Enter, QEvent.Leave):
-            obj.setIcon(efectos.icono("cerrar", "#FFFFFF" if e.type() == QEvent.Enter else tema.SUAVE, 16))
+            obj.setIcon(efectos.icono("cerrar", tema.SOBRE_CERRAR if e.type() == QEvent.Enter else tema.SUAVE, 16))
         return super().eventFilter(obj, e)
 
     def alternar(self):
@@ -254,7 +283,7 @@ class Raiz(efectos.Fondo):
 
     def paintEvent(self, e):
         super().paintEvent(e)
-        if not self.ventana.isMaximized():       # filo fino para que la ventana clara no se pierda
+        if not self.ventana.isMaximized():       # filo fino para que la ventana no se pierda en el fondo
             from PySide6.QtGui import QColor, QPainter
             p = QPainter(self)
             p.setPen(QColor(tema.BORDE))
@@ -296,7 +325,7 @@ class Raiz(efectos.Fondo):
 
 class Riel(QFrame):
     """Riel de navegacion de 88 px: el logo arriba y un boton de 48x48 (radio 14) por seccion.
-    Marcado = tinte indigo claro con el icono indigo; cada boton dice su nombre en el tooltip y se
+    Marcado = tinte del acento con el icono del acento; cada boton dice su nombre en el tooltip y se
     alcanza con Tab. En ventanas bajas los botones se achican (hasta 40 px) y, si aun asi no caben,
     el riel se desplaza con la rueda (y solo, al llegar con Tab a uno que no se ve)."""
     ANCHO = 88
@@ -335,6 +364,15 @@ class Riel(QFrame):
         interior.setStyleSheet("QWidget#rielInterior { background: transparent; }")
         c.addWidget(self.desplazar, 1)
         self.botones: list[QPushButton] = []
+        # el alto util es el del visor: si cambia sin que cambie el riel (p. ej. al volver a aplicar
+        # la hoja de estilo al cambiar de tema) los botones se vuelven a medir
+        self.desplazar.viewport().installEventFilter(self)
+        tema.al_cambiar(self._tema_cambiado)
+
+    def _tema_cambiado(self):
+        """La hoja de estilo nueva repule los botones y su «min-height: 0» pisa el tamaño fijo."""
+        self._acomodar()
+        QTimer.singleShot(0, self._acomodar)
 
     def agregar(self, b: QPushButton) -> None:
         b.setFixedSize(48, 48)
@@ -345,6 +383,8 @@ class Riel(QFrame):
     def eventFilter(self, obj, e):
         if e.type() == QEvent.FocusIn and obj in self.botones:
             self.desplazar.ensureWidgetVisible(obj, 0, 8)
+        elif e.type() == QEvent.Resize and obj is self.desplazar.viewport():
+            self._acomodar()
         return super().eventFilter(obj, e)
 
     def resizeEvent(self, e):
@@ -364,7 +404,7 @@ class Riel(QFrame):
             lado -= 1
         self.lista.setSpacing(esp)
         for b in self.botones:
-            if b.width() != lado:
+            if b.minimumSize() != QSize(lado, lado) or b.maximumSize() != QSize(lado, lado):
                 b.setFixedSize(lado, lado)
                 b.setIconSize(QSize(22 if lado >= 44 else 20, 22 if lado >= 44 else 20))
 

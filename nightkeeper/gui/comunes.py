@@ -249,8 +249,8 @@ def teclado(b: QPushButton) -> QPushButton:
 
 def boton(texto: str, principal: bool = False, peligro: bool = False, fantasma: bool = False,
           icono: str = "") -> QPushButton:
-    """Boton del tema. Sin nada: secundario (blanco con filo). principal: indigo relleno (uno por
-    zona). peligro: filo neutro y letra roja (nunca relleno rojo). fantasma: solo texto indigo, para
+    """Boton del tema. Sin nada: secundario (blanco con filo). principal: acento relleno (uno por
+    zona). peligro: filo neutro y letra roja (nunca relleno rojo). fantasma: solo texto del acento, para
     acciones de poca importancia y enlaces. `icono`: nombre de efectos._TRAZOS (16 px)."""
     b = teclado(QPushButton(texto))
     b.setCursor(Qt.PointingHandCursor)
@@ -366,7 +366,7 @@ class Tarjeta(QFrame):
         from . import tema
         self.setObjectName("tarjetaPintada")
         self.radio = radio or tema.RADIO_TARJETA
-        self.tinte = tinte or tema.SUPERFICIE
+        self.tinte = tinte or ""                 # "" = tema.SUPERFICIE del modo actual
         self.clicable = clicable
         self._encima = False
         izq, arr, der, ab = tema.SOMBRA_MARGEN
@@ -391,7 +391,7 @@ class Tarjeta(QFrame):
 
     def poner_tinte(self, color: str) -> None:
         from . import tema
-        self.tinte = color or tema.SUPERFICIE
+        self.tinte = "" if not color or color == tema.SUPERFICIE else color
         self.update()
 
     def paintEvent(self, _):
@@ -399,11 +399,18 @@ class Tarjeta(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = self.cuerpo()
-        if self.tinte == tema.SUPERFICIE:
+        lisa = not self.tinte or self.tinte == tema.SUPERFICIE
+        if lisa:
             efectos.pintar_sombra(p, r, self.radio, 1.35 if self._encima else 1.0)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(self.tinte))
-        p.drawRoundedRect(r, self.radio, self.radio)
+        p.setBrush(QColor(tema.SUPERFICIE if lisa else self.tinte))
+        if lisa and tema.TARJETA_BORDE:            # modo oscuro: filo de 1 px en lugar de sombra
+            from PySide6.QtGui import QPen
+            filo = tema.BORDE if self._encima else tema.TARJETA_BORDE
+            p.setPen(QPen(QColor(filo), 1))
+            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), self.radio, self.radio)
+        else:
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(r, self.radio, self.radio)
         if self.hasFocus():
             from PySide6.QtGui import QPen
             p.setPen(QPen(QColor(tema.ACENTO), 2))
@@ -481,7 +488,7 @@ class MosaicoIcono(QLabel):
     def poner(self, icono: str, seccion: str = "") -> None:
         from . import efectos, tema
         tinte, trazo = tema.mosaico_de(seccion or icono)
-        self.setPixmap(efectos.mosaico(icono, trazo, tinte, self.tam))
+        efectos.poner_imagen(self, efectos.mosaico(icono, trazo, tinte, self.tam))
 
 
 class Cabecera(QFrame):

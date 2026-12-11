@@ -25,12 +25,12 @@ TIPO_ORIGEN = Qt.UserRole + 2
 ALTO_COMPACTO = 700
 
 # colores de la pildora de estado: (fondo, punto, letra). El verde es de estado (arranca), el
-# indigo marca lo que NightkeeperPC retraso y el gris lo apagado.
-_PILDORA = {
-    "activo": (tema.OK_TINTE, tema.OK, tema.OK_TEXTO),
-    "retrasado": (tema.ACENTO_TINTE, tema.ACENTO, tema.ACENTO_HOVER),
-    "apagado": (tema.HUNDIDO, tema.SECUNDARIO, tema.SECUNDARIO),
-}
+# el acento marca lo que NightkeeperPC retraso y el gris lo apagado.
+def _pildora(tipo: str) -> tuple[str, str, str]:
+    """(fondo, punto, letra) de la pildora, del modo claro/oscuro actual."""
+    return {"activo": (tema.OK_TINTE, tema.OK, tema.OK_TEXTO),
+            "retrasado": (tema.ACENTO_TINTE, tema.ACENTO, tema.ACENTO_HOVER),
+            }.get(tipo, (tema.HUNDIDO, tema.SECUNDARIO, tema.SECUNDARIO))
 
 
 def _texto_retraso(e: inicio.Elemento) -> str:
@@ -53,7 +53,7 @@ def _veredicto(activos: int, total: int) -> str:
 
 
 class _PildoraEstado(QStyledItemDelegate):
-    """Pinta el estado como una pildora suave: verde = habilitado, indigo = retrasado,
+    """Pinta el estado como una pildora suave: verde = habilitado, acento = retrasado,
     gris = deshabilitado."""
 
     @staticmethod
@@ -94,7 +94,7 @@ class _PildoraEstado(QStyledItemDelegate):
         texto = fm.elidedText(texto, Qt.ElideRight, disponible)
         ancho = fm.horizontalAdvance(texto) + 32
         r = QRectF(op.rect.left() + 8, op.rect.center().y() - alto / 2 + 0.5, ancho, alto)
-        fondo, punto, tinta = _PILDORA.get(tipo, _PILDORA["apagado"])
+        fondo, punto, tinta = _pildora(tipo)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(fondo))
         p.drawRoundedRect(r, alto / 2, alto / 2)
@@ -260,7 +260,7 @@ class PaginaInicio(Pagina):
         t_turnos.setObjectName("encabezado")
         cab.addWidget(t_turnos, 1)
         self.turnos.capa.addLayout(cab)
-        self.turnos.capa.addStretch(1)
+        self.turnos.capa.addSpacing(10)
         self.b_escalonar = boton("Escalonar", principal=True)
         self.b_escalonar.setToolTip("Abre y cierra cada programa de inicio para medir su consumo "
                                     "y calcula cuánto retrasar cada uno.")
@@ -268,7 +268,7 @@ class PaginaInicio(Pagina):
         self.sitio_turnos.setContentsMargins(0, 0, 0, 0)
         self.sitio_turnos.addWidget(self.b_escalonar)
         self.turnos.capa.addLayout(self.sitio_turnos)
-        arriba.addWidget(self.turnos, 2)
+        arriba.addWidget(self.turnos, 2, Qt.AlignTop)     # a su alto: el boton va bajo el titulo, sin hueco
 
         # ---- abajo: la lista en una tarjeta blanca
         self.lista = Tarjeta(relleno=0)

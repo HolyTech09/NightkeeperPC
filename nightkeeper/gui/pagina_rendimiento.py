@@ -45,7 +45,8 @@ def _titulo_tarjeta(icono: str, seccion: str, texto: str, ayuda: str = "") -> tu
 
 
 # solo lo que la hoja global no cubre: los textos dentro de las tarjetas de perfil y su insignia
-_HOJA = f"""
+def _hoja() -> str:
+    return f"""
 QLabel#perfilNombre {{ font-size: {tema.T_GRANDE}px; font-weight: 600; color: {tema.TEXTO};
     background: transparent; }}
 QLabel#perfilFrase {{ font-size: {tema.T_CAPTION}px; font-weight: 400; color: {tema.SUAVE};
@@ -65,7 +66,7 @@ class PaginaRendimiento(Pagina):
         self.cabecera.subtitulo.hide()      # el titulo basta
         self.cfg = ren.cargar_config()
         self.trabajando = False
-        self.setStyleSheet(_HOJA)
+        self.setStyleSheet(_hoja())
 
         # todo lo de abajo de la cabecera va en un area con desplazamiento (ventana chica): asi la
         # linea de estado de abajo siempre se ve
@@ -267,7 +268,7 @@ class PaginaRendimiento(Pagina):
         izq.addLayout(acciones)
         izq.addStretch(1)
         fila.addLayout(izq, 1)
-        # anillo fino: indigo; ambar o rojo solo si la memoria va llena
+        # anillo fino: acento; ambar o rojo solo si la memoria va llena
         self.barra = efectos.Medidor(132, 8)
         fila.addWidget(self.barra, 0, Qt.AlignTop | Qt.AlignRight)
         c.addLayout(fila)
@@ -312,8 +313,8 @@ class PaginaRendimiento(Pagina):
             self.rejilla.addWidget(self.t_hiber, 1, 0)
             self.rejilla.setColumnStretch(0, 1)
             self.rejilla.setColumnStretch(1, 0)
-        else:
-            self.rejilla.addWidget(self.t_hiber, 0, 1)
+        else:     # arriba y a su alto: sin el parrafo de antes no se estira (no deja hueco)
+            self.rejilla.addWidget(self.t_hiber, 0, 1, Qt.AlignTop)
             self.rejilla.setColumnStretch(0, 3 if modo == "ancha" else 1)
             self.rejilla.setColumnStretch(1, 2 if modo == "ancha" else 1)
         lado = 132 if modo != "media" else 108
@@ -488,8 +489,8 @@ class PaginaRendimiento(Pagina):
             b.setChecked(marcado)
             ico, insignia = self._partes[k]
             icono = _ICONO_PERFIL.get(k, "panel")
-            # marcado: mosaico blanco con el icono indigo (sobre el tinte de la tarjeta); si no, gris
-            ico.setPixmap(efectos.mosaico(icono, tema.ACENTO, tema.SUPERFICIE, 40) if marcado
+            # marcado: mosaico blanco con el icono del acento (sobre el tinte de la tarjeta); si no, gris
+            efectos.poner_imagen(ico, efectos.mosaico(icono, tema.ACENTO, tema.SUPERFICIE, 40) if marcado
                           else efectos.mosaico(icono, tema.SECUNDARIO, tema.HUNDIDO, 40))
             insignia.setVisible(marcado)
         self._datos_perfil()
@@ -573,7 +574,7 @@ class PaginaRendimiento(Pagina):
         caja.setContentsMargins(12, 8, 12, 8)
         caja.setSpacing(8)
         ico = QLabel()
-        ico.setPixmap(efectos.icono("aviso", tema.AVISO_TEXTO, 16).pixmap(16, 16))
+        efectos.poner_imagen(ico, efectos.icono_pixmap("aviso", tema.AVISO_TEXTO, 16))
         caja.addWidget(ico, 0, Qt.AlignTop)
         self.h_aviso = QLabel("")
         self.h_aviso.setWordWrap(True)
@@ -582,7 +583,6 @@ class PaginaRendimiento(Pagina):
         caja.addWidget(self.h_aviso, 1)
         self.h_aviso_caja.hide()
         c.addWidget(self.h_aviso_caja)
-        c.addStretch(1)
         c.addSpacing(8)
         fila = QHBoxLayout()
         fila.setSpacing(10)

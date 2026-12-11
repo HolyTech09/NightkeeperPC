@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny" viewBox="28 30 200 204" width="200" height="204">
   <!-- El mismo buho del logo (recursos/nightkeeper.svg) sin el cuadro oscuro: la mascota de los
-       estados vacios del tema «calido». Ojos abiertos con brillo y mejillas: amable, no vigilante. -->
+       estados vacios del tema verde azulado. Ojos abiertos con brillo y mejillas: amable, no vigilante. -->
   <defs>
     <linearGradient id="brand" x1="56" y1="40" x2="204" y2="220" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#7381E8"/>
-      <stop offset="0.48" stop-color="#5E6ADB"/>
-      <stop offset="1" stop-color="#6B52C9"/>
+      <stop offset="0" stop-color="#4FB8BF"/>
+      <stop offset="0.48" stop-color="#2A9AA3"/>
+      <stop offset="1" stop-color="#1F7E8F"/>
     </linearGradient>
     <radialGradient id="irisL" cx="100" cy="116" r="22" gradientUnits="userSpaceOnUse">
-      <stop offset="0.3" stop-color="#EEF0FF"/>
-      <stop offset="0.75" stop-color="#8E99EE"/>
-      <stop offset="1" stop-color="#4F5BD5"/>
+      <stop offset="0.3" stop-color="#E6F7F8"/>
+      <stop offset="0.75" stop-color="#78CCD2"/>
+      <stop offset="1" stop-color="#0E7C86"/>
     </radialGradient>
     <radialGradient id="irisR" cx="156" cy="116" r="22" gradientUnits="userSpaceOnUse">
-      <stop offset="0.3" stop-color="#EEF0FF"/>
-      <stop offset="0.75" stop-color="#8E99EE"/>
-      <stop offset="1" stop-color="#4F5BD5"/>
+      <stop offset="0.3" stop-color="#E6F7F8"/>
+      <stop offset="0.75" stop-color="#78CCD2"/>
+      <stop offset="1" stop-color="#0E7C86"/>
     </radialGradient>
   </defs>
   <!-- sombra en el piso -->
@@ -26,8 +26,8 @@
   <!-- cuerpo -->
   <path d="M70 42 L100 64 Q128 58 156 64 L186 42 L190 88 C206 108 210 132 208 154 C204 196 172 218 128 218 C84 218 52 196 48 154 C46 132 50 108 66 88 Z" fill="url(#brand)"/>
   <!-- alas -->
-  <path d="M58 122 C48 154 58 194 92 210 C76 190 70 158 74 130 Z" fill="#2A2160" fill-opacity="0.22"/>
-  <path d="M198 122 C208 154 198 194 164 210 C180 190 186 158 182 130 Z" fill="#2A2160" fill-opacity="0.22"/>
+  <path d="M58 122 C48 154 58 194 92 210 C76 190 70 158 74 130 Z" fill="#0C3B40" fill-opacity="0.22"/>
+  <path d="M198 122 C208 154 198 194 164 210 C180 190 186 158 182 130 Z" fill="#0C3B40" fill-opacity="0.22"/>
   <!-- brillo de la cabeza -->
   <path d="M70 42 L100 64 Q128 58 156 64 L186 42 L190 66 Q128 56 66 66 Z" fill="#FFFFFF" fill-opacity="0.22"/>
   <!-- pancita -->
@@ -39,12 +39,12 @@
   <ellipse cx="76" cy="145" rx="11" ry="6.5" fill="#FF9EB8" fill-opacity="0.55"/>
   <ellipse cx="180" cy="145" rx="11" ry="6.5" fill="#FF9EB8" fill-opacity="0.55"/>
   <!-- ojos abiertos con brillo -->
-  <circle cx="100" cy="116" r="26" fill="#1E1A3A"/>
-  <circle cx="156" cy="116" r="26" fill="#1E1A3A"/>
+  <circle cx="100" cy="116" r="26" fill="#10272B"/>
+  <circle cx="156" cy="116" r="26" fill="#10272B"/>
   <circle cx="100" cy="116" r="22" fill="url(#irisL)"/>
   <circle cx="156" cy="116" r="22" fill="url(#irisR)"/>
-  <circle cx="101" cy="118" r="10.5" fill="#1E1A3A"/>
-  <circle cx="157" cy="118" r="10.5" fill="#1E1A3A"/>
+  <circle cx="101" cy="118" r="10.5" fill="#10272B"/>
+  <circle cx="157" cy="118" r="10.5" fill="#10272B"/>
   <circle cx="95" cy="110" r="5" fill="#FFFFFF"/>
   <circle cx="151" cy="110" r="5" fill="#FFFFFF"/>
   <circle cx="106" cy="124" r="2.2" fill="#FFFFFF" fill-opacity="0.8"/>

@@ -67,7 +67,7 @@ def _nombre_disco(d: espacio.Disco) -> str:
 
 # ---------------------------------------------------------------- barrita de tamaño
 class _Barra(QStyledItemDelegate):
-    """Pinta una barrita proporcional debajo del texto (FRACCION 0..1), índigo sobre pista clara."""
+    """Pinta una barrita proporcional debajo del texto (FRACCION 0..1), del acento sobre la pista."""
 
     def paint(self, p: QPainter, opcion, indice):
         frac = indice.data(FRACCION)
@@ -232,7 +232,7 @@ class _ModeloArbol(QAbstractItemModel):
 
 # ---------------------------------------------------------------- barra de uso del disco
 class _BarraDisco(QWidget):
-    """Barra de 10 px: lo usado del disco en índigo (ámbar si queda poco) sobre la pista clara."""
+    """Barra de 10 px: lo usado del disco en el acento (ámbar si queda poco) sobre la pista clara."""
 
     def __init__(self):
         super().__init__()
@@ -309,9 +309,9 @@ class _Aviso(QWidget):
               error: bool = False):
         """avance: 0..1 = avance real; None o < 0 = no se sabe cuánto falta (sin barra)."""
         if error:
-            self.icono.setPixmap(efectos.mosaico("aviso", tema.ERROR_TEXTO, tema.ERROR_TINTE, 56))
+            efectos.poner_imagen(self.icono, efectos.mosaico("aviso", tema.ERROR_TEXTO, tema.ERROR_TINTE, 56))
         else:
-            self.icono.setPixmap(efectos.mosaico(ICONO, tam=56))
+            efectos.poner_imagen(self.icono, efectos.mosaico(ICONO, tam=56))
         self.titulo.setText(titulo)
         self.texto.setText(texto)
         self.barra.setVisible(avance is not None and avance >= 0)

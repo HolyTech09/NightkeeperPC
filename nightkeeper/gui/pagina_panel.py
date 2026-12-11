@@ -258,7 +258,8 @@ class Bitacora(QWidget):
         self._pastilla(clave, "●", tema.ACENTO, "revisando…", tema.ACENTO_TINTE, tema.ACENTO_HOVER)
         self.ahora.setStyleSheet(f"color: {tema.ACENTO};")
 
-    def hecho(self, clave: str, resumen: str, color: str = tema.VERDE):
+    def hecho(self, clave: str, resumen: str, color: str | None = None):
+        color = color or tema.VERDE
         self._sub[clave] = resumen
         self._pastilla(clave, "✓", color, resumen, tema.SUPERFICIE_SUAVE)
         self.ahora.setStyleSheet(f"color: {tema.SUAVE};")
@@ -493,7 +494,7 @@ class PaginaPanel(QWidget):
         fila = QHBoxLayout()
         fila.setSpacing(12)
         ico = QLabel()
-        ico.setPixmap(efectos.icono(icono if icono in efectos._TRAZOS else "aviso", color, 20).pixmap(20, 20))
+        efectos.poner_imagen(ico, efectos.icono_pixmap(icono if icono in efectos._TRAZOS else "aviso", color, 20))
         texto = QLabel("")
         texto.setWordWrap(True)
         texto.setStyleSheet(f"color: {color}; font-weight: 600;")

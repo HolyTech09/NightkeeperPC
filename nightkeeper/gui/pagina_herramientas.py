@@ -21,12 +21,12 @@ from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fond
 
 # cada cajon de herramientas lleva su par pastel (tinte, trazo) solo en los mosaicos: el resto de la
 # interfaz no cambia de color
-_TONOS = {
-    "reparar": tema.INDIGO,
-    "espacio": tema.MENTA,
-    "windows": tema.LILA,
-    "config": tema.MIEL,
-}
+_TONOS = {"reparar": "MAR", "espacio": "MENTA", "windows": "LILA", "config": "MIEL"}
+
+
+def _tono(clave: str) -> tuple[str, str]:
+    """(tinte, trazo) del cajon `clave`, del modo claro/oscuro actual."""
+    return getattr(tema, _TONOS[clave])
 
 
 def _tam(n: int) -> str:
@@ -76,7 +76,7 @@ def _mosaico(nombre: str, tam: int = 36, tono: tuple[str, str] | None = None) ->
 
 def _icono(nombre: str, tam: int = 36, tono: tuple[str, str] | None = None) -> QLabel:
     ico = QLabel()
-    ico.setPixmap(_mosaico(nombre, tam, tono))
+    efectos.poner_imagen(ico, _mosaico(nombre, tam, tono))
     ico.setFixedSize(tam, tam)
     return ico
 
@@ -183,7 +183,7 @@ class TarjetaRestauracion(Tarjeta):
         c = QHBoxLayout()
         c.setSpacing(14)
         self.capa.addLayout(c)
-        c.addWidget(_icono("restauracion", 40, _TONOS["windows"]), 0, Qt.AlignTop)
+        c.addWidget(_icono("restauracion", 40, _tono("windows")), 0, Qt.AlignTop)
         izq = QVBoxLayout()
         izq.setSpacing(4)
         c.addLayout(izq, 1)
@@ -442,6 +442,14 @@ _TITULOS = {
 class PaginaHerramientas(Pagina):
     ir_a = Signal(str)          # nombre de otra seccion a la que llevar (p. ej. «Espacio en disco»)
 
+    def _mostrar_tema(self, pref: str, _modo: str = "") -> None:
+        """El selector de la barra de titulo cambio el tema: el combo dice lo mismo."""
+        from . import modo
+        try:
+            self.c_tema.setCurrentIndex(modo.PREFERENCIAS.index(pref))
+        except (RuntimeError, ValueError):
+            pass
+
     def __init__(self):
         super().__init__("Herramientas", "", seccion="herramientas")
         self.admin = sistema.es_admin()
@@ -457,6 +465,16 @@ class PaginaHerramientas(Pagina):
         self.b_vhdx = boton("Revisar")
         self.b_onedrive = boton("Elegir carpeta…")
         self.b_conservar = boton("Ver lista")
+        from PySide6.QtWidgets import QComboBox
+        from . import modo
+        self.c_tema = QComboBox()
+        self.c_tema.setAccessibleName("Tema")
+        for clave in modo.PREFERENCIAS:
+            self.c_tema.addItem(modo.NOMBRES[clave], clave)
+        self.c_tema.setCurrentIndex(modo.PREFERENCIAS.index(modo.preferencia()))
+        self.c_tema.setMinimumWidth(150)
+        self.c_tema.activated.connect(lambda i: modo.poner(self.c_tema.itemData(i)))
+        modo.aviso.cambiado.connect(self._mostrar_tema)
         self.b_sonido = boton("Sin sonido")
         self.b_internet = boton("Sin internet")
         self.b_juegos = boton("DLL de juegos")
@@ -477,7 +495,7 @@ class PaginaHerramientas(Pagina):
 
         sin_admin = "" if self.admin else "Requieren administrador"
         self.restauracion = TarjetaRestauracion(self, self.admin)
-        rep, esp, win, cfg = (_TONOS[k] for k in ("reparar", "espacio", "windows", "config"))
+        rep, esp, win, cfg = (_tono(k) for k in ("reparar", "espacio", "windows", "config"))
         self.f_salud = _herramienta("disco", "Salud de los discos",
                                     "Temperatura, desgaste y errores SMART.", self.b_salud, self.b_chkdsk,
                                     tono=rep)
@@ -536,6 +554,8 @@ class PaginaHerramientas(Pagina):
                              self.b_exportar, self.b_importar, tono=cfg),
                 _herramienta("marcador", "Elementos conservados",
                              "Lo que no se vuelve a proponer.", self.b_conservar, tono=cfg),
+                _herramienta("tema_auto", "Tema",
+                             "Automático sigue el modo de Windows.", self.c_tema, tono=cfg),
             ]),
         ]
 
@@ -687,11 +707,11 @@ class PaginaHerramientas(Pagina):
         self.c_discos = Tarjeta(relleno=18, clicable=True)
         self.c_discos.setToolTip("Revisar la salud de los discos")
         self.c_discos.setAccessibleName("Salud de los discos")
-        self.cifra_discos = self._chica(self.c_discos, "disco", _TONOS["reparar"], "…",
+        self.cifra_discos = self._chica(self.c_discos, "disco", _tono("reparar"), "…",
                                         "Salud de los discos")
         self.c_discos.pulsada.connect(self.ir_a_salud)
         self.c_recuperado = Tarjeta(relleno=18)
-        self.cifra_recuperado = self._chica(self.c_recuperado, "espacio", _TONOS["espacio"], "…", "")
+        self.cifra_recuperado = self._chica(self.c_recuperado, "espacio", _tono("espacio"), "…", "")
         columna.addWidget(self.c_discos, 1)
         columna.addWidget(self.c_recuperado, 1)
         fila.addLayout(columna, 2)
@@ -745,8 +765,8 @@ class PaginaHerramientas(Pagina):
         except Exception:     # noqa: BLE001
             total = 0
         # el icono dice de que habla la cifra: espacio recuperado o la caja de herramientas
-        self.c_recuperado.icono.setPixmap(_mosaico("espacio" if total > 0 else "herramientas", 44,
-                                                   _TONOS["espacio"] if total > 0 else _TONOS["reparar"]))
+        efectos.poner_imagen(self.c_recuperado.icono, _mosaico("espacio" if total > 0 else "herramientas", 44,
+                                                   _tono("espacio") if total > 0 else _tono("reparar")))
         if total > 0:
             self.cifra_recuperado.poner(_tam(total), "liberados con Herramientas")
         else:

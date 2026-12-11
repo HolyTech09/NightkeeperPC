@@ -14,19 +14,55 @@ import json
 import time
 from pathlib import Path
 
-from . import actualizador, historial, privacidad, programada, rendimiento
+from . import sistema
+
+# actualizador, historial, privacidad, programada y rendimiento se importan al usarse: el tema se
+# lee de aqui antes de abrir la ventana y no debe alargar el arranque
 
 VERSION = 1
+MODOS_TEMA = ("auto", "claro", "oscuro")
+
+
+# ---------------------------------------------------------------- preferencias de la app
+# Opciones de esta PC que no son de ninguna seccion (p. ej. el tema): Documentos\NightkeeperPC\
+# preferencias.json, como limpieza.json o conservar.json. No viajan con exportar().
+def _ruta_preferencias() -> Path:
+    return sistema.carpeta_datos() / "preferencias.json"
+
+
+def preferencias() -> dict:
+    try:
+        datos = json.loads(_ruta_preferencias().read_text(encoding="utf-8"))
+        return datos if isinstance(datos, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def guardar_preferencia(clave: str, valor) -> None:
+    datos = preferencias()
+    datos[clave] = valor
+    _ruta_preferencias().write_text(json.dumps(datos, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def modo_tema() -> str:
+    """«auto» (sigue a Windows), «claro» u «oscuro». Por defecto «auto»."""
+    modo = preferencias().get("tema")
+    return modo if modo in MODOS_TEMA else "auto"
+
+
+def guardar_modo_tema(modo: str) -> None:
+    guardar_preferencia("tema", modo if modo in MODOS_TEMA else "auto")
 
 
 def _marcas_efectivas() -> dict[str, bool]:
     """Lo que se ve marcado en Limpieza (lo guardado o, si nunca se cambio, lo de fabrica)."""
-    from . import limpieza
+    from . import historial, limpieza
     m = historial.marcas()
     return {c.clave: bool(m.get(c.clave, c.marcada)) for c in limpieza.todas()}
 
 
 def exportar(destino: Path, programas: list | None = None) -> dict:
+    from . import actualizador, historial, privacidad, programada, rendimiento
     cfg = rendimiento.cargar_config()
     from dataclasses import asdict
     datos = {
@@ -47,6 +83,7 @@ def exportar(destino: Path, programas: list | None = None) -> dict:
 
 def importar(origen: Path) -> list[str]:
     """Aplica lo que trae el archivo. Devuelve un renglon por cada parte (para mostrar)."""
+    from . import actualizador, historial, privacidad, programada, rendimiento
     datos = json.loads(origen.read_text(encoding="utf-8"))
     if datos.get("app") != "NightkeeperPC":
         raise ValueError("El archivo no es una configuración de NightkeeperPC.")

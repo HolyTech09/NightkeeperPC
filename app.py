@@ -73,12 +73,16 @@ def _pedir_admin() -> bool:
 def _abrir() -> int:
     from PySide6.QtWidgets import QApplication
 
-    from nightkeeper.gui import tema
-    from nightkeeper.gui.ventana import VentanaPrincipal
+    from nightkeeper.gui import modo
 
     app = QApplication(sys.argv)
     app.setApplicationName("NightkeeperPC")
-    tema.aplicar(app)
+    try:     # claro u oscuro (lo guardado, o el de Windows) antes de crear la ventana
+        modo.iniciar(app)
+    except Exception:     # noqa: BLE001 - sin preferencias legibles: claro
+        _anotar("No se pudo leer el tema")
+        modo.iniciar(app, "claro")
+    from nightkeeper.gui.ventana import VentanaPrincipal
 
     def sin_capturar(tipo, valor, tb):
         texto = "".join(traceback.format_exception(tipo, valor, tb))

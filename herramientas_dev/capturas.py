@@ -2,6 +2,9 @@
 
 Uso:  python herramientas_dev/capturas.py <carpeta_salida> [seccion ...]
       (tamaño: variable NK_TAM, por defecto 1400x900; el mínimo de la ventana es 1060x560;
+       NK_MODO = claro | oscuro | auto, por defecto claro; NK_CAMBIAR = claro|oscuro:
+       abre cada sección en NK_MODO, cambia en caliente a ese modo y luego captura, para probar
+       el cambio sin reiniciar con los datos ya cargados;
        NK_ESPERA = ms de espera por sección, por defecto 3500: «equipo» necesita unos 6000)
       secciones: panel limpieza espacio rendimiento desinstalador actualizar drivers inicio
                  privacidad herramientas equipo
@@ -20,14 +23,15 @@ salida.mkdir(parents=True, exist_ok=True)
 pedidas = sys.argv[2:]
 
 app = QApplication(sys.argv[:1])
-from nightkeeper.gui import tema  # noqa: E402
+import os  # noqa: E402
 
-tema.aplicar(app)
+from nightkeeper.gui import modo  # noqa: E402
+
+modo.iniciar(app, os.environ.get("NK_MODO", "claro"))      # sin leer ni guardar la preferencia
 from nightkeeper.gui.ventana import VentanaPrincipal  # noqa: E402
 
 v = VentanaPrincipal()
 v._vigia.stop()
-import os  # noqa: E402
 
 ancho, alto = (int(x) for x in os.environ.get("NK_TAM", "1400x900").split("x"))   # NK_TAM=1060x560
 v.resize(ancho, alto)
@@ -47,6 +51,23 @@ def siguiente():
     QTimer.singleShot(int(os.environ.get("NK_ESPERA", "3500")), lambda: (v.grab().save(str(salida / f"{claves[i]}.png")), siguiente()))
 
 
-QTimer.singleShot(1500, siguiente)
+previa = list(cola) if os.environ.get("NK_CAMBIAR") else []
+
+
+def empezar():
+    # con NK_CAMBIAR primero se abre cada pagina en NK_MODO (asi cargan sus tablas, medidores y
+    # avisos con los colores de ese modo) y luego se cambia en caliente: si no, el cambio llega
+    # antes que los datos y no prueba nada
+    if previa:
+        v.ir_a(previa.pop(0))
+        QTimer.singleShot(int(os.environ.get("NK_ESPERA", "3500")), empezar)
+        return
+    if os.environ.get("NK_CAMBIAR"):
+        modo.poner(os.environ["NK_CAMBIAR"], guardar=False)
+    siguiente()
+
+
+# espera a que esten todas las paginas para que el cambio las alcance
+QTimer.singleShot(int(os.environ.get("NK_ANTES", "1500")), empezar)
 app.exec()
 print("capturas en", salida)

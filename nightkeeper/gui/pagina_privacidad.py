@@ -19,9 +19,25 @@ SECCION = "privacidad"
 VACIO = ("Sin ajustes disponibles", "Ninguno aplica a esta versión de Windows.")
 
 # colores de estado (solo para estado): relleno de puntos y barritas, y su variante para letra
-_APAGADO, _APAGADO_TEXTO = tema.OK, tema.OK_TEXTO
-_ENCENDIDO, _ENCENDIDO_TEXTO = tema.AVISO, tema.AVISO_TEXTO
-_BLOQUEADO = tema.BORDE_FUERTE
+# (funciones: se leen al usarlos, los colores cambian con el modo claro/oscuro)
+def _apagado() -> str:
+    return tema.OK
+
+
+def _apagado_texto() -> str:
+    return tema.OK_TEXTO
+
+
+def _encendido() -> str:
+    return tema.AVISO
+
+
+def _encendido_texto() -> str:
+    return tema.AVISO_TEXTO
+
+
+def _bloqueado() -> str:
+    return tema.BORDE_FUERTE
 
 
 def _punto(color: str, tam: int) -> QIcon:
@@ -35,7 +51,7 @@ def _punto(color: str, tam: int) -> QIcon:
     r = tam * 0.26
     p.drawEllipse(QRectF(tam / 2 - r, tam / 2 - r, 2 * r, 2 * r))
     p.end()
-    return QIcon(px)
+    return efectos.recordar(QIcon(px), _punto, color, tam)
 
 
 class _Barritas(QWidget):
@@ -156,8 +172,6 @@ class PaginaPrivacidad(Pagina):
         self.capa.addWidget(self.caja, 1)
         self.terminar_capa()
 
-        self.i_protegido = efectos.icono("escudo", _APAGADO_TEXTO, 16)
-        self.i_encendido = _punto(_ENCENDIDO, 16)
         self.b_aplicar.clicked.connect(self.aplicar)
         self.b_todo.clicked.connect(self.marcar_todo)
         self.t.itemChanged.connect(lambda *_: self._contar())
@@ -227,15 +241,15 @@ class PaginaPrivacidad(Pagina):
             elif not e.puede:
                 estado, color = "Requiere administrador", tema.SECUNDARIO
             else:
-                estado, color = ("Desactivado", _APAGADO_TEXTO) if e.activo else ("Activado", _ENCENDIDO_TEXTO)
+                estado, color = ("Desactivado", _apagado_texto()) if e.activo else ("Activado", _encendido_texto())
             ce = celda(estado, color=color)
             if e.empresa:
                 ce.setToolTip("Lo configuró tu empresa o escuela con una directiva. "
                               "NightkeeperPC no lo modifica.")
             elif e.activo:
-                ce.setIcon(self.i_protegido)
+                ce.setIcon(efectos.icono("escudo", _apagado_texto(), 16))
             elif e.puede:
-                ce.setIcon(self.i_encendido)
+                ce.setIcon(_punto(_encendido(), 16))
                 ce.setToolTip("Activado. Se desactiva al marcarlo y aplicar.")
             else:
                 ce.setToolTip("Requiere ejecutar NightkeeperPC como administrador.")
@@ -270,10 +284,10 @@ class PaginaPrivacidad(Pagina):
             else:
                 frase = "El resto no se puede cambiar desde aquí."
             self.cifra.poner(f"{hechos} de {total}", "")
-            self._color_cifra(_APAGADO_TEXTO if hechos == total else "")
+            self._color_cifra(_apagado_texto() if hechos == total else "")
             self.res_texto.setText(frase)
-        self.barritas.poner([_APAGADO if e.activo else _BLOQUEADO if (e.empresa or not e.puede)
-                             else _ENCENDIDO for e in self.estados])
+        self.barritas.poner([_apagado() if e.activo else _bloqueado() if (e.empresa or not e.puede)
+                             else _encendido() for e in self.estados])
         # el desglose que antes iba en letra chica, ahora en el tooltip de las barritas
         partes = [f"Verde: {hechos} desactivados", f"Ámbar: {faltan} activados"] if total else []
         if bloqueados:
