@@ -49,6 +49,13 @@ class Programa:
     clave: str = ""                # «HKLM\SOFTWARE\...\Uninstall\{id}»
     tipo: str = "escritorio"       # «escritorio» o «tienda»
     paquete: str = ""              # PackageFullName de las apps de la Tienda
+    icono: str = ""                # DisplayIcon del registro tal cual («"C:\Program Files\App\app.exe",0»)
+
+    @property
+    def fuentes_icono(self) -> tuple[str, ...]:
+        """De dónde sacar su icono, en orden (ver gui/iconos_app.py): el DisplayIcon y, si no
+        sirve, el .exe principal de su carpeta (o el logo del manifiesto en las de la Tienda)."""
+        return tuple(f for f in (self.icono, f"app:{self.ubicacion}" if self.ubicacion else "") if f)
 
 
 @dataclass
@@ -110,6 +117,35 @@ def _valor(clave, nombre, defecto=""):
         return defecto
 
 
+def _guid_empacado(guid: str) -> str:
+    """{12345678-ABCD-EF01-2345-6789ABCDEF01} -> como lo guarda Windows Installer en
+    Installer\\Products (cada parte al revés y los últimos bytes por pares). "" si no es GUID."""
+    m = re.fullmatch(r"\{?([0-9A-Fa-f]{8})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{12})\}?",
+                     guid.strip())
+    if not m:
+        return ""
+    a, b, c, d, e = m.groups()
+    pares = lambda t: "".join(t[i + 1] + t[i] for i in range(0, len(t), 2))  # noqa: E731
+    return (a[::-1] + b[::-1] + c[::-1] + pares(d) + pares(e)).upper()
+
+
+def _icono_msi(sub: str) -> str:
+    """ProductIcon de un programa instalado con MSI (las entradas sin DisplayIcon). Solo lee."""
+    empacado = _guid_empacado(sub)
+    if not empacado:
+        return ""
+    for colmena, ruta in ((winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Classes\Installer\Products"),
+                          (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Installer\Products")):
+        try:
+            with winreg.OpenKey(colmena, f"{ruta}\\{empacado}") as k:
+                v = str(_valor(k, "ProductIcon")).strip()
+                if v:
+                    return v
+        except OSError:
+            continue
+    return ""
+
+
 def _leer_entradas(colmena, ruta) -> list[Programa]:
     programas = []
     try:
@@ -148,6 +184,7 @@ def _leer_entradas(colmena, ruta) -> list[Programa]:
                         desinstalar=desinst,
                         desinstalar_silencioso=str(_valor(k, "QuietUninstallString")).strip(),
                         ubicacion=str(_valor(k, "InstallLocation")).strip().strip('"'),
+                        icono=str(_valor(k, "DisplayIcon")).strip() or _icono_msi(sub),
                         clave=f"{NOMBRE_COLMENA[colmena]}\\{ruta}\\{sub}"))
             except OSError:
                 continue

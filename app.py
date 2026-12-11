@@ -65,6 +65,9 @@ def _abrir() -> int:
 
     from nightkeeper.gui import modo
 
+    if os.environ.get("NK_DEMO", "").strip() == "1":
+        from nightkeeper import demo
+        demo.activar()
     app = QApplication(sys.argv)
     app.setApplicationName("NightkeeperPC")
     try:     # claro u oscuro (lo guardado, o el de Windows) antes de crear la ventana
@@ -234,7 +237,8 @@ def main() -> int:
     if not getattr(sys, "frozen", False):
         os.chdir(os.path.dirname(os.path.abspath(__file__)))
         sys.path.insert(0, os.getcwd())
-    if _pedir_admin():
+    demo = os.environ.get("NK_DEMO", "").strip() == "1"     # datos de ejemplo: ver nightkeeper/demo.py
+    if not demo and _pedir_admin():
         return 0
     from nightkeeper.core import perfil
     os.environ["NIGHTKEEPER_PERFIL"] = perfil.ajustar()

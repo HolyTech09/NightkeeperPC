@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRectF, Qt, Signal
+from PySide6.QtCore import QByteArray, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit,
@@ -475,6 +475,34 @@ _TITULOS = {
     "firmas": "Firmas digitales",
     "duplicados": "Archivos duplicados",
 }
+# resultados cuya primera columna lleva el icono de Windows de lo que nombra
+_CON_ICONO = {"duplicados", "vhdx", "proyectos", "accesos", "firmas"}
+
+
+class _Icono:
+    """Pone el icono de una celda sin disparar itemChanged: esa señal recuenta los marcados y con
+    miles de duplicados el recuento por cada icono que llega frenaba la tabla."""
+    __slots__ = ("t", "it")
+
+    def __init__(self, t, it):
+        self.t, self.it = t, it
+
+    def setIcon(self, ico) -> None:          # noqa: N802  (lo llama iconos_app como a una celda)
+        antes = self.t.blockSignals(True)
+        try:
+            self.it.setIcon(ico)
+        finally:
+            self.t.blockSignals(antes)
+
+
+def _si_propio(destino, ico, respaldo: int) -> None:
+    """Pone `ico` salvo que sea la inicial de respaldo (en una carpeta se queda la genérica)."""
+    if ico is None or ico.isNull() or ico.cacheKey() == respaldo:
+        return
+    try:
+        destino.setIcon(ico)
+    except RuntimeError:          # la tabla ya se volvió a llenar
+        pass
 
 
 class PaginaHerramientas(Pagina):
@@ -656,6 +684,7 @@ class PaginaHerramientas(Pagina):
         arriba.addWidget(self.b_cerrar)
         self.zona.capa.addLayout(arriba)
         self.t = tabla(["Qué", "Tamaño", "Detalle"], estirar=0)
+        self.t.setIconSize(QSize(20, 20))          # filas de 44 px: a la altura del texto
         self.t.hide()
         self.vacio = EstadoVacio("", mascota=64)
         self.vacio.layout().setContentsMargins(8, 0, 8, 4)
@@ -957,6 +986,7 @@ class PaginaHerramientas(Pagina):
             self.t.setItem(i, 2, celda(detalle, tooltip=detalle))
         self.t.blockSignals(False)
         self._abrir_zona(_TITULOS.get(modo, "Resultado"), self.t)
+        self._iconos(modo)
         self.b_accion.setText(accion)
         # rojo solo si borra algo; instalar, compactar o abrir son la accion principal de la tarjeta
         destructiva = modo in ("accesos", "proyectos", "duplicados")
@@ -966,6 +996,32 @@ class PaginaHerramientas(Pagina):
         self.b_accion.style().polish(self.b_accion)
         self.b_accion.show()
         self._contar()
+
+    def _iconos(self, modo: str):
+        """Icono de Windows en la primera columna, sin frenar la tabla (llega después):
+        duplicados y discos virtuales por tipo de archivo, proyectos y modelos con el de su carpeta,
+        accesos rotos con el del acceso y firmas con el del programa que corre."""
+        if modo not in _CON_ICONO:
+            return
+        from .pagina_espacio import TAM_ICONO, icono_generico, pedir_iconos_archivos
+        celdas = [(self.t.item(i, 0), e) for i, e in enumerate(self.elementos)]
+        celdas = [(_Icono(self.t, it), e) for it, e in celdas if it is not None]
+        if modo in ("duplicados", "vhdx"):
+            pedir_iconos_archivos([(d, getattr(e, "ruta", "")) for d, e in celdas])
+            return
+        from . import iconos_app
+        for d, e in celdas:
+            ruta = str(getattr(e, "ruta", "") or "")
+            if modo == "proyectos":
+                # la carpeta de dependencias o del modelo: si no llega el suyo, el de carpeta
+                d.setIcon(icono_generico(True))
+                nombre = getattr(e, "proyecto", "") or Path(ruta).name
+                respaldo = iconos_app.respaldo(nombre, TAM_ICONO).cacheKey()
+                iconos_app.pedir(lambda ico, d=d, r=respaldo: _si_propio(d, ico, r),
+                                 ruta or None, nombre, TAM_ICONO)
+            else:
+                nombre = getattr(e, "nombre", "") or Path(ruta).stem
+                iconos_app.pedir(d, ruta or None, nombre, TAM_ICONO)
 
     def _marcados(self) -> list:
         return [e for i, e in enumerate(self.elementos)

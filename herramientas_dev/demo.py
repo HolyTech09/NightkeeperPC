@@ -2,9 +2,10 @@
 
 Uso:  python herramientas_dev/demo.py <carpeta_salida>
       (QT_QPA_PLATFORM=offscreen y QT_QPA_FONTDIR=C:/Windows/Fonts para no abrir ventana)
-Recorre la app con un cursor dibujado: pulsa «Analizar» del Panel (solo mide, no borra nada),
-visita varias secciones y cambia a modo oscuro sin guardar la preferencia. No pulsa ningún botón
-que limpie, desinstale o cambie algo.
+Siempre usa el modo demo (nightkeeper/demo.py): programas, discos, drivers e historial son de
+ejemplo, nada de esta PC. Recorre la app con un cursor dibujado: pulsa «Analizar» del Panel y de
+Espacio en disco (solo miden, y en la demo ni eso), visita varias secciones y cambia a modo
+oscuro sin guardar la preferencia. No pulsa ningún botón que limpie, desinstale o cambie algo.
 """
 import os
 import sys
@@ -19,27 +20,17 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 salida = Path(sys.argv[1] if len(sys.argv) > 1 else "demo")
 salida.mkdir(parents=True, exist_ok=True)
+# la demo es para publicar: siempre con datos de ejemplo (nightkeeper/demo.py), nunca los de esta PC
+os.environ["NK_DEMO"] = "1"
+from nightkeeper import demo  # noqa: E402
+
+demo.activar()
 app = QApplication(sys.argv[:1])
 
 from nightkeeper.gui import modo  # noqa: E402
 
 modo.iniciar(app, "claro")
-from nightkeeper.core import desinstalador as des  # noqa: E402
-from nightkeeper.gui import pagina_panel  # noqa: E402
 from nightkeeper.gui.ventana import VentanaPrincipal  # noqa: E402
-
-# Datos de ejemplo donde la PC real diria demasiado de su dueño (para publicar la demo)
-GB = 1024 ** 3
-EJEMPLO = [("Steam", "Valve Corporation", 2.1), ("DaVinci Resolve", "Blackmagic Design", 6.2),
-           ("Microsoft Edge", "Microsoft Corporation", 2.9), ("LibreOffice", "The Document Foundation", 1.5),
-           ("Visual Studio Code", "Microsoft Corporation", 0.6), ("Spotify", "Spotify AB", 0.4),
-           ("Google Chrome", "Google LLC", 1.1), ("OBS Studio", "OBS Project", 0.5),
-           ("7-Zip", "Igor Pavlov", 0.01), ("VLC media player", "VideoLAN", 0.2),
-           ("Discord", "Discord Inc.", 0.9), ("GIMP", "The GIMP Team", 0.4)]
-des.listar_programas = lambda: [des.Programa(n, "1.0", e, "2026-11-20", int(g * GB))
-                                for n, e, g in EJEMPLO]
-des.listar_apps_tienda = lambda: []
-pagina_panel.pausa_windows_update = lambda *a, **k: (None, "")
 
 ANCHO, ALTO = 1280, 800
 FPS = 10
@@ -135,8 +126,24 @@ mover(lambda: v.panel.boton, 0.9)
 clic(lambda: v.panel.analizar())
 esperar(9)
 foto("panel")
-ir("limpieza")
-ir("espacio", 3)
+ir("limpieza", 1.2, "limpieza_antes")
+mover(lambda: v._pagina("limpieza").b_analizar, 0.8)
+clic(lambda: v._pagina("limpieza").analizar())
+esperar(3)
+foto("limpieza")
+# baja la lista hasta los programas (llevan su icono)
+pasos.append((0, lambda: v._pagina("limpieza").t.scrollToBottom()))
+esperar(1.8)
+foto("limpieza_programas")
+ir("espacio", 1.2, "espacio_antes")
+mover(lambda: v.espacio.b_analizar, 0.8)
+clic(lambda: v.espacio.b_analizar.click())
+esperar(3.5)
+foto("espacio")
+mover(lambda: v.espacio.c_grandes, 0.7)
+clic(lambda: v.espacio.c_grandes.click())
+esperar(2)
+foto("espacio_grandes")
 ir("rendimiento")
 ir("desinstalador", 3)
 ir("inicio", 3)

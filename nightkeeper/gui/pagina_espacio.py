@@ -14,7 +14,7 @@ import shutil
 import threading
 import time
 
-from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, QRectF, QSize, Qt
+from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPalette
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QComboBox, QFileDialog,
                                QFrame, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QSizePolicy,
@@ -80,6 +80,70 @@ def _nombre_disco(d: espacio.Disco) -> str:
     return f"{d.etiqueta or ('USB' if d.extraible else 'Disco local')} ({d.raiz.rstrip(chr(92))})"
 
 
+# ---------------------------------------------------------------- iconos del shell
+TAM_ICONO = 20                    # filas de 44 px: el icono va a la altura del texto
+POR_ARCHIVO = {".exe"}            # traen su propio icono: ese sí se lee del archivo
+
+
+def fuente_de_archivo(ruta: str, muestras: dict[str, str]) -> str:
+    """De dónde sale el icono de un archivo. Por extensión: la primera ruta con esa extensión sirve
+    para todas (Windows da el icono del tipo sin abrir el archivo), así se pide uno por extensión y
+    no uno por archivo. Los .exe usan su propio icono."""
+    ext = os.path.splitext(ruta)[1].lower()
+    if ext in POR_ARCHIVO:
+        return ruta
+    return muestras.setdefault(ext, ruta)
+
+
+def pedir_iconos_archivos(pares, tam: int = TAM_ICONO) -> None:
+    """pares: (celda con setIcon, ruta del archivo). Pone ya el icono de archivo genérico y el del
+    tipo cuando llega, sin bloquear (iconos_app.pedir, una lectura por extensión). Si no hay icono
+    se queda el genérico: la inicial de respaldo no sirve para un archivo. iconos_app se importa
+    aquí para no cargarlo al arrancar."""
+    from . import iconos_app
+    muestras: dict[str, str] = {}
+    grupos: dict[str, list] = {}
+    for destino, ruta in pares:
+        ruta = str(ruta or "")
+        if ruta:
+            grupos.setdefault(fuente_de_archivo(ruta, muestras), []).append(destino)
+    if not grupos:
+        return
+    generico = icono_generico(False)
+    for fuente, destinos in grupos.items():
+        for d in destinos:
+            _poner_icono(d, generico)
+        nombre = os.path.splitext(fuente)[1].lstrip(".").upper() or os.path.basename(fuente)
+        respaldo = iconos_app.respaldo(nombre, tam).cacheKey()
+
+        def llego(ico, destinos=destinos, respaldo=respaldo):
+            if ico is None or ico.isNull() or ico.cacheKey() == respaldo:
+                return
+            for d in destinos:
+                _poner_icono(d, ico)
+
+        iconos_app.pedir(llego, fuente, nombre, tam)
+
+
+def _poner_icono(destino, ico) -> None:
+    try:
+        destino.setIcon(ico)
+    except RuntimeError:          # la fila ya se borró (se volvió a llenar la tabla)
+        pass
+
+
+_proveedor = None
+
+
+def icono_generico(carpeta: bool):
+    """Icono de carpeta o de archivo de Windows mientras llega el propio (QFileIconProvider)."""
+    global _proveedor
+    from PySide6.QtWidgets import QFileIconProvider
+    if _proveedor is None:
+        _proveedor = QFileIconProvider()
+    return _proveedor.icon(QFileIconProvider.Folder if carpeta else QFileIconProvider.File)
+
+
 # ---------------------------------------------------------------- barrita de tamaño
 class _Barra(QStyledItemDelegate):
     """Pinta una barrita proporcional debajo del texto (FRACCION 0..1), del acento sobre la pista."""
@@ -124,17 +188,44 @@ class _Barra(QStyledItemDelegate):
 # ---------------------------------------------------------------- árbol
 class _ModeloArbol(QAbstractItemModel):
     COLUMNAS = ["Carpeta", "Tamaño", "% en su carpeta", "Archivos", "Último cambio"]
+    # llegó el icono propio de alguna carpeta: la vista se vuelve a pintar
+    iconos_llegaron = Signal()
 
     def __init__(self, padre=None):
         super().__init__(padre)
         self.res: espacio.Resultado | None = None
         self._negrita = QFont()
         self._negrita.setWeight(QFont.DemiBold)
+        self._iconos: dict[str, object] = {}     # ruta en minúsculas -> QIcon del shell
+        self._pedidos: set[str] = set()
 
     def poner(self, res: espacio.Resultado | None):
         self.beginResetModel()
         self.res = res
+        self._iconos.clear()
+        self._pedidos.clear()
         self.endResetModel()
+
+    def _icono(self, n: espacio.Nodo):
+        """Icono de la carpeta como en el Explorador (Descargas, Imágenes, el disco…). Solo se pide
+        el de las filas que se pintan; mientras llega va el de carpeta genérica."""
+        if n.sueltos:
+            return icono_generico(False)
+        clave = n.ruta.lower()
+        if clave not in self._iconos and clave not in self._pedidos:
+            self._pedidos.add(clave)
+            from . import iconos_app
+            respaldo = iconos_app.respaldo(n.nombre, TAM_ICONO).cacheKey()
+
+            def llego(ico, clave=clave, respaldo=respaldo):
+                # la inicial de respaldo no sirve para una carpeta: se queda la genérica
+                if ico is None or ico.isNull() or ico.cacheKey() == respaldo:
+                    return
+                self._iconos[clave] = ico
+                self.iconos_llegaron.emit()
+
+            iconos_app.pedir(llego, n.ruta, n.nombre, TAM_ICONO)
+        return self._iconos.get(clave) or icono_generico(True)
 
     # --- estructura
     def index(self, fila, col, padre=QModelIndex()):
@@ -202,6 +293,8 @@ class _ModeloArbol(QAbstractItemModel):
                 return _numero(n.archivos)
             if col == 4:
                 return _hace(n.modificado)
+        elif rol == Qt.DecorationRole and col == 0:
+            return self._icono(n)
         elif rol == FRACCION and col == 2:
             return n.porcentaje() / 100
         elif rol == Qt.TextAlignmentRole and col in (1, 3, 4):
@@ -474,6 +567,8 @@ class PaginaEspacio(Pagina):
         self.arbol = QTreeView()
         self.modelo = _ModeloArbol(self.arbol)
         self.arbol.setModel(self.modelo)
+        self.arbol.setIconSize(QSize(TAM_ICONO, TAM_ICONO))
+        self.modelo.iconos_llegaron.connect(self.arbol.viewport().update)
         self.arbol.setUniformRowHeights(True)
         self.arbol.setAlternatingRowColors(False)
         self.arbol.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -566,6 +661,7 @@ class PaginaEspacio(Pagina):
         t = tabla(["Archivo", "Tamaño", "Último cambio", "Carpeta"], estirar=0)
         t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         t.setTextElideMode(Qt.ElideMiddle)
+        t.setIconSize(QSize(TAM_ICONO, TAM_ICONO))
         t.setSortingEnabled(True)
         t.setFrameShape(QFrame.NoFrame)
         sin_marco(t)
@@ -859,6 +955,7 @@ class PaginaEspacio(Pagina):
         t.clearSelection()
         mayor = max((a.tamano for a in archivos), default=1) or 1
         motivo_de = espacio.protector()
+        iconos = []
         for a in archivos[:MAX_FILAS]:
             f = t.rowCount()
             t.insertRow(f)
@@ -868,6 +965,7 @@ class PaginaEspacio(Pagina):
             nombre.setData(Qt.UserRole, a.ruta)
             nombre.setData(MOTIVO, motivo)
             t.setItem(f, 0, nombre)
+            iconos.append((nombre, a.ruta))
             tam = celda(_legible(a.tamano), orden=a.tamano, derecha=True)
             tam.setData(FRACCION, a.tamano / mayor)
             t.setItem(f, 1, tam)
@@ -875,6 +973,8 @@ class PaginaEspacio(Pagina):
             t.setItem(f, 3, celda(a.carpeta, tooltip=a.carpeta))
         t.setSortingEnabled(True)
         t.sortItems(1, Qt.DescendingOrder)       # de mayor a menor
+        # después de llenar: el icono viaja con su celda al reordenar y llega sin frenar la lista
+        pedir_iconos_archivos(iconos)
 
     def _llenar_grandes(self):
         self._llenar(self.t_grandes, self.res.grandes if self.res else [])

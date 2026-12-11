@@ -2,7 +2,10 @@
 mantenimiento automatico (frecuencia y que incluye), que se cambia desde el Panel o desde Limpieza."""
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Qt, Signal
+import re
+
+from PySide6.QtCore import QObject, QSize, Qt, Signal
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QVBoxLayout
 
 from ..core import historial
@@ -11,6 +14,86 @@ from .comunes import boton, celda, coma, en_fondo, fecha, fecha_y_hora, informar
 
 # como se guarda el origen en historial.jsonl -> como se lee en la tabla
 ORIGENES = {"Programada": "Mantenimiento automático"}
+
+
+# ---------------------------------------------------------------- iconos de programas
+TAM_ICONO = 20         # filas normales de tabla
+
+
+def _normal(texto: str) -> str:
+    """«Microsoft Visual Studio Code (User)» -> «microsoftvisualstudiocodeuser»."""
+    return re.sub(r"[^0-9a-z]+", "", (texto or "").lower())
+
+
+def programa_por_nombre(nombre: str, programas: list) -> object | None:
+    """El programa instalado (desinstalador.Programa) que se llama como `nombre`: igual, o que
+    empieza igual («Audacity» -> «Audacity 3.4.2»). Con menos de 3 letras no se adivina."""
+    buscado = _normal(nombre)
+    if len(buscado) < 3:
+        return None
+    exactos, parecidos = [], []
+    for p in programas:
+        n = _normal(getattr(p, "nombre", ""))
+        if not n:
+            continue
+        if n == buscado:
+            exactos.append(p)
+        elif n.startswith(buscado) or (len(n) >= 4 and buscado.startswith(n)):
+            parecidos.append(p)
+    elegidos = exactos or parecidos
+    if not elegidos:
+        return None
+    # el que tenga icono y el nombre más corto («Steam» antes que «Steam Link»)
+    return min(elegidos, key=lambda p: (not getattr(p, "fuentes_icono", ()), len(p.nombre)))
+
+
+def fuentes_por_nombre(nombres: list[str], programas: list | None = None) -> list[tuple[str, ...]]:
+    """Fuentes de icono (ver iconos_app) de cada nombre, buscándolo entre los programas
+    instalados. () si no está. Lee el registro: va en otro hilo."""
+    if programas is None:
+        try:
+            from ..core import desinstalador
+            programas = desinstalador.listar_programas()
+        except Exception:     # noqa: BLE001
+            programas = []
+    salida = []
+    for n in nombres:
+        p = programa_por_nombre(n, programas) if programas else None
+        salida.append(tuple(getattr(p, "fuentes_icono", ())) if p is not None else ())
+    return salida
+
+
+_huecos: dict[int, QIcon] = {}
+
+
+def icono_hueco(tam: int = TAM_ICONO) -> QIcon:
+    """Icono transparente: deja el texto de las filas sin programa alineado con las que sí lo
+    tienen."""
+    ico = _huecos.get(tam)
+    if ico is None:
+        pm = QPixmap(tam * 2, tam * 2)
+        pm.fill(Qt.transparent)
+        pm.setDevicePixelRatio(2.0)
+        ico = _huecos[tam] = QIcon(pm)
+    return ico
+
+
+def iconos_por_nombre(filas: list[tuple[object, str]], tam: int = TAM_ICONO) -> None:
+    """Pone ya la inicial en cada destino [(destino, nombre)] y, cuando se sabe qué programa es
+    (lectura del registro en otro hilo), su icono real. No bloquea la ventana. Si el diálogo ya se
+    cerró, iconos_app ignora los destinos borrados."""
+    from . import iconos_app
+    if not filas:
+        return
+    for destino, nombre in filas:
+        iconos_app.pedir(destino, None, nombre, tam)
+
+    def fin(fuentes):
+        for (destino, nombre), f in zip(filas, fuentes):
+            if f:
+                iconos_app.pedir(destino, f, nombre, tam)
+
+    en_fondo(lambda _: fuentes_por_nombre([n for _, n in filas]), fin, lambda _t: None)
 
 
 def _base(dialogo: QDialog, titulo: str, nota: str) -> QVBoxLayout:
@@ -103,6 +186,16 @@ class DialogoInformes(QDialog):
             self.texto.setPlainText(coma(informe.texto(self.corridas[f])))
 
 
+def programa_conservado(d: dict) -> str:
+    """Nombre del programa de un elemento conservado, si es de un programa instalado («No
+    actualizar: Audacity» -> «Audacity»). "" en los restos y lo demás: no hay programa al que
+    pedirle icono."""
+    if d.get("donde") != "Actualizar programas":
+        return ""
+    texto = str(d.get("texto", ""))
+    return texto.split(":", 1)[1].strip() if ":" in texto else texto.strip()
+
+
 class DialogoConservar(QDialog):
     def __init__(self, padre):
         super().__init__(padre)
@@ -127,13 +220,23 @@ class DialogoConservar(QDialog):
     def _llenar(self):
         self.claves = []
         self.t.setRowCount(0)
+        programas, otros = [], []
         for clave, d in sorted(historial.conservados().items(), key=lambda x: x[1].get("texto", "")):
             f = self.t.rowCount()
             self.t.insertRow(f)
             self.claves.append(clave)
-            self.t.setItem(f, 0, celda(d.get("texto", clave), tooltip=d.get("texto", clave), check=False))
+            it = celda(d.get("texto", clave), tooltip=d.get("texto", clave), check=False)
+            self.t.setItem(f, 0, it)
             self.t.setItem(f, 1, celda(d.get("donde", "")))
             self.t.setItem(f, 2, celda(fecha(d.get("fecha", ""), hora=False), orden=d.get("fecha", "")))
+            nombre = programa_conservado(d)
+            (programas if nombre else otros).append((it, nombre))
+        # solo las filas de un programa llevan icono; las demás, un hueco para no desalinear
+        if programas:
+            self.t.setIconSize(QSize(TAM_ICONO, TAM_ICONO))
+            for it, _ in otros:
+                it.setIcon(icono_hueco(TAM_ICONO))
+            iconos_por_nombre(programas)
         n = len(self.claves)
         self.cuenta.setText(f"{n} elemento{'s' if n != 1 else ''}" if n else "Lista vacía")
 
@@ -199,15 +302,23 @@ class DialogoReglasActualizar(QDialog):
 
 
 class DialogoElegir(QDialog):
-    """Lista con casillas: (texto, detalle, marcado). `elegidos()` da los indices marcados."""
+    """Lista con casillas: (texto, detalle, marcado). `elegidos()` da los indices marcados.
+
+    Si la primera columna es «Programa», cada fila lleva el icono del programa: el de `iconos`
+    (fuentes de iconos_app, una por fila) o, sin `iconos`, el del programa instalado que se llama
+    igual (o su inicial si no está)."""
 
     def __init__(self, padre, titulo: str, nota: str, filas: list[tuple[str, str, bool]],
-                 columnas=("Programa", "Id"), si: str = "Aceptar"):
+                 columnas=("Programa", "Id"), si: str = "Aceptar", iconos: list | None = None):
         super().__init__(padre)
         self.resize(760, 600)
         capa = _base(self, titulo, nota)
         self.t = tabla(list(columnas), estirar=0)
         self.t.setSortingEnabled(False)
+        con_icono = iconos is not None or (columnas and columnas[0] == "Programa")
+        if con_icono:
+            self.t.setIconSize(QSize(TAM_ICONO, TAM_ICONO))
+        por_nombre = []
         for i, (texto, detalle, marcado) in enumerate(filas):
             f = self.t.rowCount()
             self.t.insertRow(f)
@@ -215,6 +326,12 @@ class DialogoElegir(QDialog):
             it.setData(Qt.UserRole + 7, i)
             self.t.setItem(f, 0, it)
             self.t.setItem(f, 1, celda(detalle))
+            if iconos is not None:
+                from . import iconos_app
+                iconos_app.pedir(it, iconos[i] if i < len(iconos) else None, texto, TAM_ICONO)
+            elif con_icono:
+                por_nombre.append((it, texto))
+        iconos_por_nombre(por_nombre)
         capa.addWidget(self.t, 1)
         fila = QHBoxLayout()
         todos, ninguno = boton("Marcar todo"), boton("Desmarcar todo")

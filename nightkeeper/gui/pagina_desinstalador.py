@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import os
 
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFileDi
 from ..core import desinstalador as des
 from ..core import monitor, perfil, rastreo, sistema
 from ..core import rendimiento as ren
-from . import tema
+from . import iconos_app, tema
 from .comunes import (ORDEN, Cabecera, Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, chip,
                       en_fondo, fecha, informar, preguntar, sin_marco, tabla)
 
@@ -26,6 +26,33 @@ RESTOS_SIN_DESINSTALAR = "Buscar restos sin desinstalar"
 AVISAR_NUEVOS = "Avisar al instalar un programa nuevo"
 AYUDA_AVISAR = ("Avisa junto al reloj cuando aparece un programa nuevo en la PC. Con esta opción, "
                 "NightkeeperPC sigue abierto junto al reloj al cerrar la ventana.")
+
+
+ICONO = 20                  # icono de cada fila, del alto de la letra con aire (la fila sigue en 44)
+ICONO_FICHA = 40            # el de la ficha del programa, mas grande
+TIPOS_CON_ICONO = ("carpeta", "archivo", "acceso")     # restos que tienen icono propio en Windows
+
+
+def _pedir_icono(gen, item, fuente, nombre: str, tam: int = ICONO) -> None:
+    """Pide el icono para `item` sin bloquear. `gen()` es la vuelta de llenado vigente: si la tabla
+    se volvio a llenar antes de que llegue el icono, el item viejo ya no existe y no se toca."""
+    vuelta = gen()
+
+    def poner(ico, it=item):
+        if gen() == vuelta:
+            it.setIcon(ico)
+
+    iconos_app.pedir(poner, fuente, nombre, tam)
+
+
+def _acepta_icono(funcion) -> bool:
+    """True si `funcion` recibe `icono=` (comunes.informar lo recibira; mientras, sin icono)."""
+    import inspect
+    try:
+        params = inspect.signature(funcion).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(x.name == "icono" or x.kind == x.VAR_KEYWORD for x in params)
 
 
 def _tam(n: int) -> str:
@@ -95,13 +122,20 @@ ORDEN_TIPO = {"servicio": 0, "tarea": 1, "carpeta": 2, "archivo": 2, "acceso": 3
 class DialogoRestos(QDialog):
     """Lista de restos con casillas. Devuelve los marcados en `self.elegidos`.
 
-    marcar: True/False marca o desmarca todo; None usa lo que sugiere cada resto."""
+    marcar: True/False marca o desmarca todo; None usa lo que sugiere cada resto.
+    fuentes: nombre del programa en minusculas -> de donde sacar su icono (Programa.fuentes_icono).
+    Los que no esten (ya desinstalados) llevan el mosaico con su inicial."""
 
     def __init__(self, padre, titulo: str, nota: str, restos: list[des.Resto],
                  marcar: bool | None = None, aceptar: str = "Borrar lo marcado",
                  rechazar: str = "Cancelar", peligro: bool = True, nombre: str | None = None,
-                 conservar: bool = False):
+                 conservar: bool = False, fuentes: dict[str, tuple] | None = None):
         super().__init__(padre)
+        fuentes = fuentes or {}
+        # al cerrar, los iconos que sigan en camino ya no se ponen (la tabla se va con el dialogo)
+        self._vuelta = [0]
+        gen = lambda v=self._vuelta: v[0]          # noqa: E731
+        self.finished.connect(lambda *_: self._vuelta.__setitem__(0, self._vuelta[0] + 1))
         self.setWindowTitle(titulo)
         self.resize(1180, 640)
         self.restos = sorted(restos, key=lambda r: (r.programa.lower(), ORDEN_TIPO.get(r.tipo, 9)))
@@ -125,6 +159,7 @@ class DialogoRestos(QDialog):
         varios = len({r.programa for r in self.restos}) > 1
         columnas = (["Programa"] if varios else []) + ["Tipo", "Qué es", "Tamaño", "Confianza", "Por qué"]
         self.t = tabla(columnas, estirar=columnas.index("Qué es"))
+        self.t.setIconSize(QSize(ICONO, ICONO))
         self.t.setRowCount(len(self.restos))
         self.col_check = 0
         anterior = None
@@ -139,12 +174,18 @@ class DialogoRestos(QDialog):
                              color="" if nuevo else tema.SECUNDARIO)
                 if nuevo:
                     _negrita(prog)
+                    # el icono solo en la cabeza del grupo: marca donde empieza cada programa
+                    _pedir_icono(gen, prog, fuentes.get(r.programa.lower()), r.programa)
                 self.t.setItem(i, c, prog)
                 c += 1
             tipo = celda(TIPOS_RESTO.get(r.tipo, r.tipo), check=None if varios else marcado,
                          tooltip=AYUDA_TIPO.get(r.tipo, ""))
             self.t.setItem(i, c, tipo)
-            self.t.setItem(i, c + 1, celda(r.texto, tooltip=r.texto))
+            que = celda(r.texto, tooltip=r.texto)
+            if r.tipo in TIPOS_CON_ICONO and r.ruta:
+                # carpetas, archivos y accesos directos: el mismo icono que en el Explorador
+                _pedir_icono(gen, que, r.ruta, os.path.basename(r.ruta.rstrip("\\/")) or r.ruta)
+            self.t.setItem(i, c + 1, que)
             self.t.setItem(i, c + 2, celda(_tam(r.tamano) if r.tamano else "—",
                                            orden=r.tamano, derecha=True))
             self.t.setItem(i, c + 3, celda(r.texto_confianza, orden=-r.confianza, color=(
@@ -397,6 +438,8 @@ class PaginaDesinstalador(Pagina):
         self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t.setSortingEnabled(True)
         self.t.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.t.setIconSize(QSize(ICONO, ICONO))      # icono junto al nombre; la fila sigue en 44 px
+        self._vuelta = [0]                           # sube en cada _llenar (ver _pedir_icono)
         self.barra_tamano = _BarraTamano(self.t)
         self.t.setItemDelegateForColumn(2, self.barra_tamano)
         cab = self.t.horizontalHeader()
@@ -572,6 +615,8 @@ class PaginaDesinstalador(Pagina):
 
     def _llenar(self):
         lista = self._lista_actual()
+        self._vuelta[0] += 1                 # los iconos pedidos para la tabla anterior ya no van
+        gen = lambda v=self._vuelta: v[0]    # noqa: E731
         self.t.setSortingEnabled(False)
         self.t.clearContents()
         self.t.setRowCount(len(lista))
@@ -584,6 +629,8 @@ class PaginaDesinstalador(Pagina):
                            color=tema.ACENTO if con_bitacora else "")
             nombre.setData(ORDEN, p.nombre.lower())     # el ◉ no debe mandarlos al final al ordenar
             nombre.setData(Qt.UserRole, p)
+            # la lista sale ya con el mosaico de la inicial; el icono real llega despues
+            _pedir_icono(gen, nombre, p.fuentes_icono, p.nombre)
             self.t.setItem(i, 0, nombre)
             self.t.setItem(i, 1, celda(p.editor, tooltip=p.editor, color=tema.SECUNDARIO))
             grande = p.tamano >= GRANDE
@@ -788,7 +835,16 @@ class PaginaDesinstalador(Pagina):
         return "\n".join(lineas).strip()
 
     def mostrar_detalles(self, p: des.Programa):
-        informar(self, p.nombre, self.texto_detalles(p))
+        # la ficha lleva el icono del programa en grande, si `informar` ya sabe ponerlo
+        if _acepta_icono(informar):
+            informar(self, p.nombre, self.texto_detalles(p),
+                     icono=iconos_app.icono_de(p.fuentes_icono, p.nombre, ICONO_FICHA))
+        else:
+            informar(self, p.nombre, self.texto_detalles(p))
+
+    def _fuentes_restos(self) -> dict[str, tuple]:
+        """Nombre en minusculas -> fuentes de su icono, para la columna «Programa» de los restos."""
+        return {p.nombre.lower(): p.fuentes_icono for p in self.programas + self.apps if p.nombre}
 
     def _bloquear(self, si: bool):
         for w in (self.t, self.b_desinstalar, self.b_actualizar,
@@ -979,7 +1035,8 @@ class PaginaDesinstalador(Pagina):
     def _mostrar_restos(self, titulo, nota, restos, marcar, nombre_respaldo):
         self._anotar_restos(restos)
         d = DialogoRestos(self, titulo, nota, restos, marcar,
-                          conservar=nombre_respaldo == "restos antiguos")
+                          conservar=nombre_respaldo == "restos antiguos",
+                          fuentes=self._fuentes_restos())
         if d.exec() != QDialog.Accepted:
             self.libre("No se borró ningún resto.")
             self.cargar()
@@ -1120,7 +1177,8 @@ class PaginaDesinstalador(Pagina):
         nota = ("Lo que se agregó durante la instalación. Desmarca lo que no sea de este "
                 "programa. Esta bitácora sirve para quitarlo completo al desinstalarlo.")
         d = DialogoRestos(self, "Cambios de la instalación", nota, restos, True, aceptar="Guardar bitácora",
-                          rechazar="Descartar", peligro=False, nombre=nombre)
+                          rechazar="Descartar", peligro=False, nombre=nombre,
+                          fuentes={p.nombre.lower(): iconos_app.fuentes_programa(p) for p in programas if p.nombre})
         if d.exec() != QDialog.Accepted:
             return
         nombre = (d.nombre.text().strip() if d.nombre else "") or nombre

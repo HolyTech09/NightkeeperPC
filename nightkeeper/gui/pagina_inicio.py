@@ -33,6 +33,8 @@ C_PROGRAMA, C_IMPACTO, C_ORIGEN = range(3)
 RECOMENDADO = "Recomendado dejar"
 NIVELES = {"alto": ("Alto", 0), "medio": ("Medio", 1), "bajo": ("Bajo", 2), "": ("—", 3)}
 SEGUNDOS_DESHACER = 12
+# icono del ejecutable junto al nombre (cabe en ALTO_FILA sin cambiar el alto de fila)
+TAM_ICONO = 20
 
 # alto del visor por debajo del cual la pagina se compacta (ventana minima: 560 px)
 ALTO_COMPACTO = 700
@@ -470,6 +472,7 @@ class PaginaInicio(Pagina):
         self.t.setObjectName("tablaInicio")
         sin_marco(self.t)
         self.t.setSortingEnabled(True)
+        self.t.setIconSize(QSize(TAM_ICONO, TAM_ICONO))
         self.t.setItemDelegateForColumn(C_PROGRAMA, _CeldaPrograma(self.t))
         self.t.setItemDelegateForColumn(C_IMPACTO, _PildoraImpacto(self.t))
         self.t.setItemDelegateForColumn(C_ORIGEN, _PildoraTipo(self.t))
@@ -679,6 +682,9 @@ class PaginaInicio(Pagina):
             t.setItem(i, C_ORIGEN, self._celda_origen(e))
             self._atenuar(i, e.activo)
         t.setSortingEnabled(True)
+        # los iconos llegan despues: la lista ya se ve con el mosaico de la inicial
+        for i in range(t.rowCount()):
+            self._pedir_icono(t.item(i, C_PROGRAMA))
         if not 0 <= t.horizontalHeader().sortIndicatorSection() < t.columnCount():
             # la primera vez: lo que mas pesa arriba y al final lo deshabilitado
             t.sortItems(C_IMPACTO, Qt.AscendingOrder)
@@ -707,6 +713,24 @@ class PaginaInicio(Pagina):
         if e.dejar:
             it.setData(DEJAR, e.dejar)
         return it
+
+    def _pedir_icono(self, it) -> None:
+        """Icono del ejecutable en la celda «Programa», sin bloquear. Se pone con las señales de la
+        tabla quietas: un cambio de icono no es un cambio de casilla."""
+        e = it.data(Qt.UserRole) if it is not None else None
+        if e is None:
+            return
+        from . import iconos_app
+        t = self.t
+
+        def poner(ico, it=it):
+            antes = t.signalsBlocked()
+            t.blockSignals(True)
+            try:
+                it.setIcon(ico)
+            finally:
+                t.blockSignals(antes)
+        iconos_app.pedir(poner, e.fuente_icono, e.visible, TAM_ICONO)
 
     def _celda_impacto(self, e: inicio.Elemento):
         texto, tipo, orden, ayuda, aprox = texto_impacto(e, self.perfiles.get(e.nombre))

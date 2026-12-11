@@ -29,10 +29,48 @@ class Actualizacion:
     marcado: bool = True
     aviso: str = ""
     usuario: bool = False    # instalado solo para el usuario de la sesion (no para quien abrio la app)
+    icono: str = ""          # de donde sacar su icono (DisplayIcon o «app:<carpeta>»); lo pone asignar_iconos
 
     @property
     def clave(self) -> str:
         return f"winget|{self.id}".lower()
+
+
+def _plano(texto: str) -> str:
+    return re.sub(r"[^0-9a-z]+", "", texto.lower())
+
+
+def unir_fuentes(fuentes) -> str:
+    """Fuentes de icono en un solo texto («a|b»): cabe en preferencias.json. Una ruta de Windows no
+    lleva «|», así que iconos_app las vuelve a separar sin ambigüedad."""
+    if isinstance(fuentes, str):
+        return fuentes
+    return "|".join(f for f in fuentes if isinstance(f, str) and f)
+
+
+def asignar_iconos(lista: list[Actualizacion], programas) -> list[Actualizacion]:
+    """Pone `icono` a cada actualización buscando su programa instalado por nombre (winget no
+    dice dónde vive el programa). `programas`: lo de desinstalador.listar_programas(). Solo lee."""
+    por_nombre: dict[str, str] = {}
+    for p in programas:
+        fuentes = getattr(p, "fuentes_icono", ())
+        if fuentes and _plano(p.nombre):
+            # todas las fuentes unidas con «|» (si el DisplayIcon ya no existe queda «app:<carpeta>»)
+            por_nombre.setdefault(_plano(p.nombre), unir_fuentes(fuentes))
+    for a in lista:
+        if a.icono:
+            continue
+        n = _plano(a.nombre)
+        if not n:
+            continue
+        fuente = por_nombre.get(n)
+        if fuente is None and len(n) >= 4:
+            # «Mozilla Firefox» contra «Mozilla Firefox (x64 es-MX)»: gana el nombre más corto
+            parecidos = sorted((k for k in por_nombre if k.startswith(n) or (n.startswith(k) and len(k) >= 4)),
+                               key=len)
+            fuente = por_nombre[parecidos[0]] if parecidos else None
+        a.icono = fuente or ""
+    return lista
 
 
 def disponible() -> bool:

@@ -8,8 +8,8 @@ import traceback
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
-from PySide6.QtCore import QObject, QRectF, QRunnable, Qt, QThreadPool, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QObject, QRectF, QSize, QRunnable, Qt, QThreadPool, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
                                QProgressBar, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
@@ -289,11 +289,13 @@ def preguntar(padre: QWidget | None, titulo: str, texto: str, si: str = "Sí", n
 
 
 def informar(padre: QWidget | None, titulo: str, texto: str, error: bool = False,
-             detalle: str = "") -> None:
+             detalle: str = "", icono: QIcon | None = None) -> None:
     """Aviso con «Aceptar». Los de error traen «Copiar detalles» (el traceback si lo hay, si no el
     texto) para pegarlo en un reporte, y «Abrir carpeta de errores» (donde esta registro.log)."""
     m = QMessageBox(QMessageBox.Critical if error else QMessageBox.Information, titulo, texto,
                     parent=padre)
+    if icono is not None and not icono.isNull() and not error:
+        m.setIconPixmap(icono.pixmap(QSize(40, 40)))     # p. ej. la ficha de un programa
     aceptar = m.addButton("Aceptar", QMessageBox.AcceptRole)
     m.setDefaultButton(aceptar)
     m.setEscapeButton(aceptar)

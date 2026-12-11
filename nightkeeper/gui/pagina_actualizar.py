@@ -4,13 +4,13 @@ from __future__ import annotations
 import re
 import time
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from ..core import actualizador, historial, perfil
-from . import efectos, tema
+from . import efectos, iconos_app, tema
 from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, en_frase, fecha, informar,
                       preguntar, sin_marco, tabla)
 
@@ -44,6 +44,45 @@ def guardar_ultima(fecha: str, lista: list) -> None:
                                                          "lista": [asdict(a) for a in lista]})
     except Exception:       # noqa: BLE001
         pass
+
+
+TAM_ICONO = 20      # icono del programa en la columna «Programa»
+
+
+def _plano(texto: str) -> str:
+    return re.sub(r"[^0-9a-z]+", "", (texto or "").lower())
+
+
+def con_iconos(lista: list, programas=None) -> list:
+    """Pone `icono` a cada actualización con el programa instalado que le corresponde: primero por
+    nombre (actualizador.asignar_iconos) y, a los que no salen, por el Id de winget («Mozilla.Firefox»
+    -> un programa que se llame «Firefox…»). Solo lee el registro; ante cualquier fallo deja la lista
+    como está (la fila lleva el mosaico con la inicial)."""
+    try:
+        if programas is None:
+            from ..core import desinstalador
+            programas = desinstalador.listar_programas()
+        actualizador.asignar_iconos(lista, programas)
+        por_nombre: dict[str, str] = {}
+        for p in programas:
+            fuentes = getattr(p, "fuentes_icono", ())
+            n = _plano(getattr(p, "nombre", ""))
+            if fuentes and n:
+                por_nombre.setdefault(n, actualizador.unir_fuentes(fuentes))
+        for a in lista:
+            if a.icono or not a.id:
+                continue
+            for parte in reversed(a.id.split(".")[1:] or [a.id]):
+                n = _plano(parte)
+                if len(n) < 4:
+                    continue
+                parecidos = sorted((k for k in por_nombre if k.startswith(n)), key=len)
+                if parecidos:
+                    a.icono = por_nombre[parecidos[0]]
+                    break
+    except Exception:       # noqa: BLE001 - sin icono la lista funciona igual
+        pass
+    return lista
 
 
 def _salto_grande(a) -> bool:
@@ -118,6 +157,10 @@ class PaginaActualizar(Pagina):
                 self.ultima = fecha(cuando)
                 self._de_otra_sesion = True
                 self._llenar(actualizador.filtrar(guardada, actualizador.politicas()))
+                if any(not a.icono for a in self.lista):
+                    # listas guardadas antes de que hubiera iconos: se buscan en otro hilo
+                    en_fondo(lambda _, l=list(self.lista): con_iconos(l), self._iconos_listos,
+                             lambda _t: None)
 
     # ------------------------------------------------------------ piezas de la vista
     def _protagonista(self) -> Tarjeta:
@@ -205,6 +248,7 @@ class PaginaActualizar(Pagina):
         cab.setSectionResizeMode(2, QHeaderView.Fixed)
         cab.resizeSection(2, 36)
         self.t.setTextElideMode(Qt.ElideRight)
+        self.t.setIconSize(QSize(TAM_ICONO, TAM_ICONO))    # los avisos de 16 px se quedan en 16
         envoltura = QWidget()
         ce = QVBoxLayout(envoltura)
         ce.setContentsMargins(8, 0, 8, 10)
@@ -357,7 +401,7 @@ class PaginaActualizar(Pagina):
             self._mostrar_vacio("Buscando versiones nuevas…", "")
         self.ocupado("Buscando versiones nuevas…")
         self._avance("Buscando versiones nuevas…")
-        en_fondo(lambda _: actualizador.buscar(), self._buscado, self._fallo)
+        en_fondo(lambda _: con_iconos(actualizador.buscar()), self._buscado, self._fallo)
 
     def _avance(self, texto: str = "", hecho: int = 0, total: int = 0):
         """Avance real en la tarjeta de arriba. total 0 = no se sabe cuanto falta: solo el texto, sin
@@ -412,7 +456,10 @@ class PaginaActualizar(Pagina):
         self.t.setRowCount(len(lista))
         for i, a in enumerate(lista):
             grande = _salto_grande(a)
-            self.t.setItem(i, 0, celda(a.nombre, check=a.marcado and not grande, tooltip=a.id))
+            nombre = celda(a.nombre, check=a.marcado and not grande, tooltip=a.id)
+            # el mosaico con la inicial ya, el icono del programa cuando se lea (en otro hilo)
+            iconos_app.pedir(nombre, a.icono, a.nombre, TAM_ICONO)
+            self.t.setItem(i, 0, nombre)
             self.t.setItem(i, 1, celda(a.version, color=tema.SECUNDARIO))
             flecha = celda("→", color=tema.SECUNDARIO)
             flecha.setTextAlignment(Qt.AlignCenter)
@@ -443,6 +490,17 @@ class PaginaActualizar(Pagina):
         else:
             self._mostrar_vacio("Programas al día", "")
         self.libre("")       # la tarjeta de arriba ya da la cifra
+
+    def _iconos_listos(self, lista):
+        """Llegaron los iconos de la lista guardada: se ponen en las filas que siguen en pantalla."""
+        llegados = {id(a) for a in lista}
+        try:
+            for i, a in enumerate(self.lista):
+                it = self.t.item(i, 0)
+                if a.icono and it is not None and id(a) in llegados:
+                    iconos_app.pedir(it, a.icono, a.nombre, TAM_ICONO)
+        except RuntimeError:        # la pagina ya se cerro
+            pass
 
     @staticmethod
     def _celda_resultado(ok: bool, texto: str):

@@ -14,7 +14,7 @@ import shutil
 import time
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetrics
 from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QLabel, QListWidget,
                                QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
@@ -36,6 +36,7 @@ DESTINO = {"basura": "limpieza", "ram": "rendimiento", "inicio": "inicio",
            "restos": "desinstalador", "drivers": "drivers"}
 ANTES = "Disponible después de analizar."     # tooltip de los botones apagados antes de analizar
 POCO_LIBRE = 0.10      # menos de esto libre en el disco de Windows: se sugiere «Espacio en disco»
+ICONO_BITACORA = 14    # la bitácora va en letra de 12 px: un icono de 20 px estiraría cada línea
 MUCHOS_AL_INICIAR = 8  # mas programas que esto al iniciar Windows: ambar
 PAUSA_NORMAL_DIAS = 35  # Configuracion de Windows deja pausar hasta 5 semanas: mas que eso es raro
 PUNTO_VIEJO_DIAS = 30  # un punto de restauracion mas viejo que esto ya no protege lo reciente
@@ -52,6 +53,20 @@ INVITACION = "Revisa tu PC en 1 minuto"
 
 PASOS = (("basura", "Archivos basura"), ("ram", "Memoria"), ("inicio", "Programas al iniciar"),
          ("restos", "Restos de programas"), ("drivers", "Drivers"))
+
+
+def fuente_inicio(e) -> str:
+    """De dónde sale el icono de un programa al iniciar (el .exe que arranca)."""
+    try:
+        return getattr(e, "fuente_icono", "") or ""
+    except Exception:     # noqa: BLE001
+        return ""
+
+
+def fuente_resto(r) -> str:
+    """Un resto es de un programa que ya no está: solo si quedó su carpeta se busca ahí un .exe
+    con icono; si no, va la inicial."""
+    return f"app:{r.ruta}" if getattr(r, "tipo", "") == "carpeta" and getattr(r, "ruta", "") else ""
 
 
 def _tam(n: int) -> str:
@@ -492,6 +507,8 @@ class Bitacora(QWidget):
         self.lista.setSelectionMode(QAbstractItemView.NoSelection)
         self.lista.setFocusPolicy(Qt.NoFocus)
         self.lista.setMinimumHeight(48)
+        # icono de cada programa (arranque, restos) a la altura de la letra: la fila no crece
+        self.lista.setIconSize(QSize(ICONO_BITACORA, ICONO_BITACORA))
         self.lista.setStyleSheet(
             f"QListWidget#bitacora {{ background: {tema.SUPERFICIE_SUAVE}; border: 1px solid {tema.LINEA};"
             f" border-radius: 12px; padding: 6px 10px; color: {tema.SUAVE};"
@@ -548,11 +565,20 @@ class Bitacora(QWidget):
         m = self.ahora.fontMetrics()
         self.ahora.setText(m.elidedText(texto, Qt.ElideMiddle, max(200, self.ahora.width())))
 
-    def anotar(self, texto: str, color: str = ""):
+    def anotar(self, texto: str, color: str = "", fuente=None, nombre: str = ""):
+        """Una línea de la lista. Con `nombre` (un programa) lleva su icono: el de `fuente` (ver
+        iconos_app) o su inicial. Sin programa, un hueco del mismo ancho para no desalinear."""
         self.n += 1
         self.lista.addItem(texto)
+        item = self.lista.item(self.lista.count() - 1)
         if color:
-            self.lista.item(self.lista.count() - 1).setForeground(QColor(color))
+            item.setForeground(QColor(color))
+        from .dialogos import icono_hueco
+        if nombre:
+            from . import iconos_app      # aquí y no arriba: no hace falta para abrir la ventana
+            iconos_app.pedir(item, fuente, nombre, ICONO_BITACORA)
+        else:
+            item.setIcon(icono_hueco(ICONO_BITACORA))
         while self.lista.count() > 300:
             self.lista.takeItem(0)
         self.lista.scrollToBottom()
@@ -570,7 +596,8 @@ class Bitacora(QWidget):
         elif tipo == "ahora":
             self.poner_ahora(m[1])
         elif tipo == "log":
-            self.anotar(m[1], m[2] if len(m) > 2 else "")
+            self.anotar(m[1], m[2] if len(m) > 2 else "", m[3] if len(m) > 3 else None,
+                        m[4] if len(m) > 4 else "")
         elif tipo == "hecho":
             self.hecho(m[1], m[2], m[3] if len(m) > 3 else tema.VERDE)
 
@@ -1174,7 +1201,7 @@ class PaginaPanel(QWidget):
                 activos += bool(e.activo)
                 tipo = "Tarea" if e.es_tarea else "Inicio"
                 avisar(("log", f"{tipo}: {e.nombre:<32} {'arranca solo' if e.activo else 'desactivado'}",
-                        "" if e.activo else tema.SECUNDARIO))
+                        "" if e.activo else tema.SECUNDARIO, fuente_inicio(e), e.nombre))
             d["inicio"] = activos
             avisar(("hecho", "inicio", f"{activos} al iniciar",
                      tema.AMBAR if activos > MUCHOS_AL_INICIAR else tema.VERDE))
@@ -1185,8 +1212,8 @@ class PaginaPanel(QWidget):
                 restos = des.buscar_restos_antiguos(lambda t: avisar(("ahora", f"Restos: {t}")))
                 seguros = [r for r in restos if r.marcado]
                 for r in seguros[:40]:
-                    avisar(("log", f"Resto: {r.programa or os.path.basename(str(r.ruta)) or r.ruta}  ·  {r.motivo}",
-                            tema.AMBAR))
+                    quien = r.programa or os.path.basename(str(r.ruta)) or r.ruta
+                    avisar(("log", f"Resto: {quien}  ·  {r.motivo}", tema.AMBAR, fuente_resto(r), quien))
                 d["restos"] = len(seguros)
             except Exception as e:     # noqa: BLE001
                 avisar(("log", f"Restos: no se pudo revisar ({e})", tema.ROJO))

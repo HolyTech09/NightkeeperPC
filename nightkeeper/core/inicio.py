@@ -53,6 +53,12 @@ class Elemento:
         return self.subclave == "Tarea"
 
     @property
+    def fuente_icono(self) -> str:
+        """De donde sacar su icono (ver gui/iconos_app.py): el programa que arranca, o el acceso
+        directo de la carpeta Inicio (Windows ya le pone el icono de su destino)."""
+        return self.ejecutable
+
+    @property
     def ejecutable(self) -> str:
         """Ruta del programa que se ejecuta (para abrir su ubicacion)."""
         if self.ruta_archivo:

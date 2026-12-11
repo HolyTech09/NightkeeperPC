@@ -7,8 +7,9 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QMenu, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -26,6 +27,109 @@ AVISO_CATALOGO = ("El Catálogo de Microsoft busca cada dispositivo sin pasar po
                   "el fabricante de tu equipo. Úsalo solo si un dispositivo falla.")
 CLAVE_ULTIMA = "drivers_ultima_busqueda"     # resumen de la ultima busqueda en preferencias.json
 KIT = "Drivers de red en USB"
+
+
+# ---------------------------------------------------------------- icono de la clase de dispositivo
+TAM_ICONO = 20      # en las filas; el mosaico lleva el trazo de la clase, como los de efectos.py
+
+# familia -> (trazo 24x24 al estilo de efectos._TRAZOS, mosaico de tema.py)
+_FAMILIAS: dict[str, tuple[str, str]] = {
+    "pantalla": ('<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>', "MAR"),
+    "audio": ('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+              "ROSA"),
+    "red": ('<path d="M3 9.5a13 13 0 0 1 18 0"/><path d="M6 12.8a8.5 8.5 0 0 1 12 0"/>'
+            '<path d="M9 16a4 4 0 0 1 6 0"/><path d="M12 19.5v.01"/>', "MENTA"),
+    "usb": ('<path d="M12 3.5v13"/><path d="M9.5 6L12 3.5 14.5 6"/><path d="M12 13.5l-4-2.5V8.5M12 11l4-2.5V7"/>'
+            '<circle cx="12" cy="18.5" r="2"/>', "MIEL"),
+    "bluetooth": ('<path d="M7 7.5l10 9-5 4.5V3l5 4.5-10 9"/>', "MAR"),
+    "almacenamiento": ('<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13l2.5-8h9L19 13"/>'
+                       '<path d="M16.5 16.5h.01"/>', "LILA"),
+    "camara": ('<path d="M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5l1.5 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>'
+               '<circle cx="12" cy="13" r="3.5"/>', "ROSA"),
+    "teclado": ('<rect x="2.5" y="6.5" width="19" height="11" rx="2"/>'
+                '<path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9"/>', "MIEL"),
+    "raton": ('<rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 7v3.5"/>', "MIEL"),
+    "impresora": ('<path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="7.5" rx="2"/>'
+                  '<path d="M7 14h10v6.5H7z"/>', "LILA"),
+    "bateria": ('<rect x="3" y="7.5" width="16" height="9" rx="2"/><path d="M21 10.5v3"/>'
+                '<path d="M6.5 10.5v3M9.5 10.5v3"/>', "MENTA"),
+    "seguridad": ('<path d="M12 3l7 3v6c0 4.5-3 8-7 9-4-1-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/>', "MENTA"),
+    "software": ('<path d="M10 4a2 2 0 0 1 4 0v2h4v4h-2a2 2 0 0 0 0 4h2v4h-4v-2a2 2 0 0 0-4 0v2H6v-4h2a2 2 0 0 '
+                 '0 0-4H6V6h4z"/>', "LILA"),
+    "sistema": ('<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/>'
+                '<path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>', "LILA"),
+}
+
+# trozos del nombre de la clase (Windows, Windows Update o el Catalogo, en minusculas y sin espacios)
+# -> familia. Se revisan en orden: el primero que aparezca gana.
+_CLASES: tuple[tuple[str, str], ...] = (
+    ("bluetooth", "bluetooth"),
+    ("audioendpoint", "audio"), ("media", "audio"), ("sound", "audio"), ("audio", "audio"),
+    ("display", "pantalla"), ("monitor", "pantalla"), ("video", "pantalla"), ("graphics", "pantalla"),
+    ("net", "red"), ("wlan", "red"), ("wifi", "red"), ("modem", "red"), ("infrared", "red"),
+    ("usb", "usb"),
+    ("diskdrive", "almacenamiento"), ("hdc", "almacenamiento"), ("scsi", "almacenamiento"),
+    ("storage", "almacenamiento"), ("volume", "almacenamiento"), ("cdrom", "almacenamiento"),
+    ("scmdisk", "almacenamiento"), ("sdhost", "almacenamiento"), ("disk", "almacenamiento"),
+    ("camera", "camara"), ("image", "camara"), ("webcam", "camara"),
+    ("keyboard", "teclado"),
+    ("mouse", "raton"), ("hid", "raton"), ("input", "raton"), ("pointing", "raton"),
+    ("print", "impresora"), ("scanner", "impresora"),
+    ("battery", "bateria"),
+    ("biometric", "seguridad"), ("security", "seguridad"), ("smartcard", "seguridad"),
+    ("extension", "software"), ("softwarecomponent", "software"), ("softwaredevice", "software"),
+    ("system", "sistema"), ("processor", "sistema"), ("computer", "sistema"), ("chipset", "sistema"),
+    ("firmware", "sistema"), ("ports", "sistema"), ("sensor", "sistema"),
+)
+
+
+def familia_de(clase: str) -> str:
+    """Familia del icono para una clase de dispositivo («Display», «MEDIA», «Drivers (Networking)»...).
+    Lo que no se reconoce va con el chip de «sistema»."""
+    c = str(clase or "").lower().replace(" ", "").replace("drivers(", "").rstrip(")")
+    for trozo, familia in _CLASES:
+        if trozo in c:
+            return familia
+    return "sistema"
+
+
+_pintados: dict[tuple, QIcon] = {}
+
+
+def _pintar_clase(familia: str, tinte: str, trazo: str, tam: int) -> QIcon:
+    """Mosaico redondeado de `tinte` con el trazo de la familia en `trazo` (a 1x y 2x). Queda anotado
+    en efectos para rehacerlo con los colores del otro modo; los mismos colores dan el mismo icono."""
+    clave = (familia, tinte, trazo, tam)
+    if clave in _pintados:
+        return _pintados[clave]
+    dibujo = _FAMILIAS.get(familia, _FAMILIAS["sistema"])[0]
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{trazo}" '
+           f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{dibujo}</svg>').encode()
+    render = QSvgRenderer(QByteArray(svg))
+    ico = QIcon()
+    for escala in (1, 2):
+        lado = tam * escala
+        pm = QPixmap(lado, lado)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(tinte))
+        p.drawRoundedRect(QRectF(0, 0, lado, lado), lado * 0.28, lado * 0.28)
+        dentro = lado * 0.66
+        render.render(p, QRectF((lado - dentro) / 2, (lado - dentro) / 2, dentro, dentro))
+        p.end()
+        pm.setDevicePixelRatio(escala)
+        ico.addPixmap(pm)
+    _pintados[clave] = efectos.recordar(ico, _pintar_clase, familia, tinte, trazo, tam)
+    return ico
+
+
+def icono_clase(clase: str, tam: int = TAM_ICONO) -> QIcon:
+    """Icono de la clase de dispositivo con los colores del modo vigente (tema.MAR, tema.LILA...)."""
+    familia = familia_de(clase)
+    tinte, trazo = getattr(tema, _FAMILIAS[familia][1])
+    return _pintar_clase(familia, tinte, trazo, tam)
 
 
 def _tam(n: int) -> str:
@@ -245,6 +349,8 @@ class PaginaDrivers(Pagina):
         self.t_viejos = tabla(["Driver", "Tipo", "Versión vieja", "Fecha", "Se queda", "Tamaño"],
                               estirar=0)
         self.t_viejos.horizontalHeaderItem(4).setToolTip("Versión en uso, que no se toca.")
+        for t in (self.t_act, self.t_inst, self.t_viejos):
+            t.setIconSize(QSize(TAM_ICONO, TAM_ICONO))
         self.t_viejos.itemChanged.connect(lambda *_: self._contar_viejos())
         self.viejos: list[drivers.PaqueteViejo] = []
         self.viejos_cargados = False
@@ -463,8 +569,10 @@ class PaginaDrivers(Pagina):
         t.clearContents()
         t.setRowCount(len(lista))
         for i, p in enumerate(lista):
-            t.setItem(i, 0, celda(f"{p.original} · {p.proveedor}", check=True,
-                                  tooltip=f"{p.inf} en la carpeta de drivers de Windows (DriverStore)"))
+            nombre = celda(f"{p.original} · {p.proveedor}", check=True,
+                           tooltip=f"{p.inf} en la carpeta de drivers de Windows (DriverStore)")
+            nombre.setIcon(icono_clase(p.clase))
+            t.setItem(i, 0, nombre)
             t.setItem(i, 1, celda(p.clase))
             t.setItem(i, 2, celda(p.version))
             t.setItem(i, 3, celda(fecha(p.fecha, hora=False), orden=p.fecha))
@@ -554,7 +662,9 @@ class PaginaDrivers(Pagina):
         t.clearContents()
         t.setRowCount(len(lista))
         for i, d in enumerate(lista):
-            t.setItem(i, 0, celda(d.dispositivo, tooltip=f"{d.fabricante}\n{d.inf}".strip()))
+            nombre = celda(d.dispositivo, tooltip=f"{d.fabricante}\n{d.inf}".strip())
+            nombre.setIcon(icono_clase(d.clase))
+            t.setItem(i, 0, nombre)
             t.setItem(i, 1, celda(d.clase))
             t.setItem(i, 2, celda(d.proveedor))
             t.setItem(i, 3, celda(d.version))
@@ -628,8 +738,10 @@ class PaginaDrivers(Pagina):
             # del Catalogo solo vienen marcados los que reemplazan un driver que ya tienes: los
             # «no instalado» son complementos que no tenías
             marcar = a.origen != "catalogo" or bool(a.tiene_version or a.tiene_fecha)
-            t.setItem(i, 0, celda(a.dispositivo or a.titulo, check=marcar,
-                                  tooltip=f"{a.titulo}\n{a.hwid_exacto or a.hwid}".strip()))
+            nombre = celda(a.dispositivo or a.titulo, check=marcar,
+                           tooltip=f"{a.titulo}\n{a.hwid_exacto or a.hwid}".strip())
+            nombre.setIcon(icono_clase(a.clase))
+            t.setItem(i, 0, nombre)
             if a.tiene_version or a.tiene_fecha:
                 t.setItem(i, 1, celda(f"{a.tiene_version or '?'}  ·  {_dia(a.tiene_fecha)}",
                                       color=tema.SECUNDARIO))

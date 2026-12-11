@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QRectF, Qt
+import os
+
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPalette
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QHeaderView, QLabel,
                                QSizePolicy, QStackedWidget, QStyle, QStyledItemDelegate,
                                QStyleOptionViewItem, QVBoxLayout)
 
 from ..core import historial, limpiadores, limpieza, programada, sistema
-from . import efectos, tema
+from . import efectos, iconos_app, tema
 from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, fecha,
                       preguntar, sin_marco, tabla)
 from .dialogos import CORTOS, aviso_automatico, cambiar_automatico
@@ -43,6 +45,93 @@ def texto_ultima_limpieza(veces: int, cuando: str, ultimo: int) -> str:
     if not veces:
         return "Analizar solo mide. Nada se borra sin confirmar."
     return f"Última limpieza: {fecha(cuando)} · {_tam(ultimo)} liberados"
+
+
+# ---------------------------------------------------------------- iconos de programas
+# Las categorías de un programa concreto llevan su icono (o su inicial si no se encuentra). Las de
+# Windows y los restos de actualizaciones se quedan como estaban, sin icono.
+GRUPOS_CON_ICONO = frozenset({"Navegadores", "Apps", "Programación", limpiadores.GRUPO,
+                              limpiadores.GRUPO_PROPIOS})
+TAM_ICONO = 20
+_PF, _PF86, _LOCAL, _ROAM = "%ProgramFiles%", "%ProgramFiles(x86)%", "%LOCALAPPDATA%", "%APPDATA%"
+
+# programa -> (nombre, dónde suele estar su .exe o «app:<carpeta>» para buscarlo ahí)
+PROGRAMAS = {
+    "chrome": ("Chrome", tuple(b + r"\Google\Chrome\Application\chrome.exe" for b in (_PF, _PF86, _LOCAL))),
+    "edge": ("Edge", tuple(b + r"\Microsoft\Edge\Application\msedge.exe" for b in (_PF86, _PF))),
+    "brave": ("Brave", tuple(b + r"\BraveSoftware\Brave-Browser\Application\brave.exe"
+                             for b in (_PF, _PF86, _LOCAL))),
+    "vivaldi": ("Vivaldi", tuple(b + r"\Vivaldi\Application\vivaldi.exe" for b in (_LOCAL, _PF, _PF86))),
+    "firefox": ("Firefox", tuple(b + r"\Mozilla Firefox\firefox.exe" for b in (_PF, _PF86))),
+    "claude": ("Claude", ("app:" + _LOCAL + r"\AnthropicClaude",)),
+    "discord": ("Discord", tuple("app:" + _LOCAL + "\\" + n for n in ("Discord", "DiscordPTB", "DiscordCanary"))),
+    "teams": ("Microsoft Teams", ()),
+    "slack": ("Slack", ("app:" + _LOCAL + r"\slack",)),
+    "code": ("Visual Studio Code", (_LOCAL + r"\Programs\Microsoft VS Code\Code.exe",
+                                    _PF + r"\Microsoft VS Code\Code.exe")),
+    "cursor": ("Cursor", (_LOCAL + r"\Programs\cursor\Cursor.exe",)),
+    "postman": ("Postman", ("app:" + _LOCAL + r"\Postman",)),
+    "notion": ("Notion", (_LOCAL + r"\Programs\Notion\Notion.exe",)),
+    "spotify": ("Spotify", (_ROAM + r"\Spotify\Spotify.exe",)),
+    "steam": ("Steam", tuple(b + r"\Steam\steam.exe" for b in (_PF86, _PF))),
+}
+# herramientas de programación: el .exe que da su icono, buscado en el PATH, en orden
+COMANDOS = {"dev_npm": ("node",), "dev_pnpm": ("pnpm", "node"), "dev_yarn": ("yarn", "node"),
+            "dev_pip": ("python", "py"), "dev_uv": ("uv", "python"), "dev_nuget": ("dotnet",),
+            "dev_cargo": ("cargo", "rustc"), "dev_gradle": ("java",), "dev_go": ("go",)}
+
+
+def con_icono(c) -> bool:
+    return c.grupo in GRUPOS_CON_ICONO
+
+
+def programa_de(c) -> str:
+    """Clave de PROGRAMAS de una categoría («hist_chrome» -> «chrome», «app_steam» -> «steam»)."""
+    for prefijo in ("hist_", "cookies_", "app_"):
+        if c.clave.startswith(prefijo):
+            return c.clave[len(prefijo):]
+    return ""
+
+
+def nombre_programa(c) -> str:
+    """Cómo se llama el programa de la categoría (para la inicial y para buscarlo instalado)."""
+    p = PROGRAMAS.get(programa_de(c))
+    if p:
+        return p[0]
+    nombre = c.nombre.removesuffix("⚠").strip().split(" (")[0]
+    return nombre.removeprefix("Navegadores de ").strip()
+
+
+def resolver_iconos(cats, programas=None, buscar=None) -> dict[str, tuple[str, ...]]:
+    """{clave: fuentes de icono} de las categorías de un programa. Mira rutas conocidas, el PATH
+    y, si no, el programa instalado que se llama igual. Lee disco y registro: va en otro hilo."""
+    import shutil
+    buscar = buscar or shutil.which
+    salida: dict[str, tuple[str, ...]] = {}
+    sin_ruta = []
+    for c in cats:
+        if not con_icono(c):
+            continue
+        fuentes: list[str] = []
+        for f in PROGRAMAS.get(programa_de(c), ("", ()))[1]:
+            ruta = os.path.expandvars(f[4:] if f.startswith("app:") else f)
+            if (os.path.isdir(ruta) if f.startswith("app:") else os.path.isfile(ruta)):
+                fuentes.append(("app:" + ruta) if f.startswith("app:") else ruta)
+        for cmd in COMANDOS.get(c.clave, ()):
+            try:
+                ruta = buscar(cmd)
+            except Exception:     # noqa: BLE001
+                ruta = None
+            if ruta and ruta.lower().endswith(".exe"):      # los .cmd darían el icono genérico
+                fuentes.append(ruta)
+        salida[c.clave] = tuple(dict.fromkeys(fuentes))
+        if not fuentes:
+            sin_ruta.append(c)
+    if sin_ruta:
+        from .dialogos import fuentes_por_nombre
+        for c, f in zip(sin_ruta, fuentes_por_nombre([nombre_programa(c) for c in sin_ruta], programas)):
+            salida[c.clave] = f
+    return salida
 
 
 def _tam(n: int) -> str:
@@ -107,6 +196,7 @@ class PaginaLimpieza(Pagina):
         self.admin = sistema.es_admin()
         self.categorias: list[limpieza.Categoria] = []     # se cargan en segundo plano
         self.analisis: dict[str, limpieza.Analisis] = {}
+        self.iconos: dict[str, tuple[str, ...]] = {}       # clave -> fuentes; llegan después de la lista
         self.mayor = 0      # bytes de la categoria mas grande, para las barritas de tamano
         self.fase = "cargando"       # cargando, error, listo, analizando, limpiando
         self.liberado: int | None = None    # lo que libero la ultima limpieza (se muestra arriba)
@@ -193,6 +283,7 @@ class PaginaLimpieza(Pagina):
         # la tarjeta ya es el contenedor blanco: sin un segundo filo alrededor de la tabla
         sin_marco(self.t)
         self.t.setMinimumHeight(3 * 44)
+        self.t.setIconSize(QSize(TAM_ICONO, TAM_ICONO))     # cabe en la fila de 44 px sin estirarla
         self.t.horizontalHeader().setSectionResizeMode(COL_TAM, QHeaderView.Fixed)
         self.t.horizontalHeader().resizeSection(COL_TAM, 128)
         self.t.setItemDelegateForColumn(COL_TAM, _BarraTamano(self))
@@ -247,6 +338,7 @@ class PaginaLimpieza(Pagina):
             self.categorias = cats
             self.fase = "listo"
             self._llenar()
+            self._pedir_iconos()
             self._kpis()
             self.b_analizar.setEnabled(True)
             self.b_winapp2.setEnabled(True)
@@ -410,6 +502,9 @@ class PaginaLimpieza(Pagina):
                 it.setFlags(Qt.NoItemFlags)
                 it.setToolTip(c.descripcion + "\n\nPara limpiar esto, abre NightkeeperPC como "
                               "administrador.")
+            if con_icono(c):
+                # la inicial ya; el icono real cuando se lee (o al momento si ya está en caché)
+                iconos_app.pedir(it, self.iconos.get(c.clave), nombre_programa(c), TAM_ICONO)
             self.t.setItem(f, COL_NOMBRE, it)
             for col in (COL_TAM, COL_ELEM, COL_RES):
                 self.t.setItem(f, col, celda("—" if col != COL_RES else "", derecha=col != COL_RES,
@@ -420,6 +515,23 @@ class PaginaLimpieza(Pagina):
         elif self.fase == "listo":
             self.vacio.poner("Nada que limpiar", "", "")
             self.pila.setCurrentWidget(self.vacio)
+
+    def _pedir_iconos(self):
+        """Busca en otro hilo dónde está cada programa y luego pide sus iconos (también en otro
+        hilo): la lista ya se ve y los iconos llegan solos."""
+        cats = [c for c in self.categorias if con_icono(c) and c.clave not in self.iconos]
+        if not cats:
+            return
+
+        def fin(nuevos):
+            self.iconos.update(nuevos)
+            for i, f in self.fila_de.items():
+                c = self.categorias[i] if i < len(self.categorias) else None
+                it = self.t.item(f, COL_NOMBRE)
+                if c is not None and it is not None and nuevos.get(c.clave):
+                    iconos_app.pedir(it, nuevos[c.clave], nombre_programa(c), TAM_ICONO)
+
+        en_fondo(lambda _: resolver_iconos(cats), fin, lambda _t: None)
 
     def _ordenar_por_tamano(self):
         """Dentro de cada grupo, lo más grande arriba. Las filas de grupo no se mueven: solo se
@@ -475,6 +587,7 @@ class PaginaLimpieza(Pagina):
             self.liberado = None
             self.fase = "listo"
             self._llenar()
+            self._pedir_iconos()
             self._kpis()
             self.b_analizar.poner("Analizar", "", trabajando=False)
             self._bloquear(False)

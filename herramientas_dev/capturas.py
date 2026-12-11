@@ -5,7 +5,9 @@ Uso:  python herramientas_dev/capturas.py <carpeta_salida> [seccion ...]
        NK_MODO = claro | oscuro | auto, por defecto claro; NK_CAMBIAR = claro|oscuro:
        abre cada sección en NK_MODO, cambia en caliente a ese modo y luego captura, para probar
        el cambio sin reiniciar con los datos ya cargados;
-       NK_ESPERA = ms de espera por sección, por defecto 3500: «equipo» necesita unos 6000)
+       NK_ESPERA = ms de espera por sección, por defecto 3500: «equipo» necesita unos 6000;
+       NK_DEMO=1: datos de ejemplo en lugar de los de esta PC (nightkeeper/demo.py), y antes de
+       capturar «panel», «limpieza» y «espacio» pulsa «Analizar» para que salgan con resultados)
       secciones: panel limpieza espacio rendimiento desinstalador actualizar drivers inicio
                  privacidad herramientas equipo
 Solo lee: no limpia, no instala y no cambia nada (no pulsa botones).
@@ -22,8 +24,13 @@ salida = Path(sys.argv[1] if len(sys.argv) > 1 else "capturas")
 salida.mkdir(parents=True, exist_ok=True)
 pedidas = sys.argv[2:]
 
-app = QApplication(sys.argv[:1])
 import os  # noqa: E402
+
+DEMO = os.environ.get("NK_DEMO", "").strip() == "1"
+if DEMO:
+    from nightkeeper import demo  # noqa: E402
+    demo.activar()
+app = QApplication(sys.argv[:1])
 
 from nightkeeper.gui import modo  # noqa: E402
 
@@ -47,8 +54,18 @@ def siguiente():
         return
     i = cola.pop(0)
     v.ir_a(i)
+    espera = int(os.environ.get("NK_ESPERA", "3500"))
+    if DEMO and claves[i] == "panel":
+        QTimer.singleShot(300, v.panel.analizar)
+        espera = max(espera, 9000)
+    elif DEMO and claves[i] == "limpieza":
+        QTimer.singleShot(600, lambda: v._pagina("limpieza").analizar())
+        espera = max(espera, 5000)
+    elif DEMO and claves[i] == "espacio":
+        QTimer.singleShot(600, v.espacio.b_analizar.click)
+        espera = max(espera, 5000)
     # tiempo para que la pagina cargue lo que lee al abrirse (listas, medidores)
-    QTimer.singleShot(int(os.environ.get("NK_ESPERA", "3500")), lambda: (v.grab().save(str(salida / f"{claves[i]}.png")), siguiente()))
+    QTimer.singleShot(espera, lambda: (v.grab().save(str(salida / f"{claves[i]}.png")), siguiente()))
 
 
 previa = list(cola) if os.environ.get("NK_CAMBIAR") else []
