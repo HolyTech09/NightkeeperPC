@@ -1,25 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny" viewBox="0 0 256 256" width="256" height="256">
   <defs>
     <linearGradient id="rim" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#22D3EE"/>
-      <stop offset="0.5" stop-color="#3B82F6"/>
-      <stop offset="1" stop-color="#8B5CF6"/>
+      <stop offset="0" stop-color="#6FE3D6"/>
+      <stop offset="0.5" stop-color="#22A6AE"/>
+      <stop offset="1" stop-color="#0E7C86"/>
     </linearGradient>
     <linearGradient id="brand" x1="48" y1="32" x2="208" y2="232" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#22D3EE"/>
-      <stop offset="0.5" stop-color="#3B82F6"/>
-      <stop offset="1" stop-color="#8B5CF6"/>
+      <stop offset="0" stop-color="#6FE3D6"/>
+      <stop offset="0.5" stop-color="#22A6AE"/>
+      <stop offset="1" stop-color="#0E7C86"/>
     </linearGradient>
   </defs>
   <rect x="0" y="0" width="256" height="256" rx="56" ry="56" fill="url(#rim)"/>
-  <rect x="16" y="16" width="224" height="224" rx="42" ry="42" fill="#121A42"/>
+  <rect x="16" y="16" width="224" height="224" rx="42" ry="42" fill="#0A3439"/>
   <!-- body: tufts swept outward (not upright cat ears), egg body -->
   <path d="M48 36 L102 72 L154 72 L208 36 L200 100 C214 122 216 150 210 174 C202 208 170 228 128 228 C86 228 54 208 46 174 C40 150 42 122 56 100 Z" fill="url(#brand)"/>
-  <circle cx="92" cy="124" r="36" fill="#0A1028"/>
-  <circle cx="164" cy="124" r="36" fill="#0A1028"/>
-  <circle cx="92" cy="124" r="25" fill="#A5F3FC"/>
-  <circle cx="164" cy="124" r="25" fill="#A5F3FC"/>
-  <circle cx="92" cy="126" r="12" fill="#0A1028"/>
-  <circle cx="164" cy="126" r="12" fill="#0A1028"/>
+  <circle cx="92" cy="124" r="36" fill="#051D20"/>
+  <circle cx="164" cy="124" r="36" fill="#051D20"/>
+  <circle cx="92" cy="124" r="25" fill="#C2F5EE"/>
+  <circle cx="164" cy="124" r="25" fill="#C2F5EE"/>
+  <circle cx="92" cy="126" r="12" fill="#051D20"/>
+  <circle cx="164" cy="126" r="12" fill="#051D20"/>
   <path d="M108 158 L148 158 L128 198 Z" fill="#FCD34D"/>
 </svg>

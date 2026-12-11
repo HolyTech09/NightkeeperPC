@@ -449,15 +449,11 @@ class PaginaPanel(QWidget):
         pie = QHBoxLayout()
         pie.setContentsMargins(tema.SOMBRA_MARGEN[0], 0, tema.SOMBRA_MARGEN[2], 0)
         pie.setSpacing(16)
-        self.resumen = QLabel("")
-        self.resumen.setObjectName("caption")
-        self.resumen.setWordWrap(True)
         self.ultima_auto = QLabel("")
         self.ultima_auto.setObjectName("caption")
         self.ultima_auto.setWordWrap(True)
         self.ultima_auto.hide()
-        pie.addWidget(self.resumen, 2)
-        pie.addWidget(self.ultima_auto, 3)
+        pie.addWidget(self.ultima_auto, 1)
         capa.addLayout(pie)
 
         # ---------------- conexiones
@@ -655,14 +651,10 @@ class PaginaPanel(QWidget):
 
     def poner_resumen(self):
         total, n, ultima = historial.resumen()
-        if n:
-            self.resumen.setText(f"Liberado: {_tam(total)} en {n} limpieza{'s' if n != 1 else ''}. "
-                                 f"Última: {fecha_corta(ultima)}.")
-        else:
-            self.resumen.setText("")
         if not self._destino_extra:
             self.f_extra.dato(_tam(total) if n else "0 B",
                               f"Liberados en {n} limpieza{'s' if n != 1 else ''}" if n else "Sin limpiezas")
+            self.f_extra.setToolTip(f"Última limpieza: {fecha_corta(ultima)}" if n else "")
         try:
             from ..core import salud
             malos = salud.ultima_alerta()
@@ -694,11 +686,8 @@ class PaginaPanel(QWidget):
         self._pie_visible()
 
     def _pie_visible(self):
-        """En ventanas bajas el pie va en una sola linea: lo del mantenimiento automatico pasa al
-        tooltip del resumen (y se ve completo al pasar el raton)."""
-        texto = self.ultima_auto.text()
-        self.ultima_auto.setVisible(bool(texto) and not self._bajo)
-        self.resumen.setToolTip(texto if self._bajo else "")
+        """El pie solo dice como va el mantenimiento automatico; lo liberado ya esta en su ficha."""
+        self.ultima_auto.setVisible(bool(self.ultima_auto.text()))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

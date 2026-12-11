@@ -1,28 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny" viewBox="0 0 256 256" width="256" height="256">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1F2B62"/>
-      <stop offset="1" stop-color="#0B1230"/>
+      <stop offset="0" stop-color="#0F4A50"/>
+      <stop offset="1" stop-color="#06262A"/>
     </linearGradient>
     <linearGradient id="rim" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#22D3EE"/>
-      <stop offset="0.5" stop-color="#3B82F6"/>
-      <stop offset="1" stop-color="#8B5CF6"/>
+      <stop offset="0" stop-color="#6FE3D6"/>
+      <stop offset="0.5" stop-color="#22A6AE"/>
+      <stop offset="1" stop-color="#0E7C86"/>
     </linearGradient>
     <linearGradient id="brand" x1="56" y1="40" x2="204" y2="220" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#22D3EE"/>
-      <stop offset="0.48" stop-color="#3B82F6"/>
-      <stop offset="1" stop-color="#8B5CF6"/>
+      <stop offset="0" stop-color="#6FE3D6"/>
+      <stop offset="0.48" stop-color="#22A6AE"/>
+      <stop offset="1" stop-color="#0E7C86"/>
     </linearGradient>
     <radialGradient id="irisL" cx="100" cy="116" r="23" gradientUnits="userSpaceOnUse">
-      <stop offset="0.35" stop-color="#CFFAFE"/>
-      <stop offset="0.72" stop-color="#22D3EE"/>
-      <stop offset="1" stop-color="#2563EB"/>
+      <stop offset="0.35" stop-color="#D8FBF6"/>
+      <stop offset="0.72" stop-color="#6FE3D6"/>
+      <stop offset="1" stop-color="#0E7C86"/>
     </radialGradient>
     <radialGradient id="irisR" cx="156" cy="116" r="23" gradientUnits="userSpaceOnUse">
-      <stop offset="0.35" stop-color="#CFFAFE"/>
-      <stop offset="0.72" stop-color="#22D3EE"/>
-      <stop offset="1" stop-color="#2563EB"/>
+      <stop offset="0.35" stop-color="#D8FBF6"/>
+      <stop offset="0.72" stop-color="#6FE3D6"/>
+      <stop offset="1" stop-color="#0E7C86"/>
     </radialGradient>
   </defs>
   <rect x="0" y="0" width="256" height="256" rx="56" ry="56" fill="url(#rim)"/>
@@ -31,8 +31,8 @@
   <!-- owl body: outward-swept tufts, round head, closed egg body -->
   <path d="M70 42 L100 64 Q128 58 156 64 L186 42 L190 88 C206 108 210 132 208 154 C204 196 172 220 128 220 C84 220 52 196 48 154 C46 132 50 108 66 88 Z" fill="url(#brand)"/>
   <!-- wings -->
-  <path d="M58 122 C48 154 58 194 92 212 C76 190 70 158 74 130 Z" fill="#0B1230" fill-opacity="0.32"/>
-  <path d="M198 122 C208 154 198 194 164 212 C180 190 186 158 182 130 Z" fill="#0B1230" fill-opacity="0.32"/>
+  <path d="M58 122 C48 154 58 194 92 212 C76 190 70 158 74 130 Z" fill="#06262A" fill-opacity="0.32"/>
+  <path d="M198 122 C208 154 198 194 164 212 C180 190 186 158 182 130 Z" fill="#06262A" fill-opacity="0.32"/>
   <!-- head sheen -->
   <path d="M70 42 L100 64 Q128 58 156 64 L186 42 L190 66 Q128 56 66 66 Z" fill="#FFFFFF" fill-opacity="0.18"/>
   <!-- soft belly -->
@@ -40,15 +40,15 @@
   <!-- facial disc -->
   <path d="M128 92 C110 72 60 76 62 118 C64 148 98 160 128 152 C158 160 192 148 194 118 C196 76 146 72 128 92 Z" fill="#FFFFFF" fill-opacity="0.16"/>
   <!-- eyes -->
-  <circle cx="100" cy="116" r="27" fill="#0A1028"/>
-  <circle cx="156" cy="116" r="27" fill="#0A1028"/>
+  <circle cx="100" cy="116" r="27" fill="#051D20"/>
+  <circle cx="156" cy="116" r="27" fill="#051D20"/>
   <circle cx="100" cy="116" r="23" fill="url(#irisL)"/>
   <circle cx="156" cy="116" r="23" fill="url(#irisR)"/>
-  <circle cx="100" cy="117" r="9.5" fill="#0A1028"/>
-  <circle cx="156" cy="117" r="9.5" fill="#0A1028"/>
+  <circle cx="100" cy="117" r="9.5" fill="#051D20"/>
+  <circle cx="156" cy="117" r="9.5" fill="#051D20"/>
   <!-- upper lids: flat, slightly inward-sloping chords = calm, watchful gaze -->
-  <path d="M88.6 96 A23 23 0 0 1 116.5 100 Z" fill="#0A1028"/>
-  <path d="M139.5 100 A23 23 0 0 1 167.4 96 Z" fill="#0A1028"/>
+  <path d="M88.6 96 A23 23 0 0 1 116.5 100 Z" fill="#051D20"/>
+  <path d="M139.5 100 A23 23 0 0 1 167.4 96 Z" fill="#051D20"/>
   <!-- beak -->
   <path d="M115 140 L141 140 L128 166 Z" fill="#FCD34D"/>
   <path d="M128 140 L141 140 L128 166 Z" fill="#F59E0B" fill-opacity="0.6"/>
