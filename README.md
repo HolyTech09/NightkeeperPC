@@ -8,6 +8,19 @@ Programa de mantenimiento para Windows que reemplaza a IObit Advanced SystemCare
 e IObit Uninstaller, con las funciones «Pro» incluidas y sin anuncios. Usa solo herramientas
 que Windows ya trae: no instala nada extra ni descarga drivers de páginas raras.
 
+![NightkeeperPC en uso: análisis del Panel, secciones y modo oscuro](docs/img/demo.gif)
+
+**[Descargar la última versión](https://github.com/HolyTech09/NightkeeperPC/releases/latest)**: instalador para Windows 10 y 11, o el `.exe` portable.
+
+| | |
+|---|---|
+| ![Panel](docs/img/panel.png) | ![Panel en modo oscuro](docs/img/panel_oscuro.png) |
+| **Panel**: revisa la PC en un minuto y dice qué está bien y qué no. | **Modo oscuro**: automático con Windows, o claro u oscuro a mano. |
+| ![Limpieza](docs/img/limpieza.png) | ![Espacio en disco](docs/img/espacio.png) |
+| **Limpiar**: temporales, cachés y restos de actualizaciones. | **Espacio en disco**: qué llena el disco y la hibernación. |
+| ![Programas](docs/img/desinstalador.png) | ![Al iniciar Windows](docs/img/inicio.png) |
+| **Programas**: desinstala y busca los restos que quedan. | **Al iniciar Windows**: qué se abre solo y cuánto pesa en el arranque. |
+
 ## Cómo abrirlo
 
 - Doble clic en **`NightkeeperPC.exe`** (o en `NightkeeperPC.bat`, que hace lo mismo). Windows pedirá permiso
