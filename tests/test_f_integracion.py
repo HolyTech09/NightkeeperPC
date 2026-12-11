@@ -16,7 +16,7 @@ def _distancia_tono(a: str, b: str) -> int:
 
 
 def test_version():
-    assert nightkeeper.__version__ == "1.9.0"
+    assert nightkeeper.__version__ == "2.0.0"
 
 
 def test_secciones_nuevas_tienen_color_icono_y_trazo():
