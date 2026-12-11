@@ -72,7 +72,8 @@ def instalados() -> list[Programa]:
                           "--disable-interactivity"], 600)
         datos = json.loads(destino.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as e:
-        raise RuntimeError("winget no pudo generar la lista de programas.") from e
+        raise RuntimeError("No se pudo armar la lista de programas: falló winget, el instalador "
+                           "de programas de Windows.") from e
     finally:
         destino.unlink(missing_ok=True)
     lista = parsear_export(datos)

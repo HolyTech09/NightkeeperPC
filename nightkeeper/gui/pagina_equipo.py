@@ -144,7 +144,8 @@ class PaginaEquipo(Pagina):
         self.m_wu = _Mini("actualizar", "actualizar", "Por instalar",
                           "Actualizaciones de Windows pendientes.")
         self.m_discos = _Mini("espacio", "espacio", "Almacenamiento",
-                              "Capacidad total de los discos, en GB de fabricante.")
+                              "Capacidad total de los discos, como la anuncia el fabricante. "
+                              "Windows muestra un poco menos.")
         for m in (self.m_encendida, self.m_wu, self.m_discos):
             bento.addWidget(m, 1)
         self.capa.addLayout(bento)
@@ -183,8 +184,8 @@ class PaginaEquipo(Pagina):
         caja_wu.setStyleSheet(f"QFrame#mini {{ background: {tema.SUPERFICIE_SUAVE}; border: none; "
                               f"border-radius: {tema.RADIO}px; }}")
         self.b_buscar = boton("Buscar", principal=True, icono="lupa")
-        self.b_buscar.setToolTip("Consulta a Microsoft. Tarda de 30 s a unos minutos. No descarga ni "
-                                 "instala nada.")
+        self.b_buscar.setToolTip("Pregunta a Microsoft si hay actualizaciones. Tarda de 30 segundos a "
+                                 "unos minutos. No descarga ni instala nada.")
         self.b_buscar.setEnabled(False)
         self.b_abrir_wu = boton("Abrir Windows Update")
         self.b_abrir_wu.setToolTip("Windows Update en Configuración: instalar, pausar o reanudar.")
@@ -250,8 +251,8 @@ class PaginaEquipo(Pagina):
         g.setSpacing(32)
         self.d: dict[str, _Dato] = {}
         izquierda = (("equipo", "Equipo"), ("windows", "Windows"), ("cpu", "Procesador"),
-                     ("ram", "Memoria RAM"), ("gpu", "Gráfica"))
-        derecha = (("placa", "Placa base"), ("bios", "BIOS"), ("discos", "Discos"),
+                     ("ram", "Memoria (RAM)"), ("gpu", "Gráfica"))
+        derecha = (("placa", "Tarjeta madre"), ("bios", "BIOS"), ("discos", "Discos"),
                    ("encendida", "Encendida desde"))
         for lista in (izquierda, derecha):
             columna = QVBoxLayout()
@@ -261,6 +262,13 @@ class PaginaEquipo(Pagina):
                 columna.addWidget(self.d[clave])
             self.d[lista[-1][0]].ultima = True
             columna.addStretch(1)
+        # el nombre que usa cada quien: el comun en la etiqueta, el tecnico en el tooltip
+        for clave, ayuda in (("cpu", "CPU. Núcleos e hilos: cuántas tareas puede hacer a la vez."),
+                             ("ram", "Memoria de trabajo. Pasa el cursor por la cifra para ver cada módulo."),
+                             ("gpu", "Tarjeta de video (GPU) y la versión de su driver."),
+                             ("placa", "Placa base (motherboard)."),
+                             ("bios", "Programa de arranque de la tarjeta madre (BIOS o UEFI) y su fecha.")):
+            self.d[clave].etiqueta.setToolTip(ayuda)
             g.addLayout(columna, 1)
         self.rejilla.hide()
         caja.capa.addWidget(self.rejilla)
@@ -403,7 +411,7 @@ class PaginaEquipo(Pagina):
         modelo = equipo.texto_equipo(f)
         self.h_modelo.setText(modelo if modelo != "—" else "Modelo desconocido")
         self.h_modelo.setToolTip(modelo + (" (portátil)" if f.portatil else ""))
-        self.h_cifra.poner(equipo.tamano_ram(f.ram_total) if f.ram_total else "—", "de RAM")
+        self.h_cifra.poner(equipo.tamano_ram(f.ram_total) if f.ram_total else "—", "de memoria (RAM)")
         self.h_cifra.setToolTip(equipo.texto_ram(f))
         partes = [_cpu_corto(f.cpu), " ".join(p for p in (f.windows, f.version) if p)]
         self.h_partes.setText(" · ".join(p for p in partes if p))
@@ -486,7 +494,8 @@ class PaginaEquipo(Pagina):
                    "cambiar": "Conviene cambiar la batería"}
         self.bat_titulo.setText(titulos[nivel])
         self.bat_titulo.setStyleSheet(f"color: {_texto_nivel(nivel, tema.TEXTO)};")
-        self.bat_detalle.setText(_coma(equipo.texto_bateria(b)))
+        self.bat_detalle.setText(_coma(equipo.texto_bateria(b, con_mwh=False)))
+        self.bat_detalle.setToolTip(equipo.texto_bateria(b))
 
     def _poner_wu(self, f: equipo.Ficha, ahora: datetime):
         w = f.wu

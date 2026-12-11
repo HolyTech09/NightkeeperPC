@@ -73,7 +73,13 @@ def _sin_marco(t):
 
 TIPOS_RESTO = {"carpeta": "Carpeta", "archivo": "Archivo", "registro": "Clave del registro", "acceso": "Acceso directo",
                "valor": "Valor del registro", "servicio": "Servicio", "tarea": "Tarea programada",
-               "firewall": "Regla del firewall"}
+               "firewall": "Permiso de red"}
+AYUDA_TIPO = {"registro": "Clave del registro de Windows, donde los programas guardan sus ajustes",
+              "valor": "Valor del registro de Windows, donde los programas guardan sus ajustes",
+              "servicio": "Servicio: programa que corre en segundo plano, sin ventana",
+              "tarea": "Tarea programada: algo que Windows abre solo a cierta hora o al encender",
+              "firewall": "Regla del firewall: permiso del programa para usar internet o la red",
+              "acceso": "Acceso directo del escritorio o del menú Inicio"}
 ORDEN_TIPO = {"servicio": 0, "tarea": 1, "carpeta": 2, "archivo": 2, "acceso": 3, "registro": 4, "valor": 5,
               "firewall": 6}
 
@@ -127,14 +133,15 @@ class DialogoRestos(QDialog):
                     _negrita(prog)
                 self.t.setItem(i, c, prog)
                 c += 1
-            tipo = celda(TIPOS_RESTO.get(r.tipo, r.tipo), check=None if varios else marcado)
+            tipo = celda(TIPOS_RESTO.get(r.tipo, r.tipo), check=None if varios else marcado,
+                         tooltip=AYUDA_TIPO.get(r.tipo, ""))
             self.t.setItem(i, c, tipo)
             self.t.setItem(i, c + 1, celda(r.texto, tooltip=r.texto))
             self.t.setItem(i, c + 2, celda(_tam(r.tamano) if r.tamano else "—",
                                            orden=r.tamano, derecha=True))
             self.t.setItem(i, c + 3, celda(r.texto_confianza, orden=-r.confianza, color=(
                 tema.ROJO, tema.AMBAR, tema.VERDE, tema.VERDE)[r.confianza],
-                tooltip="Probabilidad de que sea de este programa. Se marca de «Alta» para arriba."))
+                tooltip="Qué tan seguro es que sea de este programa. Se marca solo de «Alta» para arriba."))
             self.t.setItem(i, c + 4, celda(r.motivo, tooltip=r.motivo))
         _titulo_derecha(self.t, columnas.index("Tamaño"))
         cab = self.t.horizontalHeader()
@@ -289,12 +296,12 @@ class PaginaDesinstalador(Pagina):
         fila.addWidget(self.d_mayor, 1, Qt.AlignVCenter)
         fila.addWidget(self._rayas[1], 0, Qt.AlignVCenter)
         fila.addWidget(self.d_extra, 1, Qt.AlignVCenter)
-        self.b_monitor = boton("Instalar con monitor", icono="lupa")
-        self.b_monitor.setToolTip("Registra lo que crea un instalador para después quitar el "
-                                  "programa completo")
+        self.b_monitor = boton("Instalar y vigilar", icono="lupa")
+        self.b_monitor.setToolTip("Abre un instalador y anota todo lo que agrega a la PC, para "
+                                  "quitar el programa completo cuando lo desinstales")
         self.b_viejos = boton("Buscar restos antiguos", icono="basura")
-        self.b_viejos.setToolTip("Carpetas, claves y servicios de programas que ya no están "
-                                 "instalados")
+        self.b_viejos.setToolTip("Carpetas, ajustes del registro y servicios que dejaron "
+                                 "programas que ya desinstalaste")
         fila.addStretch(0)            # sin datos chicos, los botones no se estiran
         fila.addWidget(self.b_monitor, 0, Qt.AlignVCenter)
         fila.addWidget(self.b_viejos, 0, Qt.AlignVCenter)
@@ -380,16 +387,17 @@ class PaginaDesinstalador(Pagina):
         self.resumen.setMinimumWidth(10)
         self.resumen.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.b_restos = boton("Solo buscar restos")
-        self.b_restos.setToolTip("Busca archivos y claves del programa sin desinstalarlo")
+        self.b_restos.setToolTip("Busca lo que el programa tiene en carpetas y en el registro, "
+                                 "sin desinstalarlo")
         self.b_forzar = boton("Desinstalación forzada", peligro=True)
-        self.b_forzar.setToolTip("Para programas sin desinstalador o con uno que falla. Cierra el "
-                                 "programa y borra sus archivos, claves y servicios. Antes crea un "
-                                 "punto de restauración.")
+        self.b_forzar.setToolTip("Para programas que no se dejan desinstalar. Cierra el programa "
+                                 "y borra sus archivos, ajustes y servicios. Antes crea un punto "
+                                 "de restauración para poder regresar Windows a como estaba.")
         self.b_desinstalar = boton("Desinstalar", principal=True)
-        self.b_desinstalar.setToolTip("Ejecuta el desinstalador del programa y luego busca restos: "
-                                      "carpetas, accesos directos, registro, servicios, tareas "
-                                      "programadas y reglas del firewall.\nCtrl+clic para elegir "
-                                      "varios.")
+        self.b_desinstalar.setToolTip("Abre el desinstalador del programa y después busca lo que "
+                                      "dejó: carpetas, accesos directos, ajustes del registro, "
+                                      "servicios, tareas programadas y permisos de red (firewall)."
+                                      "\nCtrl+clic para elegir varios.")
         acciones.addWidget(self.resumen, 1)
         acciones.addWidget(self.b_restos)
         acciones.addWidget(self.b_forzar)
@@ -432,7 +440,7 @@ class PaginaDesinstalador(Pagina):
             self.c_apps.setText("Apps" if estrecha else "Apps de la Tienda")
             self.c_apps.setToolTip("Apps de la Tienda de Microsoft" if estrecha else "")
             self.b_viejos.setText("Restos antiguos" if estrecha else "Buscar restos antiguos")
-            self.b_monitor.setText("Monitor" if estrecha else "Instalar con monitor")
+            self.b_monitor.setText("Vigilar" if estrecha else "Instalar y vigilar")
             self._datos_resumen()
 
     def eventFilter(self, obj, e):
@@ -470,7 +478,7 @@ class PaginaDesinstalador(Pagina):
         de 140 px): con menos ancho que eso se usan los cortos. Se mide con la letra real."""
         extra = 0
         for w, largo in ((self.b_viejos, "Buscar restos antiguos"),
-                         (self.b_monitor, "Instalar con monitor")):
+                         (self.b_monitor, "Instalar y vigilar")):
             fm = w.fontMetrics()
             extra += fm.horizontalAdvance(largo) - fm.horizontalAdvance(w.text())
         m = self.capa.contentsMargins()
@@ -542,7 +550,7 @@ class PaginaDesinstalador(Pagina):
         for i, p in enumerate(lista):
             con_bitacora = self._vigilado(p)
             nombre = celda(("◉  " if con_bitacora else "") + p.nombre,
-                           tooltip=("Instalado con monitor: hay bitácora de lo que instaló\n"
+                           tooltip=("Instalado con vigilancia: hay bitácora de todo lo que agregó\n"
                                     if con_bitacora else "") + (p.ubicacion or p.nombre),
                            color=tema.ACENTO if con_bitacora else "")
             nombre.setData(ORDEN, p.nombre.lower())     # el ◉ no debe mandarlos al final al ordenar
@@ -583,7 +591,8 @@ class PaginaDesinstalador(Pagina):
             self.cifra.poner(_tam(total), f"en {n} {tipo}" if n != 1 else f"en 1 {tipo[:-1]}")
         else:
             self.cifra.poner(str(n), "programas instalados" if programas else "apps de la Tienda")
-        self.cifra.setToolTip("Tamaño que reporta cada programa; puede no ser exacto" if total else "")
+        self.cifra.setToolTip("Suma de lo que dice ocupar cada programa; puede no ser exacta"
+                              if total else "")
 
         mayor = max(lista, key=lambda p: p.tamano, default=None)
         hay_mayor = mayor is not None and mayor.tamano > 0
@@ -601,7 +610,7 @@ class PaginaDesinstalador(Pagina):
         vigilados = sum(1 for p in lista if self._vigilado(p)) if programas else 0
         if vigilados:
             self.d_extra.poner(str(vigilados), "Con bitácora (◉)",
-                               tooltip="Instalados con monitor: hay registro exacto de qué quitar")
+                               tooltip="Instalados con vigilancia: se sabe exactamente qué quitar")
             return
         grandes = sum(1 for p in lista if p.tamano >= GRANDE)
         self.d_extra.poner(str(grandes), "Más de 1 GB",
@@ -806,10 +815,11 @@ class PaginaDesinstalador(Pagina):
             return
         p = progs[0]
         if not preguntar(self, "Desinstalación forzada",
-                         f"Se borrarán los archivos, claves y servicios de «{p.nombre}» sin usar "
-                         "su desinstalador. Si está abierto, se pide confirmación antes de "
-                         "cerrarlo.\n\nÚsalo solo si el desinstalador normal no funciona. Antes "
-                         "se crea un punto de restauración.",
+                         f"Se borrarán los archivos, ajustes del registro y servicios de "
+                         f"«{p.nombre}» sin pasar por su desinstalador. Si está abierto, se pide "
+                         "confirmación antes de cerrarlo.\n\nÚsalo solo si el desinstalador "
+                         "normal no funciona. Antes se crea un punto de restauración, una copia "
+                         "de Windows para regresar a como estaba si algo sale mal.",
                          si="Continuar", peligro=True):
             return
         self._bloquear(True)
@@ -851,8 +861,9 @@ class PaginaDesinstalador(Pagina):
             self.libre(f"No se encontró nada de {p.nombre}.")
             self._anotar_restos([])
             return
-        nota = ("Todo viene marcado. Los servicios se detienen y se borran, las carpetas van a la "
-                "Papelera de reciclaje y el registro se respalda antes.")
+        nota = ("Todo viene marcado. Los servicios (programas en segundo plano) se detienen y se "
+                "borran, las carpetas van a la Papelera de reciclaje y del registro se guarda una "
+                "copia antes.")
         if cerrados:
             nota += f" Se cerraron: {', '.join(cerrados)}."
         self._mostrar_restos(f"Desinstalación forzada: {p.nombre}", nota, restos, True, p.nombre)
@@ -871,8 +882,9 @@ class PaginaDesinstalador(Pagina):
             self._anotar_restos([])
             informar(self, "Restos", "No hay restos de programas desinstalados.")
             return
-        nota = ("Elementos de programas que ya no están instalados. Las carpetas con archivos, los "
-                "servicios y las tareas vienen sin marcar: revísalos antes.")
+        nota = ("Cosas que dejaron programas que ya no están instalados. Las carpetas con "
+                "archivos, los servicios y las tareas programadas vienen sin marcar: revísalos "
+                "antes.")
         self._mostrar_restos("Restos de programas desinstalados", nota, restos, None,
                              "restos antiguos")
 
@@ -903,7 +915,8 @@ class PaginaDesinstalador(Pagina):
             mensaje = mensaje.removeprefix("No se pudo crear el punto de restauración. ")
             m = QMessageBox(QMessageBox.Warning, "Punto de restauración",
                             f"No se pudo crear el punto de restauración: {mensaje}\n\n"
-                            "¿Continuar sin él?",
+                            "Sin él no hay forma de regresar Windows a como estaba si algo sale "
+                            "mal. ¿Continuar sin él?",
                             parent=self)
             si = m.addButton("Sí", QMessageBox.AcceptRole)
             no = m.addButton("No", QMessageBox.RejectRole)
@@ -954,10 +967,11 @@ class PaginaDesinstalador(Pagina):
         self._poner_restos()
         texto = f"Restos borrados: {r.borrados}."
         if r.respaldo:
-            texto += f"\n\nRespaldo del registro (doble clic para restaurarlo):\n{r.respaldo}"
+            texto += ("\n\nCopia del registro (doble clic en el archivo para restaurarla):"
+                      f"\n{r.respaldo}")
         if r.respaldo_firewall:
-            texto += ("\n\nRespaldo del firewall (se restaura con «netsh advfirewall "
-                      f"import»):\n{r.respaldo_firewall}")
+            texto += ("\n\nCopia de las reglas del firewall (se restaura con «netsh "
+                      f"advfirewall import»):\n{r.respaldo_firewall}")
         if r.fallidos:
             texto += f"\n\nNo se pudieron borrar {len(r.fallidos)}:\n" + "\n".join(r.fallidos[:10])
         informar(self, "Restos", texto, error=bool(r.fallidos) and not r.borrados)
@@ -971,7 +985,7 @@ class PaginaDesinstalador(Pagina):
             return
         self.instalador = archivo
         self._bloquear(True)
-        self.ocupado("Registrando el estado del sistema…")
+        self.ocupado("Anotando cómo está la PC antes de instalar…")
         en_fondo(lambda _: monitor.tomar_foto(), self._foto_lista, self._fallo)
 
     def _foto_lista(self, foto):
@@ -985,7 +999,7 @@ class PaginaDesinstalador(Pagina):
             informar(self, "No se pudo abrir", f"No se pudo abrir el instalador:\n{e}", error=True)
             return
         self.banda_texto.setText(
-            f"<b>Registrando la instalación de {os.path.basename(self.instalador)}.</b><br>"
+            f"<b>Vigilando la instalación de {os.path.basename(self.instalador)}.</b><br>"
             "Completa la instalación y cierra el programa si se abre. Después pulsa «Terminar». "
             "No instales otra cosa mientras tanto.")
         self.banda.show()
@@ -994,14 +1008,14 @@ class PaginaDesinstalador(Pagina):
         self.foto_antes = None
         self.banda.hide()
         self._bloquear(False)
-        self.libre("Monitor cancelado.")
+        self.libre("Vigilancia cancelada.")
 
     def terminar_monitor(self):
         antes = self.foto_antes
         if antes is None:
             return
         self.banda.hide()
-        self.ocupado("Comparando con el estado anterior…")
+        self.ocupado("Comparando con cómo estaba la PC antes…")
         en_fondo(lambda _: monitor.diferencia(antes, monitor.tomar_foto()), self._diferencia,
                  self._fallo)
 
@@ -1011,13 +1025,13 @@ class PaginaDesinstalador(Pagina):
         self._bloquear(False)
         self.libre("")
         if not restos:
-            informar(self, "Monitor", "No se detectaron cambios. La instalación no terminó o "
-                     "se canceló.")
+            informar(self, "Instalación vigilada", "No se detectaron cambios. La instalación no "
+                     "terminó o se canceló.")
             return
         nombre = programas[0].nombre if programas else \
             os.path.splitext(os.path.basename(self.instalador))[0]
-        nota = ("Elementos creados durante la instalación. Desmarca lo que no sea de este "
-                "programa. La bitácora se usa al desinstalarlo.")
+        nota = ("Lo que se agregó durante la instalación. Desmarca lo que no sea de este "
+                "programa. Esta bitácora sirve para quitarlo completo al desinstalarlo.")
         d = DialogoRestos(self, "Cambios de la instalación", nota, restos, True, aceptar="Guardar bitácora",
                           rechazar="Descartar", peligro=False, nombre=nombre)
         if d.exec() != QDialog.Accepted:
@@ -1026,10 +1040,10 @@ class PaginaDesinstalador(Pagina):
         clave = programas[0].clave if programas else ""
         archivo = monitor.guardar_bitacora(nombre, clave, self.instalador, d.elegidos)
         self.libre(f"Bitácora guardada: {len(d.elegidos)} elementos de {nombre}.")
-        informar(self, "Monitor", f"Bitácora guardada con {len(d.elegidos)} elementos.\n\n{archivo}")
+        informar(self, "Instalación vigilada", f"Bitácora guardada con {len(d.elegidos)} elementos.\n\n{archivo}")
         self.cargar()
 
 
-_NOTA_RESTOS = ("Desmarca lo que quieras conservar, como la configuración si vas a reinstalarlo. "
-                "Las carpetas van a la Papelera de reciclaje; el registro, los servicios y las tareas "
-                "se respaldan antes en Documentos\\NightkeeperPC.")
+_NOTA_RESTOS = ("Desmarca lo que quieras conservar, como tus ajustes si vas a reinstalarlo. "
+                "Las carpetas van a la Papelera de reciclaje; del registro, los servicios y las "
+                "tareas se guarda una copia antes en Documentos\\NightkeeperPC.")

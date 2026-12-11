@@ -206,9 +206,9 @@ def aplicar(planes: list[Plan], avisar=lambda _: None) -> list[str]:
         if p.retraso == 0 and e.subclave == "Retrasado":
             avisar(f"Quitando el retraso de {e.nombre}…")
             inicio.quitar_retraso(e)
-            hechos.append(f"{e.nombre}: al entrar")
+            hechos.append(f"{e.nombre}: al iniciar sesión, sin espera")
         elif p.retraso > 0 and p.retraso != e.retraso:
             avisar(f"Retrasando {e.nombre} {p.retraso} s…")
             inicio.retrasar(e, p.retraso)
-            hechos.append(f"{e.nombre}: {p.retraso} s")
+            hechos.append(f"{e.nombre}: {p.retraso} s después de iniciar sesión")
     return hechos

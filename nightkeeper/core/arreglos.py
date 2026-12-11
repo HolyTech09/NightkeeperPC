@@ -18,24 +18,27 @@ def arreglar_sonido() -> str:
     """Reinicia los servicios de audio de Windows (lo que arregla la mayoria de «no se oye nada»)."""
     sistema.powershell("Restart-Service AudioEndpointBuilder -Force -ErrorAction Stop; "
                        "Start-Service Audiosrv -ErrorAction SilentlyContinue", tiempo=120)
-    return ("Servicios de audio reiniciados.\n"
-            "Si sigue sin sonido, revisa el dispositivo de salida en el icono de volumen y vuelve "
-            "a conectar los audífonos o bocinas.")
+    return ("Sonido de Windows reiniciado.\n"
+            "Si sigue sin sonido, revisa en el icono de volumen que esté elegida la salida correcta "
+            "y vuelve a conectar los audífonos o bocinas.")
 
 
 def arreglar_internet(avisar=lambda _: None) -> str:
     """Vacia la cache DNS y restablece Winsock y TCP/IP (lo mismo que recomienda Microsoft)."""
-    pasos = [("Vaciando la caché DNS…", ["ipconfig", "/flushdns"], "Caché DNS vaciada"),
-             ("Restableciendo Winsock…", ["netsh", "winsock", "reset"], "Winsock restablecido"),
-             ("Restableciendo TCP/IP…", ["netsh", "int", "ip", "reset"], "TCP/IP restablecido")]
+    pasos = [("Borrando las direcciones de internet guardadas (DNS)…", ["ipconfig", "/flushdns"],
+              "Direcciones de internet guardadas borradas (caché DNS)"),
+             ("Restableciendo la conexión de los programas (Winsock)…",
+              ["netsh", "winsock", "reset"], "Conexión de los programas restablecida (Winsock)"),
+             ("Restableciendo la configuración de red (TCP/IP)…", ["netsh", "int", "ip", "reset"],
+              "Configuración de red restablecida (TCP/IP)")]
     informe = []
     for aviso, cmd, ok in pasos:
         avisar(aviso)
         codigo, _ = sistema.ejecutar(cmd, 120)
-        informe.append(ok + "." if codigo == 0 else f"{ok}: falló (código {codigo}).")
+        informe.append(ok + "." if codigo == 0 else f"{ok}: no se pudo (código {codigo}).")
     informe.append("\nFalta reiniciar la PC para terminar. Si sigue sin conexión, reinicia también "
-                   "el módem o router.\nSi usabas IP fija o VPN, revisa su configuración: el "
-                   "restablecimiento pudo borrarla.")
+                   "el módem o router.\nSi tenías una IP fija o una VPN configurada, revísala: este "
+                   "arreglo pudo borrarla.")
     return "\n".join(informe)
 
 
@@ -103,18 +106,31 @@ def componentes_juegos() -> list[Componente]:
     return salida
 
 
+def _nombre_componente(ident: str) -> str:
+    """Nombre legible de un id de winget de componentes_juegos («Visual C++ 2013 (64 bits)»)."""
+    if ident == "Microsoft.DirectX":
+        return "DirectX 9"
+    partes = ident.split(".")
+    if len(partes) == 4 and partes[1] == "VCRedist":
+        anio = "2015 a 2022" if partes[2] == "2015+" else partes[2]
+        return f"Visual C++ {anio} ({'64' if partes[3] == 'x64' else '32'} bits)"
+    return ident
+
+
 def instalar_componentes(ids: list[str], avisar=lambda _: None) -> str:
     if not shutil.which("winget"):
-        return "Esta PC no tiene winget. Actualiza «Instalador de aplicación» desde Microsoft Store."
+        return ("Falta el instalador de programas de Windows (winget). Actualiza «Instalador de "
+                "aplicación» desde Microsoft Store.")
     informe = []
     for i, ident in enumerate(ids, 1):
-        avisar(f"Instalando {i} de {len(ids)}: {ident}…")
+        avisar(f"Instalando {i} de {len(ids)}: {_nombre_componente(ident)}…")
         codigo, salida = sistema.ejecutar(
             ["winget", "install", "--id", ident, "-e", "--silent", "--accept-package-agreements",
              "--accept-source-agreements", "--disable-interactivity"], 1800)
         ya = "already installed" in salida.lower() or "ya está instalado" in salida.lower()
-        informe.append(f"{ident}: " + ("instalado." if codigo == 0 else "ya estaba." if ya
-                                       else f"falló (código {codigo})."))
+        informe.append(f"{_nombre_componente(ident)}: " + (
+            "instalado." if codigo == 0 else "ya estaba." if ya
+            else f"no se pudo instalar (código {codigo})."))
     return "\n".join(informe)
 
 
@@ -133,16 +149,17 @@ def revisar_volumenes(avisar=lambda _: None) -> str:
         "| ConvertTo-Json -Compress", 60)]
     informe = []
     for l in letras:
-        avisar(f"Revisando {l}: (tarda varios minutos)…")
+        avisar(f"Revisando el disco {l}: (tarda varios minutos)…")
         try:
             r = sistema.powershell(f"Repair-Volume -DriveLetter {l} -Scan", tiempo=3600).strip()
         except Exception as e:     # noqa: BLE001
             r = str(e)
         texto = {"NoErrorsFound": "sin errores.",
-                 "ScanNeeded": "hay errores. Para repararlos corre chkdsk "
-                               f"{l}: /f y reinicia."}.get(r, r or "revisado.")
-        informe.append(f"{l}: {texto}")
-    return "\n".join(informe) or "No hay discos NTFS para revisar."
+                 "ScanNeeded": "tiene errores. Para repararlos, abre una terminal como "
+                               f"administrador, escribe chkdsk {l}: /f y reinicia la PC."
+                 }.get(r, r or "revisado.")
+        informe.append(f"Disco {l}: {texto}")
+    return "\n".join(informe) or "No hay discos internos (NTFS) para revisar."
 
 
 # ---------------------------------------------------------------- extensiones de navegadores

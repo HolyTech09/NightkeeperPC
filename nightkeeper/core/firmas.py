@@ -110,8 +110,9 @@ SIN_FIRMA = (0x800B0100, 0x800B0003, 0x80092009)   # sin firma / forma no recono
 VENCIDA = 0x800B0101
 MALA = {0x80096010: "el archivo fue modificado después de firmarlo",
         0x800B0109: "firmado con un certificado en el que Windows no confía",
-        0x800B010C: "certificado revocado", 0x800B0111: "firmante bloqueado en esta PC",
-        0x80096019: "la firma está mal formada", 0x800B010A: "cadena de certificados incompleta"}
+        0x800B010C: "el certificado fue anulado (revocado)", 0x800B0111: "el firmante está bloqueado en esta PC",
+        0x80096019: "la firma está dañada",
+        0x800B010A: "falta parte de la firma para comprobarla (cadena de certificados incompleta)"}
 
 
 def _firmante(estado) -> str:
@@ -219,7 +220,7 @@ def firma(ruta: str) -> Firma:
     if r == 0:
         return Firma("valida", quien)
     if r == VENCIDA:
-        return Firma("vencida", quien, "el certificado venció y la firma no tiene sello de tiempo")
+        return Firma("vencida", quien, "el certificado venció y la firma no tiene fecha comprobable (sello de tiempo)")
     if r in SIN_FIRMA:
         return Firma("sin firma")
     return Firma("invalida", quien, MALA.get(r, f"la firma no es válida (0x{r:08X})"))
@@ -350,7 +351,7 @@ def aviso(e: Elemento) -> str:
     if e.tipo == "Tarea" and nombre in HOSTS:
         args = e.comando[len(e.comando.split(" ")[0]):] if e.comando else ""
         if SOSPECHOSAS.search(args):
-            return f"usa {nombre} para correr algo desde una carpeta de usuario o temporal"
+            return f"usa {nombre} para abrir algo desde una carpeta personal o temporal, como hacen muchos virus"
     if e.tipo != "Tarea" and SOSPECHOSAS.search(e.ruta + "\\"):
         return "el archivo está en una carpeta donde cualquier programa puede escribir"
     return ""
@@ -399,7 +400,7 @@ def describir(e: Elemento) -> str:
     elif f.estado == "vencida":
         texto = f"Firma vencida ({f.firmante})" if f.firmante else "Firma vencida"
     elif f.estado == "sin firma":
-        texto = "Sin firma"
+        texto = "Sin firma digital"
     elif e.de_windows_sin_archivo:
         texto = "Tarea de Windows sin efecto: Windows ya no trae ese archivo"
     elif f.estado == "no existe":

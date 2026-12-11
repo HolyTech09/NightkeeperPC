@@ -22,7 +22,7 @@ TITULOS = {"Windows": "Windows",
            "Navegadores": "Historial y cookies",
            limpieza.GRUPO_RESTOS: "Restos de actualizaciones de Windows",
            "Apps": "Caché de apps",
-           "Programación": "Programación",
+           "Programación": "Herramientas de programación",
            limpiadores.GRUPO: "Otros programas (winapp2.ini)",
            limpiadores.GRUPO_PROPIOS: "Mis limpiadores (limpiadores.json)"}
 
@@ -101,7 +101,7 @@ class _ComboSinRueda(QComboBox):
 class PaginaLimpieza(Pagina):
     def __init__(self):
         super().__init__("Limpieza",
-                         "Temporales, cachés y restos de actualizaciones.",
+                         "Archivos temporales y restos que dejan Windows y los programas.",
                          seccion="limpieza")
         self.admin = sistema.es_admin()
         self.categorias: list[limpieza.Categoria] = []     # se cargan en segundo plano
@@ -163,9 +163,10 @@ class PaginaLimpieza(Pagina):
         self.c_auto = _ComboSinRueda()
         for clave, nombre in programada.NOMBRES.items():
             self.c_auto.addItem(nombre, clave)
-        ayuda = ("Tarea programada de Windows. Limpia lo marcado aquí (salvo la Papelera), "
-                 "actualiza los programas en automático de «Actualizar», revisa los discos y deja "
-                 "un informe en el Panel. Funciona con NightkeeperPC cerrado.")
+        ayuda = ("Limpia lo marcado aquí (salvo la Papelera), actualiza los programas en "
+                 "automático de «Actualizar», revisa los discos y deja un informe en el Panel. "
+                 "Funciona aunque NightkeeperPC esté cerrado (usa el Programador de tareas de "
+                 "Windows).")
         self.c_auto.setToolTip(ayuda)
         auto.setToolTip(ayuda)
         self.c_auto.setEnabled(False)          # hasta saber si la tarea ya existe
@@ -192,10 +193,10 @@ class PaginaLimpieza(Pagina):
         cab.addWidget(t_lista, 1, Qt.AlignVCenter)
         self.b_winapp2 = boton("Más programas…", icono="programas")
         self.b_winapp2.setToolTip(
-            "Descarga winapp2.ini (lista comunitaria, CC BY-SA 4.0) con las rutas de caché de miles "
-            "de programas. Solo se usan los instalados en esta PC, solo archivos (nunca el "
-            "registro), y aparecen desmarcados.\n"
-            "También lee limpiadores.json de la carpeta de datos.")
+            "Descarga una lista comunitaria con dónde guardan sus temporales miles de programas "
+            "(winapp2.ini, CC BY-SA 4.0). Solo aparecen los instalados en esta PC, desmarcados, "
+            "y solo se borran archivos, nunca el registro.\n"
+            "También lee tus limpiadores propios de limpiadores.json, en la carpeta de datos.")
         self.b_winapp2.clicked.connect(self._winapp2)
         self.b_winapp2.setMinimumWidth(self.b_winapp2.sizeHint().width())
         cab.addWidget(self.b_winapp2, 0, Qt.AlignVCenter)
@@ -388,7 +389,8 @@ class PaginaLimpieza(Pagina):
             it = celda(c.nombre, tooltip=c.descripcion, check=marcada and puede)
             if not puede:
                 it.setFlags(Qt.NoItemFlags)
-                it.setToolTip(c.descripcion + "\n\nRequiere ejecutar NightkeeperPC como administrador.")
+                it.setToolTip(c.descripcion + "\n\nPara limpiar esto, abre NightkeeperPC como "
+                              "administrador.")
             self.t.setItem(f, COL_NOMBRE, it)
             for col in (COL_TAM, COL_ELEM, COL_RES):
                 self.t.setItem(f, col, celda("—" if col != COL_RES else "", derecha=col != COL_RES,
@@ -427,19 +429,20 @@ class PaginaLimpieza(Pagina):
 
     def _winapp2(self):
         version = limpiadores.info_winapp2()
-        texto = ("Se descargará winapp2.ini (unos 2 MB) de GitHub: lista comunitaria (CC BY-SA "
-                 "4.0, github.com/MoscaDotTo/Winapp2) con las rutas de caché y registros de miles "
-                 "de programas.\n\nSolo aparecen los programas instalados en esta PC, siempre "
-                 "desmarcados. Solo se borran archivos, nunca el registro, y las rutas peligrosas "
-                 "se descartan.")
+        texto = ("Se descargará una lista comunitaria (unos 2 MB) con dónde guardan sus "
+                 "temporales miles de programas.\n\nSolo aparecen los programas instalados en "
+                 "esta PC, siempre desmarcados. Solo se borran archivos, nunca el registro, y las "
+                 "carpetas del sistema o personales se descartan.\n\n"
+                 "Fuente: winapp2.ini (CC BY-SA 4.0, github.com/MoscaDotTo/Winapp2).")
         if version:
-            texto = f"winapp2.ini instalado: versión {version}. ¿Descargar la más reciente?"
+            texto = (f"Ya tienes la lista de programas (winapp2.ini, versión {version}). "
+                     "¿Descargar la más reciente?")
         if not preguntar(self, "Más programas", texto, si="Descargar"):
             return
         self._bloquear(True)
         self.b_winapp2.setEnabled(False)
         self.b_analizar.poner("Bajando", "", trabajando=True)
-        self.ocupado("Descargando winapp2.ini…")
+        self.ocupado("Descargando la lista de programas…")
 
         def trabajo(_avisar):
             n, v = limpiadores.bajar_winapp2()
@@ -459,8 +462,8 @@ class PaginaLimpieza(Pagina):
             self.b_winapp2.setEnabled(True)
             self._heroe()
             aplican = sum(c.grupo == limpiadores.GRUPO for c in cats)
-            self.libre(f"winapp2.ini {v}: {n:,} programas, {aplican} instalados en esta "
-                       "PC.".replace(",", " "))
+            self.libre(f"Lista de programas actualizada (versión {v}): {aplican} de {n:,} "
+                       "están en esta PC.".replace(",", " "))
 
         def fallo(t):
             self.b_winapp2.setEnabled(True)
@@ -474,19 +477,19 @@ class PaginaLimpieza(Pagina):
             return
         if frec:
             si = "Cambiar" if self.frec_auto else "Activar"
-            texto = (f"Se {'modificará' if self.frec_auto else 'creará'} una tarea programada "
-                     f"de Windows: {programada.NOMBRES[frec].lower()}, a partir de las 12:00, "
-                     "cuando la PC esté inactiva.\n\n"
+            texto = (f"NightkeeperPC hará el mantenimiento por su cuenta "
+                     f"{programada.NOMBRES[frec].lower()}, desde las 12:00, cuando no estés "
+                     "usando la PC.\n\n"
                      "Limpia lo marcado aquí (salvo la Papelera) y actualiza los programas en "
-                     "automático, aunque NightkeeperPC esté cerrado.")
+                     "automático, aunque NightkeeperPC esté cerrado. Se desactiva aquí mismo.")
         else:
-            texto = "Se eliminará la tarea programada del mantenimiento automático."
+            texto = "NightkeeperPC dejará de hacer el mantenimiento por su cuenta."
             si = "Desactivar"
         if not preguntar(self, "Mantenimiento automático", texto, si=si):
             self._poner_auto(self.frec_auto)
             return
         self.c_auto.setEnabled(False)
-        self.ocupado("Guardando la tarea programada…")
+        self.ocupado("Guardando el mantenimiento automático…")
 
         def fin(texto):
             self.frec_auto = frec
@@ -569,7 +572,7 @@ class PaginaLimpieza(Pagina):
                 a = c.analizar()
                 ab = c.abiertos()
                 if ab:
-                    a.aviso = f"Abierto: {', '.join(ab)}. Ciérralo para limpiar."
+                    a.aviso = f"Cierra {', '.join(ab)} para poder limpiar."
                 avisar(("listo", i, a))
 
         en_fondo(trabajo, lambda _: self._fin_analisis(), self._fallo, self._avance_analisis)
@@ -625,7 +628,7 @@ class PaginaLimpieza(Pagina):
             # Windows.old y compañía: aviso propio, botón rojo y «Cancelar» por defecto
             texto = (f"Se borrará:\n\n{nombres}\n\nAvisos:\n\n"
                      + "\n\n".join(f"•  {c.nombre}: {c.advertencia}" for c in avisos)
-                     + "\n\nNo pasa por la Papelera.")
+                     + "\n\nSe borra sin pasar por la Papelera: no se puede deshacer.")
             if not preguntar(self, "Limpiar", texto, si="Borrar", peligro=True):
                 return
         elif not preguntar(self, "Limpiar", f"Se borrará:\n\n{nombres}",
@@ -667,7 +670,7 @@ class PaginaLimpieza(Pagina):
             return
         texto = f"{_tam(r.liberado)} liberados"
         if r.en_uso:
-            texto += f" · {r.en_uso} en uso"
+            texto += f" · {r.en_uso} en uso, omitidos"
         if r.aviso and not r.liberado:
             texto = r.aviso
         self.liberado = (self.liberado or 0) + r.liberado

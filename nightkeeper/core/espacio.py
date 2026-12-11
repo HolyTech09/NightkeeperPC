@@ -433,23 +433,23 @@ def _motivo_clave(c: str, r: _Reglas) -> str:
         return "Disco completo."
     nombre = os.path.basename(c)
     if nombre in ARCHIVOS_SISTEMA:
-        return "Archivo de Windows (memoria virtual o hibernación)."
+        return "Archivo que Windows usa como memoria extra o para hibernar (pagefile, hiberfil)."
     if nombre.startswith(_REGISTRO_USUARIO):
-        return "Parte del registro de un perfil de usuario."
+        return "Guarda la configuración de una cuenta de usuario (registro). Sin él, esa cuenta no entra."
     if c[1:3] == ":\\" and c[3:].split("\\", 1)[0] in _RAIZ_DISCO:
-        return "Papelera o carpeta de sistema del disco."
+        return "Papelera o carpeta interna de Windows en este disco."
     for s in r.sistema:
         if c == s or c.startswith(s + "\\"):
             return "Carpeta de Windows o de programas instalados. Para eso están Limpieza y Desinstalador."
     if c == r.usuarios or os.path.dirname(c) == r.usuarios:
-        return "Perfil de usuario completo."
+        return "Carpeta completa de una cuenta de usuario."
     if c == r.perfil or r.perfil.startswith(c + "\\"):
-        return "Carpeta de usuario o una carpeta que la contiene."
+        return "Tu carpeta de usuario o una carpeta que la contiene."
     if c in r.principales:
-        return "Carpeta principal del usuario. Lo que tiene adentro sí se puede quitar."
+        return "Carpeta principal (Documentos, Descargas…). Lo que tiene adentro sí se puede quitar."
     for p in r.propias:
         if c == p or p.startswith(c + "\\"):
-            return "Carpeta de NightkeeperPC o una que la contiene (guarda los respaldos)."
+            return "Carpeta de NightkeeperPC o una que la contiene. Ahí están los respaldos."
     return ""
 
 

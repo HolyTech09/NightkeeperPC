@@ -101,7 +101,7 @@ class Categoria:
         r = Resultado()
         abiertos_ = self.abiertos()
         if abiertos_:
-            r.aviso = f"Abierto: {', '.join(abiertos_)}. Ciérralo y vuelve a limpiar."
+            r.aviso = f"Cierra {', '.join(abiertos_)} y vuelve a limpiar."
             return r
         if self.antes:
             try:
@@ -266,7 +266,8 @@ _RESTOS = (
      "Carpeta de las primeras actualizaciones de Windows 10. Ya no se usa.",
      "Se borra la carpeta completa, sin pasar por la Papelera."),
     ("windows_esd", "ESD", r"Instaladores de Windows descargados (C:\ESD)",
-     "Archivos .esd de la Herramienta de creación de medios o de una reinstalación de Windows.",
+     "Copias del instalador de Windows (archivos .esd) que dejó la Herramienta de creación de "
+     "medios o una reinstalación.",
      "«Restablecer este PC» tendrá que descargar la instalación de nuevo. Se borra la carpeta "
      "completa, sin pasar por la Papelera."),
 )
@@ -578,15 +579,15 @@ class RestoDeActualizacion(Categoria):
             return Resultado(aviso="El instalador de Windows está en ejecución "
                                    f"({', '.join(abiertos_)}). Espera a que termine.")
         if not sistema.es_admin():
-            return Resultado(aviso="Requiere ejecutar NightkeeperPC como administrador.")
+            return Resultado(aviso="Abre NightkeeperPC como administrador para limpiar esto.")
         try:
             b = borrar_arbol(self.ruta, [rutas_restos()[self.clave]])
         except ValueError as e:
             return Resultado(aviso=str(e))
         r = Resultado(liberado=b.liberado, borrados=b.borrados, en_uso=b.fallidos)
         if not b.raiz_borrada and b.fallidos:
-            r.aviso = (f"{b.fallidos} elementos en uso no se borraron. Reinicia y vuelve a "
-                       "limpiar.")
+            r.aviso = (f"{b.fallidos} archivos estaban en uso y no se borraron. Reinicia la PC y "
+                       "vuelve a limpiar.")
         return r
 
 
@@ -635,8 +636,9 @@ def _electron(*bases: str) -> list[tuple[str, str]]:
 
 
 def _app(clave, nombre, procesos, *bases, extra=()) -> Categoria:
-    return Categoria(clave, nombre, f"Caché de {nombre.split(' (')[0]}. Se regenera sola. "
-                     "No toca sesiones, mensajes ni configuración. Requiere cerrar la app.",
+    return Categoria(clave, nombre, f"Archivos temporales de {nombre.split(' (')[0]}. Se vuelven "
+                     "a crear solos. No toca tu sesión, mensajes ni configuración. Hay que cerrar "
+                     "la app.",
                      _electron(*bases) + list(extra), marcada=False, grupo="Apps",
                      procesos=tuple(procesos), opcional=True)
 
@@ -687,7 +689,8 @@ def categorias_dev() -> list[Categoria]:
         _dev("dev_cargo", "Cargo (Rust)", "Descargas del registro de Rust. " + volver,
              U + r"\.cargo\registry\cache", U + r"\.cargo\registry\src"),
         _dev("dev_gradle", "Gradle (Java/Android)", "Caché de Gradle. " + volver, U + r"\.gradle\caches"),
-        _dev("dev_go", "Go", "Compilados de Go. Se regeneran al compilar.", L + r"\go-build"),
+        _dev("dev_go", "Go", "Archivos compilados de Go. Se vuelven a crear al compilar.",
+             L + r"\go-build"),
         _dev("dev_playwright", "Navegadores de Playwright", "Navegadores para pruebas "
              "automáticas. Se reinstalan con «playwright install».", L + r"\ms-playwright"),
         _dev("dev_puppeteer", "Navegadores de Puppeteer", "Chrome para pruebas automáticas. "
@@ -718,12 +721,13 @@ def categorias_privacidad() -> list[Categoria]:
             marcada=False, grupo="Navegadores", procesos=(proceso,), opcional=True))
         salida.append(Categoria(
             f"cookies_{clave}", f"Cookies de {nombre}",
-            "Cierra las sesiones abiertas en todos los sitios web.",
+            "Tendrás que volver a iniciar sesión en los sitios web. No toca contraseñas "
+            "guardadas.",
             [(base + "\\*\\" + f, "archivos") for f in COOKIES],
             marcada=False, grupo="Navegadores", procesos=(proceso,), opcional=True))
     salida.append(Categoria(
         "cookies_firefox", "Cookies de Firefox",
-        "Cierra las sesiones abiertas en todos los sitios web. El historial de Firefox se "
+        "Tendrás que volver a iniciar sesión en los sitios web. El historial de Firefox se "
         "guarda junto con los marcadores y no se toca aquí: se borra desde Firefox.",
         [(r"%APPDATA%\Mozilla\Firefox\Profiles\*" + "\\" + f, "archivos")
          for f in ("cookies.sqlite", "cookies.sqlite-wal", "cookies.sqlite-shm")],
@@ -749,24 +753,30 @@ def todas(declarativas: bool = True) -> list[Categoria]:
 
 def categorias() -> list[Categoria]:
     return [
-        Categoria("temp_usuario", "Archivos temporales del usuario",
-                  "Contenido de %TEMP%. Se conservan los de las últimas 2 horas.",
+        Categoria("temp_usuario", "Archivos temporales de programas",
+                  "Archivos que los programas dejan al trabajar y ya no necesitan. Se conservan "
+                  "los de las últimas 2 horas.\n\nCarpeta: %TEMP%",
                   [(r"%TEMP%", "contenido")], edad_minima_horas=2),
         Categoria("temp_windows", "Archivos temporales de Windows",
-                  r"Carpeta C:\Windows\Temp. Se conservan los de las últimas 2 horas.",
+                  "Archivos que Windows deja al trabajar y ya no necesita. Se conservan los de "
+                  "las últimas 2 horas.\n\nCarpeta: " + WINDIR + r"\Temp",
                   [(WINDIR + r"\Temp", "contenido")], edad_minima_horas=2, requiere_admin=True),
         Categoria("windows_update", "Descargas de Windows Update",
-                  "Instaladores de actualizaciones ya aplicadas. Detiene Windows Update "
-                  "mientras borra.",
+                  "Instaladores de actualizaciones que ya se instalaron. Windows Update se pausa "
+                  "un momento mientras se borran.",
                   [(WINDIR + r"\SoftwareDistribution\Download", "contenido")], requiere_admin=True,
                   antes=_parar_windows_update, despues=_arrancar_windows_update),
         OptimizacionEntrega(
-            "entrega", "Caché de optimización de distribución",
-            "Copias de actualizaciones que Windows comparte con otros equipos. Se regenera sola.",
+            "entrega", "Actualizaciones compartidas con otras PCs",
+            "Copias de actualizaciones que Windows Update comparte con otras PCs de tu red o de "
+            "internet. Windows las vuelve a bajar si le hacen falta.\n\n"
+            "En Windows: caché de Optimización de distribución.",
             [(WINDIR + r"\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows"
               r"\DeliveryOptimization\Cache", "contenido")], requiere_admin=True),
-        Categoria("errores", "Informes de errores y volcados de memoria",
-                  "Reportes de cierres inesperados y volcados de errores del sistema.",
+        Categoria("errores", "Informes de fallos de Windows",
+                  "Reportes que se guardan cuando un programa o Windows se cierra de golpe. Solo "
+                  "sirven para diagnosticar fallos.\n\nIncluye volcados de memoria (.dmp) e "
+                  "informes de errores de Windows (WER).",
                   [(r"%LOCALAPPDATA%\CrashDumps", "contenido"),
                    (PROGRAMDATA + r"\Microsoft\Windows\WER\ReportArchive", "contenido"),
                    (PROGRAMDATA + r"\Microsoft\Windows\WER\ReportQueue", "contenido"),
@@ -774,28 +784,31 @@ def categorias() -> list[Categoria]:
                    (r"%LOCALAPPDATA%\Microsoft\Windows\WER\ReportQueue", "contenido"),
                    (WINDIR + r"\Minidump", "contenido"),
                    (WINDIR + r"\MEMORY.DMP", "archivos")]),
-        Categoria("miniaturas", "Miniaturas del Explorador",
-                  "Vistas previas de fotos y videos. Se regeneran al abrir las carpetas. "
-                  "Las que estén en uso se omiten.",
+        Categoria("miniaturas", "Miniaturas de fotos y videos",
+                  "Vistas previas que el Explorador guarda para mostrar las carpetas más rápido. "
+                  "Se vuelven a crear al abrirlas. Las que estén en uso se omiten.",
                   [(r"%LOCALAPPDATA%\Microsoft\Windows\Explorer\thumbcache_*.db", "archivos"),
                    (r"%LOCALAPPDATA%\Microsoft\Windows\Explorer\iconcache_*.db", "archivos")]),
         Categoria("navegadores", "Caché de navegadores",
-                  "Chrome, Edge, Brave, Vivaldi, Opera y Firefox. No borra contraseñas, historial ni "
-                  "sesiones. Con el navegador abierto, parte de la caché se omite.",
+                  "Copias de páginas e imágenes que Chrome, Edge, Brave, Vivaldi, Opera y Firefox "
+                  "guardan para cargar más rápido. No borra contraseñas, historial ni sesiones. "
+                  "Con el navegador abierto, una parte se omite.",
                   _navegadores()),
-        Categoria("sombreadores", "Caché de gráficos (sombreadores)",
-                  "DirectX, NVIDIA y AMD. Se regenera sola; los juegos tardan un poco más en cargar "
-                  "la primera vez.",
+        Categoria("sombreadores", "Caché de gráficos de juegos",
+                  "Datos que la tarjeta de video prepara para dibujar juegos y apps. Se vuelven a "
+                  "crear solos; los juegos tardan un poco más en cargar la primera vez.\n\n"
+                  "Caché de sombreadores (shaders) de DirectX, NVIDIA y AMD.",
                   [(r"%LOCALAPPDATA%\D3DSCache", "contenido"),
                    (r"%LOCALAPPDATA%\NVIDIA\DXCache", "contenido"),
                    (r"%LOCALAPPDATA%\NVIDIA\GLCache", "contenido"),
                    (r"%LOCALAPPDATA%\AMD\DxCache", "contenido"),
                    (r"%LOCALAPPDATA%\AMD\DxcCache", "contenido")],
                   marcada=False),
-        Categoria("prefetch", "Prefetch",
-                  "Datos que Windows usa para abrir programas más rápido. Se regeneran solos; los "
-                  "programas tardan un poco más en abrir la primera vez.",
+        Categoria("prefetch", "Arranque rápido de programas (Prefetch)",
+                  "Datos que Windows guarda para abrir los programas más rápido. Se vuelven a crear "
+                  "solos; los programas tardan un poco más en abrir la primera vez.",
                   [(WINDIR + r"\Prefetch\*.pf", "archivos")], marcada=False, requiere_admin=True),
         Papelera("papelera", "Papelera de reciclaje",
-                 "Vacía la Papelera de todos los discos. No se puede deshacer."),
+                 "Vacía la Papelera de todos los discos. Lo que se borre ya no se puede "
+                 "recuperar."),
     ]

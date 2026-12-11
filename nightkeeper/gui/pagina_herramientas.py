@@ -193,7 +193,8 @@ class TarjetaRestauracion(Tarjeta):
         titulo = _texto("Puntos de restauración", tam=tema.T_GRANDE, peso=600)
         titulo.setWordWrap(False)
         titulo.setToolTip("Copias del estado de Windows para volver atrás si falla un driver, un programa "
-                          "o una actualización. NightkeeperPC crea uno antes de tocar drivers o el registro.")
+                          "o una actualización. Tus documentos no se tocan. NightkeeperPC crea uno antes "
+                          "de tocar drivers o el registro.")
         arriba.addWidget(titulo)
         self.pastilla = QLabel("")
         self.pastilla.hide()
@@ -258,7 +259,7 @@ class TarjetaRestauracion(Tarjeta):
         """Habilita cada botón según lo leído; con una tarea en curso, ninguno."""
         e, libre = self.datos, not self.trabajando
         apagada = e is not None and e.protegido is False
-        sin_admin = "Requiere ejecutar NightkeeperPC como administrador."
+        sin_admin = "Abre NightkeeperPC como administrador para usar esto."
         self.b_abrir.setEnabled(libre)
         self.b_crear.setEnabled(libre and self.admin and e is not None and not apagada)
         self.b_crear.setToolTip(sin_admin if not self.admin else
@@ -317,7 +318,7 @@ class TarjetaRestauracion(Tarjeta):
         if e.error_puntos:
             self.t.hide()
             if not self.admin:
-                texto = "Requiere ejecutar NightkeeperPC como administrador."
+                texto = "Abre NightkeeperPC como administrador para usar esto."
             else:
                 texto = f"Windows no permitió leer la lista. {e.error_puntos.splitlines()[0][:160]}"
             self._poner_estado(texto, tema.AMBAR, reintentar=self.admin)
@@ -477,7 +478,7 @@ class PaginaHerramientas(Pagina):
         modo.aviso.cambiado.connect(self._mostrar_tema)
         self.b_sonido = boton("Sin sonido")
         self.b_internet = boton("Sin internet")
-        self.b_juegos = boton("DLL de juegos")
+        self.b_juegos = boton("Juegos que no abren")
         self.b_salud = boton("Revisar")
         self.b_chkdsk = boton("Buscar errores")
         self.b_ext = boton("Ver")
@@ -487,18 +488,42 @@ class PaginaHerramientas(Pagina):
         self.b_espacio = boton("Abrir")
         self.b_espacio.setToolTip("Abre la sección Espacio en disco.")
         self.b_sonido.setToolTip("Reinicia los servicios de audio de Windows.")
-        self.b_internet.setToolTip("Vacía la caché DNS y restablece la red. Requiere reiniciar.")
-        self.b_juegos.setToolTip("Visual C++ y DirectX que piden los juegos.")
-        self.b_chkdsk.setToolTip("Revisa el sistema de archivos sin reiniciar.")
+        self.b_internet.setToolTip("Borra la lista de direcciones guardadas (caché DNS) y restablece la red "
+                                   "de Windows. Hay que reiniciar al terminar.")
+        self.b_juegos.setToolTip("Revisa e instala los componentes que piden muchos juegos (Visual C++ y "
+                                 "DirectX). Suelen faltar cuando un juego avisa que no encuentra una DLL.")
+        self.b_chkdsk.setToolTip("Revisa que el índice de archivos de cada disco no tenga errores (CHKDSK), "
+                                 "sin reiniciar.")
         self.b_firmas.setToolTip("Solo lee; no cambia nada.")
         self.b_exportar.setToolTip("Un «nightkeeper.json» junto al instalador se aplica al instalar.")
 
-        sin_admin = "" if self.admin else "Requieren administrador"
+        sin_admin = "" if self.admin else "Solo como administrador"
         self.restauracion = TarjetaRestauracion(self, self.admin)
         rep, esp, win, cfg = (_tono(k) for k in ("reparar", "espacio", "windows", "config"))
+        # lo tecnico (comandos y nombres de Windows) va en el tooltip de la tarjeta
+        firmas_t = _herramienta("escudo", "Firmas digitales",
+                                "Programas que arrancan con Windows sin firma válida del fabricante, o "
+                                "que se ejecutan desde carpetas temporales.", self.b_firmas, tono=rep)
+        firmas_t.setToolTip("Servicios, drivers y tareas programadas sin firma válida o que lanzan "
+                            "PowerShell o cmd desde AppData o Temp.")
+        reparar_t = _herramienta("ventana", "Reparar Windows",
+                                 "Revisa y repara archivos dañados de Windows. De 15 a 45 minutos; "
+                                 "necesita internet.", self.b_reparar, tono=win)
+        reparar_t.setToolTip("DISM /RestoreHealth y después SFC /scannow.")
+        profunda_t = _herramienta("basura", "Limpieza profunda de Windows",
+                                  "Borra copias viejas que dejan las actualizaciones. De 5 a 20 minutos. "
+                                  "Después ya no se pueden desinstalar las actualizaciones instaladas.",
+                                  self.b_componentes, tono=win)
+        profunda_t.setToolTip("DISM /StartComponentCleanup.")
+        optimizar_t = _herramienta("optimizar", "Optimizar discos",
+                                   "Ordena los discos duros y prepara el espacio libre de los SSD, como "
+                                   "«Optimizar unidades» de Windows.", self.b_discos, tono=win)
+        optimizar_t.setToolTip("TRIM en SSD y desfragmentación en discos duros.")
         self.f_salud = _herramienta("disco", "Salud de los discos",
-                                    "Temperatura, desgaste y errores SMART.", self.b_salud, self.b_chkdsk,
-                                    tono=rep)
+                                    "Temperatura, desgaste y señales de que un disco puede fallar.",
+                                    self.b_salud, self.b_chkdsk, tono=rep)
+        self.f_salud.setToolTip("Lee los datos SMART que reporta cada disco y los compara con la revisión "
+                                "anterior.")
         grupos = [
             ("Reparar y revisar", "", [
                 _herramienta("herramientas", "Reparaciones rápidas", "",
@@ -507,9 +532,7 @@ class PaginaHerramientas(Pagina):
                 _herramienta("pieza", "Extensiones de navegadores",
                              "Chrome, Edge, Brave, Vivaldi y Firefox. Señala las de fuera de la tienda "
                              "oficial.", self.b_ext, tono=rep),
-                _herramienta("escudo", "Firmas digitales",
-                             "Servicios, drivers y tareas sin firma válida o que lanzan PowerShell o cmd "
-                             "desde AppData o Temp.", self.b_firmas, tono=rep),
+                firmas_t,
                 _herramienta("enlace", "Accesos directos rotos",
                              "Escritorio y menú Inicio.", self.b_accesos, tono=rep),
             ]),
@@ -522,12 +545,13 @@ class PaginaHerramientas(Pagina):
                              "conserva una copia; el resto va a la Papelera.",
                              self.b_duplicados, self.b_dup_otra, tono=esp),
                 _herramienta("codigo", "Proyectos y modelos",
-                             "node_modules, entornos de Python, compilados, worktrees de git y modelos "
-                             "de Hugging Face. Solo marca lo regenerable de proyectos sin cambios en "
-                             f"{proyectos.DIAS_VIEJO} días.",
+                             "Para programadores: carpetas que se pueden volver a generar (node_modules, "
+                             "entornos de Python, compilados, worktrees de git) y modelos de Hugging "
+                             f"Face, de proyectos sin cambios en {proyectos.DIAS_VIEJO} días.",
                              self.b_proyectos, self.b_otra, tono=esp),
                 _herramienta("caja", "Discos virtuales (WSL, Docker, Podman)",
-                             "Compactar apaga WSL, Docker y Podman.",
+                             "Recupera el espacio que Linux para Windows (WSL), Docker y Podman no "
+                             "devuelven solos. Compactar los apaga.",
                              self.b_vhdx, tono=esp),
                 _herramienta("nube", "OneDrive: solo en la nube",
                              "Libera una carpeta sin borrarla. Cada archivo se descarga al abrirlo.",
@@ -535,17 +559,10 @@ class PaginaHerramientas(Pagina):
             ]),
             ("Sistema", sin_admin, [
                 self.restauracion,
-                _herramienta("ventana", "Reparar Windows",
-                             "DISM y SFC. De 15 a 45 minutos; necesita internet.", self.b_reparar,
-                             tono=win),
-                _herramienta("basura", "Limpieza profunda de Windows",
-                             "Componentes viejos de las actualizaciones (DISM). De 5 a 20 minutos. "
-                             "Después no se pueden desinstalar las actualizaciones instaladas.",
-                             self.b_componentes, tono=win),
-                _herramienta("optimizar", "Optimizar discos",
-                             "TRIM en SSD y desfragmentación en discos duros.", self.b_discos, tono=win),
+                reparar_t, profunda_t, optimizar_t,
                 _herramienta("comprimir", "Comprimir Windows (CompactOS)",
-                             "Libera de 2 a 4 GB. Útil en discos de 32 o 64 GB. Reversible.",
+                             "Comprime los archivos de Windows y libera de 2 a 4 GB. Útil en discos de "
+                             "32 o 64 GB. Se puede deshacer.",
                              self.b_compact, tono=win),
             ]),
             ("Configuración", "", [
@@ -682,7 +699,10 @@ class PaginaHerramientas(Pagina):
         self.hero.capa.setSpacing(10)
         arriba = QHBoxLayout()
         arriba.setSpacing(10)
-        arriba.addWidget(_texto("Puntos de restauración", "rotulo"), 0, Qt.AlignVCenter)
+        rotulo = _texto("Puntos de restauración", "rotulo")
+        rotulo.setToolTip("Copias del estado de Windows para volver atrás si algo falla. Tus documentos "
+                          "no se tocan.")
+        arriba.addWidget(rotulo, 0, Qt.AlignVCenter)
         arriba.addStretch(1)
         self.hero_pastilla = QLabel("")
         self.hero_pastilla.hide()
@@ -747,7 +767,7 @@ class PaginaHerramientas(Pagina):
         if e.protegido is False and not e.puntos:
             self.cifra.poner("Desactivada", "Sin puntos a los que volver si algo falla.", tema.AMBAR)
         elif e.error_puntos:
-            texto = ("Requiere ejecutar NightkeeperPC como administrador."
+            texto = ("Abre NightkeeperPC como administrador para usar esto."
                      if not self.admin else "Windows no permitió leer la lista.")
             self.cifra.poner("Sin leer", texto, tema.TENUE)
         elif not e.puntos:
@@ -839,7 +859,7 @@ class PaginaHerramientas(Pagina):
                   self.b_internet, self.b_juegos, self.b_salud, self.b_chkdsk, self.b_compact):
             b.setEnabled(not si and self.admin)
             if not self.admin:
-                b.setToolTip("Requiere ejecutar NightkeeperPC como administrador.")
+                b.setToolTip("Abre NightkeeperPC como administrador para usar esto.")
         for b in (self.b_accesos, self.b_proyectos, self.b_otra, self.b_onedrive, self.b_conservar,
                   self.b_accion, self.b_ext, self.b_firmas, self.b_duplicados, self.b_dup_otra):
             b.setEnabled(not si)
@@ -948,7 +968,7 @@ class PaginaHerramientas(Pagina):
     def _reparado(self, texto):
         self._bloquear(False)
         self.libre("Reparación terminada.")
-        self._ver_log(texto + "\n\nSi SFC reparó archivos, reinicia la PC.")
+        self._ver_log(texto + "\n\nSi se repararon archivos, reinicia la PC.")
 
     def componentes(self):
         if not preguntar(self, "Limpieza profunda de Windows",
@@ -956,7 +976,7 @@ class PaginaHerramientas(Pagina):
                          "actualizaciones de Windows ya instaladas. ¿Empezar?", si="Empezar"):
             return
         self._bloquear(True)
-        self.ocupado("Limpiando componentes…")
+        self.ocupado("Borrando copias viejas de las actualizaciones…")
         self._ver_log("En curso…", "Limpieza profunda de Windows")
 
         def trabajo(avisar):
@@ -1224,7 +1244,8 @@ class PaginaHerramientas(Pagina):
     def compactar(self):
         elegidos = self._marcados()
         if not elegidos or not preguntar(
-                self, "Compactar", "Se apagará WSL y, con él, Docker, Podman y las distros de Linux. "
+                self, "Compactar", "Se apagará Linux para Windows (WSL) y, con él, Docker, Podman y "
+                "las distros de Linux. "
                 "Guarda el trabajo abierto en ellos y respalda las bases de datos de contenedores.\n\n"
                 "¿Continuar?", si="Compactar"):
             return
@@ -1282,10 +1303,11 @@ class PaginaHerramientas(Pagina):
         self._tarea_log("Reiniciando el audio…", lambda _: arreglos.arreglar_sonido(), titulo="Sin sonido")
 
     def internet(self):
-        if not preguntar(self, "Sin internet", "Se vaciará la caché DNS y se restablecerá la "
-                         "configuración de red de Windows. Las redes Wi-Fi y sus contraseñas se "
-                         "conservan.\n\nCon IP fija o VPN puede que haya que configurarlas otra vez.\n\n"
-                         "Requiere reiniciar al terminar.\n\n¿Continuar?", si="Reparar"):
+        if not preguntar(self, "Sin internet", "Se borrará la lista de direcciones guardadas (caché DNS) "
+                         "y se restablecerá la configuración de red de Windows. Las redes Wi-Fi y sus "
+                         "contraseñas se conservan.\n\nSi usas una IP fija o una VPN, puede que haya que "
+                         "configurarlas otra vez.\n\n"
+                         "Hay que reiniciar la PC al terminar.\n\n¿Continuar?", si="Reparar"):
             return
         self._bloquear(True)
         self.ocupado("Restableciendo la red…")
@@ -1305,7 +1327,7 @@ class PaginaHerramientas(Pagina):
 
     def juegos(self):
         self._bloquear(True)
-        self.ocupado("Revisando Visual C++ y DirectX…")
+        self.ocupado("Revisando los componentes para juegos…")
         en_fondo(lambda _: arreglos.componentes_juegos(), self._juegos, self._fallo)
 
     def _juegos(self, comps):
@@ -1319,7 +1341,7 @@ class PaginaHerramientas(Pagina):
         filas = [(c, c.nombre, 0, "Falta" if not c.instalado else "Instalado", not c.instalado)
                  for c in comps if not c.instalado]
         self._mostrar_tabla("juegos", filas, "Instalar los marcados")
-        self.libre(f"Faltan {len(faltan)}. Se instalan con winget desde Microsoft.")
+        self.libre(f"Faltan {len(faltan)}. Se descargan de Microsoft (con winget).")
 
     def instalar_juegos(self):
         ids = [c.id_winget for c in self._marcados()]
@@ -1355,8 +1377,8 @@ class PaginaHerramientas(Pagina):
             lineas.append("\nHay un disco con avisos: respalda su contenido importante cuanto antes.")
         h = salud.historial()
         if h:
-            lineas.append(f"\nHistorial: {len(h)} revisiones desde {h[0]['fecha'][:10]}. Un contador que "
-                          "sube (↗) indica una falla en curso aunque Windows diga «Sano».")
+            lineas.append(f"\nHistorial: {len(h)} revisiones desde {h[0]['fecha'][:10]}. Si un contador "
+                          "sube (↗), el disco se está dañando aunque Windows diga «Sano».")
         self._ver_log("\n".join(lineas) or "Windows no reportó discos.", "Salud de los discos")
         self.libre("")
         if lista:

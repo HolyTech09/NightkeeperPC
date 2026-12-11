@@ -36,11 +36,12 @@ class PaginaActualizar(Pagina):
         # ---- tarjeta protagonista: cuantos programas tienen version nueva y las acciones
         self.b_buscar = boton("Buscar actualizaciones")
         self.b_reglas = boton("Reglas", fantasma=True)
-        self.b_reglas.setToolTip("Programas que nunca se actualizan, actualización automática en el "
-                                 "mantenimiento y conexión medida.")
+        self.b_reglas.setToolTip("Elegir qué programas no se actualizan, si se actualizan solos en el "
+                                 "mantenimiento y si se espera cuando hay datos limitados.")
         self.b_actualizar = boton("Actualizar", principal=True)
-        self.b_actualizar.setToolTip("Instala en silencio con winget. Algunos programas se cierran "
-                                     "durante la instalación.")
+        self.b_actualizar.setToolTip("Instala sin ventanas ni preguntas con winget, el instalador de "
+                                     "programas de Windows. Algunos programas se cierran mientras "
+                                     "se actualizan.")
         self.capa.addWidget(self._protagonista())
 
         # ---- tarjeta con la lista o, si no hay nada que mostrar, el buho con un aviso
@@ -64,14 +65,16 @@ class PaginaActualizar(Pagina):
         self._datos()
         if not actualizador.disponible():
             self.b_buscar.setEnabled(False)
-            self._mostrar_vacio("winget no está instalado", "Se instala con «Instalador de aplicación» "
-                                "desde Microsoft Store. Después hay que reiniciar NightkeeperPC.")
+            self._mostrar_vacio("Falta winget", "winget es el instalador de programas de Windows. "
+                                "Se obtiene gratis en Microsoft Store como «Instalador de "
+                                "aplicación»; después, vuelve a abrir NightkeeperPC.")
             self.cifra.poner("Sin winget", "", tema.SECUNDARIO)
             self._fuente_cifra()
             self.libre("winget no está instalado.")
         else:
-            self._mostrar_vacio("Sin buscar", "«Buscar actualizaciones» acepta los acuerdos de los "
-                                "orígenes de winget y Microsoft Store.")
+            self._mostrar_vacio("Sin buscar", "«Buscar actualizaciones» revisa qué programas tienen "
+                                "versión nueva. Al buscar se aceptan las condiciones de uso de "
+                                "winget y Microsoft Store.")
 
     # ------------------------------------------------------------ piezas de la vista
     def _protagonista(self) -> Tarjeta:
@@ -124,12 +127,14 @@ class PaginaActualizar(Pagina):
         titulo = QLabel("Versiones nuevas")
         titulo.setObjectName("encabezado")
         # solo queda a la vista lo que cambia una decision: la sesion de otro administrador
-        self.ayuda = QLabel("Sesión de otro administrador: winget solo ve los programas instalados "
-                            "para todos los usuarios." if perfil.USUARIO_REAL else "")
+        self.ayuda = QLabel("NightkeeperPC se abrió con otra cuenta de administrador: puede que "
+                            "falten programas instalados solo para tu usuario."
+                            if perfil.USUARIO_REAL else "")
         self.ayuda.setObjectName("tenue")
         self.ayuda.setWordWrap(True)
         self.ayuda.setVisible(bool(self.ayuda.text()))
-        titulo.setToolTip("Los que traen aviso o cambio de versión mayor vienen desmarcados.\n"
+        titulo.setToolTip("Los que traen aviso o un salto grande de versión (de la 2.x a la 3.x) "
+                          "vienen sin marcar.\n"
                           "Ctrl+clic para seleccionar varias filas."
                           + (f"\n{self.ayuda.text()}" if self.ayuda.text() else ""))
         textos.addWidget(titulo)
@@ -189,7 +194,7 @@ class PaginaActualizar(Pagina):
                          else "programas con versión nueva")
                 partes = [f"{marcados} marcado{'s' if marcados != 1 else ''}"]
                 if grandes:
-                    partes.append(f"{grandes} con cambio mayor, sin marcar")
+                    partes.append(f"{grandes} con salto grande de versión, sin marcar")
                 if self.hechos:
                     partes.append(f"{len(self.hechos)} ya actualizado{'s' if len(self.hechos) != 1 else ''}")
                 self.cifra.poner(str(pendientes), texto, "")
@@ -211,7 +216,7 @@ class PaginaActualizar(Pagina):
         self.b_actualizar.setVisible(hay)
         if self.ultima:      # sin busqueda no hay dato: una raya sola arriba se ve rota
             self.cabecera.dato("ultima", self.ultima, "Revisado", color="",
-                               tooltip="Hora de la última búsqueda en winget.")
+                               tooltip="Hora de la última búsqueda.")
         else:
             self.cabecera.quitar_dato("ultima")
 
@@ -290,8 +295,8 @@ class PaginaActualizar(Pagina):
         self._bloquear(True)
         if not self.lista:
             self._mostrar_vacio("Buscando versiones nuevas…", "")
-        self.ocupado("Consultando winget…")
-        self._avance("Consultando winget…")
+        self.ocupado("Buscando versiones nuevas…")
+        self._avance("Buscando versiones nuevas…")
         en_fondo(lambda _: actualizador.buscar(), self._buscado, self._fallo)
 
     def _avance(self, texto: str = "", hecho: int = 0, total: int = 0):
@@ -335,15 +340,15 @@ class PaginaActualizar(Pagina):
             self.t.setItem(i, 2, flecha)
             nueva = celda(a.disponible, color=tema.TEXTO,
                           tooltip=f"{a.version} → {a.disponible}"
-                          + (". Cambio de versión mayor." if grande else ""))
+                          + (". Salto grande de versión." if grande else ""))
             nueva.setFont(tema.fuente(tema.T_CUERPO, 600))
             self.t.setItem(i, 3, nueva)
             if id(a) in self.hechos:
                 self.t.setItem(i, 4, self._celda_resultado(True, "Actualizado"))
                 self._fijar_hecho(i)
             else:
-                aviso = a.aviso or ("Cambio grande de versión. Puede cambiar la interfaz o las "
-                                    "opciones." if grande else "")
+                aviso = a.aviso or ("Cambio grande de versión: puede cambiar el aspecto o las "
+                                    "opciones del programa." if grande else "")
                 it = celda(aviso, tooltip=aviso, color=tema.AMBAR)
                 if aviso:
                     it.setIcon(efectos.icono("aviso", tema.AVISO, 16))
@@ -398,7 +403,7 @@ class PaginaActualizar(Pagina):
         historial.conservar([(a.clave, f"No actualizar: {a.nombre}", "Actualizar programas")
                              for a in elegidos])
         self._quitar(elegidos)
-        self.libre(f"{len(elegidos)} programas excluidos.")
+        self.libre(f"{len(elegidos)} programas ya no se proponen.")
 
     def saltar(self):
         elegidos = self._elegir("Saltar versión", "Estos programas no se proponen hasta que salga "
@@ -463,6 +468,7 @@ class PaginaActualizar(Pagina):
         self._avance()
         self._bloquear(False)
         if not self.lista:
-            self._mostrar_vacio("winget no respondió", "Falla de conexión o winget ocupado.")
+            self._mostrar_vacio("winget no respondió", "Revisa tu conexión a internet o vuelve a "
+                                "intentar en unos minutos; winget puede estar ocupado.")
         self._datos()
         self.mostrar_fallo(texto)

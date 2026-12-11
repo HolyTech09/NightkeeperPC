@@ -200,7 +200,7 @@ def test_salud_alerta_cuando_sube_un_atributo_grave():
     d = salud.Disco("SN1", "Seagate", "Disco duro", 0, "Sano", smart={5: 8, 199: 3})
     salud.evaluar(d, [previa])
     assert d.alerta
-    assert any("sectores reasignados: 0 → 8" in c for c in d.cambios)
+    assert any("(sectores reasignados): 0 → 8" in c for c in d.cambios)
     assert any("CRC" in c for c in d.cambios)
 
 

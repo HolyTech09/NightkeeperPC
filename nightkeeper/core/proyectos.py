@@ -20,9 +20,9 @@ SALTAR = {"appdata", "windows", "program files", "program files (x86)", "program
           "node_modules", ".venv", "venv", "site-packages", "onedrive - personal"}
 # carpeta pesada -> archivo que debe estar al lado para estar seguros de que es de un proyecto
 DEPENDENCIAS = {
-    "node_modules": ("package.json", "node_modules", "npm install"),
-    ".venv": ("pyproject.toml|requirements.txt|setup.py|uv.lock", "entorno de Python", "uv sync / pip install"),
-    "venv": ("pyproject.toml|requirements.txt|setup.py", "entorno de Python", "pip install"),
+    "node_modules": ("package.json", "librerías de Node.js (node_modules)", "npm install"),
+    ".venv": ("pyproject.toml|requirements.txt|setup.py|uv.lock", "librerías de Python (.venv)", "uv sync / pip install"),
+    "venv": ("pyproject.toml|requirements.txt|setup.py", "librerías de Python (venv)", "pip install"),
     "target": ("Cargo.toml", "compilados de Rust", "cargo build"),
     "obj": ("*.csproj|*.fsproj|*.vbproj", "compilados de .NET", "dotnet build"),
     "bin": ("*.csproj|*.fsproj|*.vbproj", "compilados de .NET", "dotnet build"),
@@ -138,18 +138,18 @@ def buscar(carpetas: list[Path] | None = None, avisar=lambda _: None, profundida
                         if t >= 20 * 1024 ** 2:
                             encontrados[e.path.lower()] = Candidato(
                                 "dependencias", e.path, t, carpeta.name,
-                                f"{que} · se regenera con «{como}»", dias,
+                                f"{que} · se vuelven a crear con «{como}»", dias,
                                 marcado=dias >= DIAS_VIEJO)
                     continue
                 if n in SALTAR or n.startswith(".") and n not in (".claude",):
                     continue
                 if nivel < profundidad:
                     pila.append((Path(e.path), nivel + 1))
-    avisar("Revisando worktrees de git…")
+    avisar("Revisando copias extra de repositorios (git worktree)…")
     for r in repos:
         for c in _worktrees(Path(r)):
             encontrados.setdefault(c.ruta.lower(), c)
-    avisar("Revisando modelos de Hugging Face…")
+    avisar("Revisando modelos de IA descargados (Hugging Face)…")
     for c in _modelos_hf():
         encontrados.setdefault(c.ruta.lower(), c)
     from .historial import conservados
@@ -180,8 +180,8 @@ def _worktrees(repo: Path) -> list[Candidato]:
         if codigo_u:                              # sin rama remota: comparar con la principal
             _, sin_subir = _git(p, "log", "--oneline", "HEAD", "--not", "--remotes")
         pendientes = cambios.strip() != "" or sin_subir.strip() != ""
-        detalle = ("cambios sin confirmar o sin subir · no se toca" if pendientes
-                   else "worktree sin cambios pendientes · se quita con «git worktree remove»")
+        detalle = ("tiene cambios sin commit o sin subir · no se toca" if pendientes
+                   else "copia extra del repositorio, todo subido · se quita con «git worktree remove»")
         salida_c.append(Candidato("worktree", str(p), tamano(p), repo.name, detalle,
                                   _dias_sin_tocar(p, ".git"), marcado=False, repo=str(repo)))
         salida_c[-1].pendiente = pendientes   # type: ignore[attr-defined]
@@ -201,8 +201,8 @@ def _modelos_hf() -> list[Candidato]:
         except (ValueError, OSError):
             dias = 0
         salida.append(Candidato("modelo", str(d), tamano(d), nombre,
-                                "modelo de Hugging Face · se descarga otra vez si un programa lo pide; "
-                                "revisar antes si algún proyecto lo usa", dias, marcado=False))
+                                "modelo de IA descargado (Hugging Face) · se vuelve a bajar si un programa "
+                                "lo pide; revisa antes si algún proyecto lo usa", dias, marcado=False))
     return salida
 
 
@@ -224,7 +224,7 @@ def borrar(candidatos: list[Candidato], avisar=lambda _: None,
         avisar(f"Borrando {c.ruta}…")
         if c.tipo == "worktree":
             if getattr(c, "pendiente", True):
-                errores.append(f"{c.ruta}: tiene cambios pendientes")
+                errores.append(f"{c.ruta}: tiene cambios sin subir; no se tocó")
                 continue
             codigo, salida = _git(Path(c.repo), "worktree", "remove", c.ruta, tiempo=300)
             if codigo:
@@ -235,11 +235,11 @@ def borrar(candidatos: list[Candidato], avisar=lambda _: None,
             for ruta in res.sin_papelera:
                 errores.append(f"{ruta}: no cabe en la Papelera o la unidad no tiene Papelera; no se tocó")
             if not res.ok:
-                errores.append(f"{c.ruta}: Windows no pudo moverlo a la Papelera")
+                errores.append(f"{c.ruta}: Windows no pudo moverlo a la Papelera; puede estar abierto en otro programa")
         else:
             shutil.rmtree(c.ruta, onerror=_forzar)
             if Path(c.ruta).exists():
-                errores.append(f"{c.ruta}: algunos archivos estaban en uso")
+                errores.append(f"{c.ruta}: algunos archivos estaban en uso por otro programa y se quedaron")
         liberado += _liberado(c)
     return liberado, errores
 

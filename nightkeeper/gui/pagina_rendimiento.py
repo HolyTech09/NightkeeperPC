@@ -176,10 +176,11 @@ class PaginaRendimiento(Pagina):
         g.addWidget(_etiqueta("Programas que cierra"), 1, 0)
         self.cerrar = QLineEdit()
         self.cerrar.setPlaceholderText("Ej.: steam.exe, discord.exe")
-        self.cerrar.setToolTip("Nombres de .exe separados por coma.")
+        self.cerrar.setToolTip("Nombre del archivo de cada programa (.exe), separados por coma.\n"
+                               "Lo ves en el Administrador de tareas, pestaña Detalles.")
         g.addWidget(self.cerrar, 1, 1)
-        servicios = _etiqueta("Servicios que pausa")
-        servicios.setToolTip("Se reanudan al volver a Normal o al reiniciar.")
+        servicios = _etiqueta("Pausar en segundo plano")
+        servicios.setToolTip("Servicios de Windows. Se reanudan al volver a Normal o al reiniciar.")
         g.addWidget(servicios, 2, 0, Qt.AlignTop)
         self.rejilla_serv = QGridLayout()
         self.rejilla_serv.setHorizontalSpacing(22)
@@ -187,17 +188,18 @@ class PaginaRendimiento(Pagina):
         self.ch_serv = {}
         for s, nombre in ren.SERVICIOS.items():
             self.ch_serv[s] = QCheckBox(nombre)
-            self.ch_serv[s].setToolTip("Se reanuda al volver a Normal o al reiniciar.")
+            self.ch_serv[s].setToolTip(f"Servicio {s}. Se reanuda al volver a Normal o al reiniciar.")
         g.addLayout(self.rejilla_serv, 2, 1)
         self.rejilla_otros = QGridLayout()
         self.rejilla_otros.setHorizontalSpacing(22)
         self.rejilla_otros.setVerticalSpacing(10)
         self.ch_notif = QCheckBox("Silenciar notificaciones")
-        self.ch_ram = QCheckBox("Liberar RAM")
+        self.ch_ram = QCheckBox("Liberar memoria")
         self.ch_juego = QCheckBox("Modo de juego")
-        self.ch_wsl = QCheckBox("Apagar WSL (Docker, Podman)")
-        self.ch_wsl.setToolTip("Libera la RAM de WSL, Docker y Podman. Vuelven a arrancar al "
-                               "abrirlos.")
+        self.ch_juego.setToolTip("Modo de juego de Windows: le da prioridad al juego abierto.")
+        self.ch_wsl = QCheckBox("Apagar Docker y Linux (WSL)")
+        self.ch_wsl.setToolTip("Apaga Linux para Windows (WSL), Docker y Podman y libera la "
+                               "memoria que usan. Vuelven a arrancar al abrirlos.")
         self.ch_reabrir = QCheckBox("Reabrir programas al volver a Normal")
         self._otros = (self.ch_notif, self.ch_ram, self.ch_juego, self.ch_wsl, self.ch_reabrir)
         g.addWidget(_etiqueta("Además"), 3, 0, Qt.AlignTop)
@@ -205,8 +207,8 @@ class PaginaRendimiento(Pagina):
         g.addWidget(_etiqueta("Nunca cerrar"), 4, 0)
         self.nunca = QLineEdit(", ".join(self.cfg.get("nunca_cerrar", [])))
         self.nunca.setPlaceholderText("Ej.: obs64.exe, discord.exe")
-        self.nunca.setToolTip("Ningún perfil cierra estos programas. Antivirus, VPN y agentes "
-                              "de TI ya están protegidos.")
+        self.nunca.setToolTip("Ningún perfil cierra estos programas. El antivirus, la VPN y los "
+                              "programas de la empresa ya están protegidos.")
         g.addWidget(self.nunca, 4, 1)
         g.setColumnStretch(1, 1)
         c.addLayout(g)
@@ -260,7 +262,9 @@ class PaginaRendimiento(Pagina):
         izq.addSpacing(6)
         acciones = QHBoxLayout()
         acciones.setSpacing(10)
-        self.b_ram = boton("Liberar RAM", principal=True, icono="memoria")
+        self.b_ram = boton("Liberar memoria", principal=True, icono="memoria")
+        self.b_ram.setToolTip("Vacía la memoria (RAM) que los programas tienen apartada sin usar. "
+                              "Windows vuelve a cargar lo que haga falta.")
         self.b_ram.setIconSize(QSize(18, 18))
         self.b_ram.setMinimumWidth(176)
         acciones.addWidget(self.b_ram)
@@ -280,7 +284,7 @@ class PaginaRendimiento(Pagina):
         auto.setSpacing(8)
         self.ch_auto = QCheckBox("Liberar automáticamente al pasar de")
         self.ch_auto.setToolTip("Como máximo una vez cada 2 minutos. Con esta opción, NightkeeperPC "
-                                "sigue en el área de notificaciones al cerrar la ventana.")
+                                "sigue abierto junto al reloj al cerrar la ventana.")
         self.limite = QSpinBox()
         self.limite.setRange(50, 95)
         self.limite.setSuffix(" %")
@@ -294,8 +298,9 @@ class PaginaRendimiento(Pagina):
         auto.addStretch(1)
         c.addLayout(auto)
         self.ch_vigilar = QCheckBox("Avisar al instalar un programa nuevo")
-        self.ch_vigilar.setToolTip("Con esta opción, NightkeeperPC sigue en el área de "
-                                   "notificaciones al cerrar la ventana.")
+        self.ch_vigilar.setToolTip("Avisa junto al reloj cuando aparece un programa nuevo en la PC, "
+                                   "para revisarlo en el Desinstalador. Con esta opción, NightkeeperPC sigue abierto junto al "
+                                   "reloj al cerrar la ventana.")
         self.ch_vigilar.setChecked(bool(self.cfg.get("vigilar", True)))
         c.addWidget(self.ch_vigilar)
         return tarjeta
@@ -396,9 +401,9 @@ class PaginaRendimiento(Pagina):
         # recalculaba el estilo de la cabecera sin que nada cambiara)
         nuevo = nivel != self._nivel_ram
         self._nivel_ram = nivel
-        self.cabecera.dato("ram", f"{m.porcentaje:.0f} %", "RAM en uso" if nuevo else "",
+        self.cabecera.dato("ram", f"{m.porcentaje:.0f} %", "Memoria en uso" if nuevo else "",
                            color=nivel if nuevo else None,
-                           tooltip=f"{_tam(m.en_uso)} de {_tam(m.total)}")
+                           tooltip=f"Memoria (RAM): {_tam(m.en_uso)} de {_tam(m.total)}")
 
     def liberar(self, silencioso: bool = False):
         if self.trabajando:
@@ -406,28 +411,28 @@ class PaginaRendimiento(Pagina):
         self.trabajando = True
         self.b_ram.setEnabled(False)
         self.b_ram.setText("Liberando…")
-        self.ocupado("Liberando RAM…")
+        self.ocupado("Liberando memoria…")
 
         def fin(r):
             self.trabajando = False
             self.b_ram.setEnabled(True)
-            self.b_ram.setText("Liberar RAM")
+            self.b_ram.setText("Liberar memoria")
             liberado, aviso = r
-            texto = f"{_tam(liberado)} de RAM liberados."
+            texto = f"{_tam(liberado)} de memoria liberados."
             if silencioso:
-                texto = f"Liberación automática: {_tam(liberado)} de RAM."
+                texto = f"Liberación automática: {_tam(liberado)} de memoria."
             self.libre(texto + (f" {aviso}" if aviso else ""))
             if not silencioso:
-                self._avisar_bandeja("Liberar RAM", texto + (f" {aviso}" if aviso else ""))
+                self._avisar_bandeja("Liberar memoria", texto + (f" {aviso}" if aviso else ""))
             self._medir()
 
         def mal(t):
             self.trabajando = False
             self.b_ram.setEnabled(True)
-            self.b_ram.setText("Liberar RAM")
+            self.b_ram.setText("Liberar memoria")
             self.mostrar_fallo(t)
             if not silencioso:
-                self._avisar_bandeja("Liberar RAM", f"No se pudo liberar la RAM: {t}")
+                self._avisar_bandeja("Liberar memoria", f"No se pudo liberar la memoria: {t}")
 
         en_fondo(lambda _: ren.liberar_ram(), fin, mal)
 
@@ -500,8 +505,8 @@ class PaginaRendimiento(Pagina):
             self._marcar_activo()
             return
         if not sistema.es_admin() and clave != "normal":
-            informar(self, "Perfiles", "Cambiar de perfil requiere ejecutar NightkeeperPC como "
-                     "administrador.", error=True)
+            informar(self, "Perfiles", "Para cambiar de perfil, abre NightkeeperPC como "
+                     "administrador (clic derecho > Ejecutar como administrador).", error=True)
             self._marcar_activo()
             return
         p = self._perfil(clave)
@@ -666,14 +671,16 @@ class PaginaRendimiento(Pagina):
             b.setVisible(accion in acciones)
             b.setEnabled(admin)
             b.setToolTip(ayudas[accion] + ("" if admin else
-                                           "\nRequiere ejecutar NightkeeperPC como administrador."))
+                                           "\nHay que abrir NightkeeperPC como administrador."))
         # apagada, «Encender» es el principal y «Encender reducida» queda normal
         reducir = self.h_botones["reducir"]
         reducir.setText("Reducir" if h.encendida else "Activar reducida")
         reducir.setProperty("principal", h.encendida)
         reducir.style().unpolish(reducir)
         reducir.style().polish(reducir)
-        self._dato_hiber = (dato, color, f"Archivo de hibernación: {h.texto.lower()}"
+        self._dato_hiber = (dato, color, "Windows guarda aquí lo que tienes abierto al hibernar y "
+                            "lo usa para encender más rápido.\n"
+                            f"Archivo de hibernación (hiberfil.sys): {h.texto.lower()}"
                             + (f", {_tam(h.tamano)}" if h.tamano else "")
                             + (". Inicio rápido activo." if h.inicio_rapido else "."))
         self._poner_dato_hiber()
@@ -723,8 +730,8 @@ class PaginaRendimiento(Pagina):
         if h is None or self._hiber_ocupado:
             return
         if not sistema.es_admin():
-            informar(self, "Hibernación", "Cambiar la hibernación requiere ejecutar NightkeeperPC "
-                     "como administrador.", error=True)
+            informar(self, "Hibernación", "Para cambiar la hibernación, abre NightkeeperPC como "
+                     "administrador (clic derecho > Ejecutar como administrador).", error=True)
             return
         titulo, texto, si, peligro = self._texto_confirmar(accion, h)
         if not preguntar(self, titulo, texto, si=si, peligro=peligro):

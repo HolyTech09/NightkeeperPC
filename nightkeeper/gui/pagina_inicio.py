@@ -46,7 +46,7 @@ def _programas(n: int) -> str:
 def _veredicto(activos: int, total: int) -> str:
     """Linea bajo la cifra: cuantos hay en total."""
     if total == 0:
-        return "Ningún elemento de inicio"
+        return "Ningún programa se abre solo"
     if activos == 0:
         return "Todos deshabilitados"
     return f"de {total} en la lista"
@@ -188,15 +188,15 @@ class _Dato(QWidget):
             self.setToolTip(tooltip)
 
 
-NOTA = ("Los elementos de todos los usuarios y las tareas requieren ejecutar NightkeeperPC como "
-        "administrador. Los cambios se aplican al reiniciar.")
-RETRASAR = "Retrasa el inicio del programa seleccionado unos segundos."
+NOTA = ("Para cambiar lo de todos los usuarios y las tareas programadas, abre NightkeeperPC como "
+        "administrador. Los cambios se notan al reiniciar.")
+RETRASAR = "Abre el programa seleccionado unos segundos después, para que la PC responda antes."
 
 
 class PaginaInicio(Pagina):
     def __init__(self):
         super().__init__("Inicio de Windows",
-                         "Deshabilitar un elemento no lo desinstala.", seccion="inicio")
+                         "Programas que se abren solos al iniciar Windows. Deshabilitar uno no lo desinstala.", seccion="inicio")
         self.elementos: list[inicio.Elemento] = []
         self.cargado = False
         self._aviso = ""
@@ -213,7 +213,7 @@ class PaginaInicio(Pagina):
         self.heroe.capa.addLayout(fila)
         izq = QVBoxLayout()
         izq.setSpacing(4)
-        self.antetitulo = QLabel("Habilitados al iniciar")
+        self.antetitulo = QLabel("Se abren al iniciar Windows")
         self.antetitulo.setObjectName("rotulo")
         self.cifra = Cifra("–", "", tam=tema.T_CIFRA_XL)
         self.cifra.texto.setObjectName("subtitulo")
@@ -229,11 +229,11 @@ class PaginaInicio(Pagina):
         datos = QVBoxLayout()
         datos.setSpacing(10)
         self.d_apagados = _Dato("deshabilitados", "No se inician con Windows. Siguen instalados.")
-        self.d_retrasados = _Dato("retrasados", "Se inician unos segundos después de iniciar "
-                                                "sesión.")
-        self.d_tareas = _Dato("tareas habilitadas", "Tareas programadas de otros programas "
-                                                    "(actualizadores, lanzadores) que se ejecutan al "
-                                                    "iniciar sesión o al arrancar.")
+        self.d_retrasados = _Dato("retrasados", "Se abren unos segundos después de iniciar sesión, "
+                                                "para que la PC responda antes.")
+        self.d_tareas = _Dato("tareas programadas", "Tareas de otros programas, como actualizadores, "
+                                                    "que Windows ejecuta al encender la PC o al "
+                                                    "iniciar sesión.")
         self.datos = (self.d_apagados, self.d_retrasados, self.d_tareas)
         # en ventanas anchas van en columna junto a la cifra; en bajas, en fila (ver _acomodar)
         self.rejilla_datos = QHBoxLayout()
@@ -256,14 +256,15 @@ class PaginaInicio(Pagina):
         cab = QHBoxLayout()
         cab.setSpacing(12)
         cab.addWidget(MosaicoIcono("reloj", "inicio", 40), 0, Qt.AlignVCenter)
-        t_turnos = QLabel("Inicio escalonado")
+        t_turnos = QLabel("Inicio por turnos")
         t_turnos.setObjectName("encabezado")
         cab.addWidget(t_turnos, 1)
         self.turnos.capa.addLayout(cab)
         self.turnos.capa.addSpacing(10)
-        self.b_escalonar = boton("Escalonar", principal=True)
-        self.b_escalonar.setToolTip("Abre y cierra cada programa de inicio para medir su consumo "
-                                    "y calcula cuánto retrasar cada uno.")
+        self.b_escalonar = boton("Calcular turnos", principal=True)
+        self.b_escalonar.setToolTip("Abre y cierra cada programa de inicio para medir cuánto carga "
+                                    "la PC y calcula cuántos segundos esperar para abrir cada uno, "
+                                    "para que no arranquen todos a la vez (inicio escalonado).")
         self.sitio_turnos = QVBoxLayout()
         self.sitio_turnos.setContentsMargins(0, 0, 0, 0)
         self.sitio_turnos.addWidget(self.b_escalonar)
@@ -276,13 +277,13 @@ class PaginaInicio(Pagina):
         barra = QHBoxLayout()
         barra.setContentsMargins(20, 14, 14, 10)
         barra.setSpacing(8)
-        self.t_lista = QLabel("Elementos de inicio")
+        self.t_lista = QLabel("Programas de inicio")
         self.t_lista.setObjectName("encabezado")
         barra.addWidget(self.t_lista, 1, Qt.AlignVCenter)
         self.b_retrasar = boton("Retrasar…", icono="reloj")
         self.b_retrasar.setToolTip(RETRASAR)
         self.b_normal = boton("Quitar retraso")
-        self.b_normal.setToolTip("Vuelve a iniciarlo al iniciar sesión, sin esperar.")
+        self.b_normal.setToolTip("Vuelve a abrirlo al iniciar sesión, sin esperar.")
         self.b_abrir = boton("Abrir ubicación", icono="carpeta")
         self.b_abrir.setToolTip("Abre la carpeta del programa en el Explorador.")
         self.b_actualizar = boton("Actualizar", fantasma=True, icono="actualizar")
@@ -292,6 +293,9 @@ class PaginaInicio(Pagina):
         self.lista.capa.addLayout(barra)
 
         self.t = tabla(["Programa", "Estado", "Origen", "Comando"], estirar=3)
+        self.t.horizontalHeaderItem(2).setToolTip("Desde dónde se abre: el registro de Windows, la "
+                                                  "carpeta Inicio o una tarea programada.")
+        self.t.horizontalHeaderItem(3).setToolTip("Lo que Windows ejecuta exactamente.")
         # la tarjeta ya es el contenedor blanco: la tabla va sin filo propio (solo el aro de foco)
         self.t.setObjectName("tablaInicio")
         sin_marco(self.t)
@@ -306,7 +310,7 @@ class PaginaInicio(Pagina):
         cuerpo.addWidget(self.t, 1)
 
         # cargando, lista vacia o error al leer: en lugar de la tabla, con el buho
-        self.vacio = EstadoVacio("Leyendo elementos de inicio…", mascota=80)
+        self.vacio = EstadoVacio("Leyendo programas de inicio…", mascota=80)
         self.vacio.accion.connect(self.cargar)
         self.vacio.setMinimumHeight(140)
         self.vacio.hide()
@@ -385,14 +389,14 @@ class PaginaInicio(Pagina):
         self.b_escalonar.setEnabled(True)
         self.libre("")
         if not cands:
-            informar(self, "Escalonar", "Ningún programa de inicio se puede retrasar.")
+            informar(self, "Inicio por turnos", "Ningún programa de inicio se puede retrasar.")
             return
-        texto = ("Se abrirá y cerrará cada programa de inicio para medir su consumo al arrancar: "
-                 f"{len(faltan)} por medir, 40 segundos cada uno. No uses la PC durante la medición.")
+        texto = ("Se abrirá y cerrará cada programa de inicio para medir cuánto carga la PC: "
+                 f"{len(faltan)} por medir, unos 40 segundos cada uno. No uses la PC mientras tanto.")
         if abiertos:
             texto += ("\n\nYa están abiertos y no se medirán (ciérralos para incluirlos): "
                       + ", ".join(abiertos))
-        if faltan and not preguntar(self, "Escalonar", texto, si="Medir"):
+        if faltan and not preguntar(self, "Inicio por turnos", texto, si="Medir"):
             return
         from ..core import escalonado
         self.b_escalonar.setEnabled(False)
@@ -417,20 +421,20 @@ class PaginaInicio(Pagina):
                 lineas.append(f"• {p.elemento.nombre}: sin medir, sin cambios")
                 continue
             cuando = "al iniciar sesión" if p.retraso == 0 else f"{p.retraso} s después"
-            lineas.append(f"• {p.elemento.nombre}: {cuando}  (CPU {p.cpu_s:.0f} s, disco "
+            lineas.append(f"• {p.elemento.nombre}: {cuando}  (procesador {p.cpu_s:.0f} s, disco "
                           f"{p.disco_mb:.0f} MB)")
         cambios = [p for p in planes if p.medido and p.retraso != p.elemento.retraso]
         resumen = (f"Esta PC: {int(cap['cpu'])} núcleos, disco {cap['tipo_disco']}.\n\n" + "\n".join(lineas))
         if not cambios:
-            informar(self, "Escalonar", resumen + "\n\nNo hay cambios que hacer.")
+            informar(self, "Inicio por turnos", resumen + "\n\nNo hay cambios que hacer.")
             return
         if all(p.retraso == 0 for p in planes if p.medido):
             resumen += "\n\nEsta PC puede abrir todo a la vez; no hace falta retrasar nada."
-        if not preguntar(self, "Escalonar", resumen + "\n\n¿Aplicar?", si="Aplicar"):
+        if not preguntar(self, "Inicio por turnos", resumen + "\n\n¿Aplicar?", si="Aplicar"):
             return
         self.ocupado("Aplicando…")
         en_fondo(lambda avisar: escalonado.aplicar(planes, avisar),
-                 lambda hechos: self._recargar("Escalonado: " + "; ".join(hechos)), self.mostrar_fallo)
+                 lambda hechos: self._recargar("Turnos aplicados: " + "; ".join(hechos)), self.mostrar_fallo)
 
     # ------------------------------------------------------------ lista
     def showEvent(self, e):
@@ -453,7 +457,7 @@ class PaginaInicio(Pagina):
         self.b_actualizar.setEnabled(False)
         self.ocupado("Leyendo programas y tareas de inicio…")
         if not self.elementos:
-            self._mostrar_vacio("Leyendo elementos de inicio…")
+            self._mostrar_vacio("Leyendo programas de inicio…")
         en_fondo(lambda _: inicio.listar(editores=True), self._llenar, self._fallo_carga)
 
     def _fallo_carga(self, texto: str):
@@ -484,7 +488,7 @@ class PaginaInicio(Pagina):
                 ayuda = (f"Marcado: tarea habilitada\n{e.tarea}" if e.tarea else
                          "Marcado: tarea habilitada")
             else:
-                ayuda = "Marcado: se inicia con Windows"
+                ayuda = "Marcado: se abre al iniciar Windows"
             nombre = celda(e.nombre, check=e.activo, tooltip=ayuda)
             nombre.setData(Qt.UserRole, e)
             t.setItem(i, 0, nombre)
@@ -500,7 +504,7 @@ class PaginaInicio(Pagina):
         if elementos:
             self._mostrar_tabla()
         else:
-            self._mostrar_vacio("Ningún elemento de inicio")
+            self._mostrar_vacio("Ningún programa se abre solo")
         self._resumir()
         self._seleccion()
 
@@ -510,7 +514,7 @@ class PaginaInicio(Pagina):
         texto = e.origen.removeprefix("Tarea ")
         texto = texto[:1].upper() + texto[1:]
         ayuda = (f"Tarea programada que se ejecuta {inicio.TEXTO_DISPARO.get(e.disparo, '')}.\n"
-                 f"Editor: {e.editor or 'desconocido'}\nRuta en el Programador de tareas: {e.tarea}")
+                 f"Publicado por: {e.editor or 'desconocido'}\nRuta en el Programador de tareas: {e.tarea}")
         it = celda(texto, orden=f"tarea {texto.lower()}", tooltip=ayuda)
         it.setData(TIPO_ORIGEN, "Tarea")
         return it
@@ -519,16 +523,16 @@ class PaginaInicio(Pagina):
         retrasado = e.activo and e.subclave == "Retrasado"
         if retrasado:
             texto, tipo, ayuda = (f"Retrasado · {_texto_retraso(e)}", "retrasado",
-                                  f"Se inicia {_texto_retraso(e)} después de iniciar sesión.")
+                                  f"Se abre {_texto_retraso(e)} después de iniciar sesión.")
         elif e.activo and e.es_tarea:
             texto, tipo = "Habilitado", "activo"
             ayuda = f"Se ejecuta {inicio.TEXTO_DISPARO.get(e.disparo, 'al iniciar sesión')}."
         elif e.activo:
-            texto, tipo, ayuda = "Habilitado", "activo", "Se inicia al iniciar sesión."
+            texto, tipo, ayuda = "Habilitado", "activo", "Se abre al iniciar sesión."
         elif e.es_tarea:
             texto, tipo, ayuda = "Deshabilitado", "apagado", "La tarea no se ejecuta."
         else:
-            texto, tipo, ayuda = "Deshabilitado", "apagado", "No se inicia con Windows."
+            texto, tipo, ayuda = "Deshabilitado", "apagado", "No se abre al iniciar Windows."
         it = celda(texto, orden=(0, e.retraso) if e.activo else (1, 0), tooltip=ayuda)
         it.setData(TIPO_ESTADO, tipo)
         return it
@@ -558,7 +562,7 @@ class PaginaInicio(Pagina):
         self.d_tareas.poner(f"{tareas_activas} de {len(tareas)}" if tareas else "0",
                             f"{tareas_activas} de {len(tareas)} tareas de otros programas "
                             "habilitadas." if tareas else
-                            "Ninguna tarea de otros programas se ejecuta al iniciar.")
+                            "Ninguna tarea de otros programas se ejecuta al iniciar Windows.")
 
     # ------------------------------------------------------------ activar o desactivar
     def _quietos(self):
@@ -572,10 +576,10 @@ class PaginaInicio(Pagina):
         if e is None or quiere == e.activo:
             return
         if e.es_tarea and not quiere and e.disparo == "arranque":
-            texto = (f"«{e.nombre}» se ejecuta al arrancar Windows, antes de iniciar sesión. Suele "
-                     "ser un componente que el programa necesita (por ejemplo, la protección de "
-                     "una VPN o el control de un dispositivo).\n\nSi la deshabilitas, el programa "
-                     "puede dejar de funcionar bien. Se puede volver a habilitar aquí.\n\n"
+            texto = (f"«{e.nombre}» se ejecuta al encender la PC, antes de iniciar sesión. Suele "
+                     "ser una parte que el programa necesita (por ejemplo, la conexión de una VPN "
+                     "o el control de una impresora o un mouse).\n\nSi la deshabilitas, ese "
+                     "programa puede dejar de funcionar bien. Puedes volver a habilitarla aquí.\n\n"
                      "¿Deshabilitar la tarea?")
             if not preguntar(self, "Deshabilitar tarea", texto, si="Deshabilitar", no="Cancelar"):
                 self._regresar(item, e)
@@ -600,7 +604,7 @@ class PaginaInicio(Pagina):
                 soltar()
                 self.libre("")
                 if not sistema.es_admin():
-                    texto += "\n\nPuede requerir ejecutar NightkeeperPC como administrador."
+                    texto += "\n\nPrueba abrir NightkeeperPC como administrador."
                 self._no_cambio(item, e, texto)
 
             en_fondo(lambda _: inicio.cambiar(e, quiere), listo, mal)
@@ -608,7 +612,7 @@ class PaginaInicio(Pagina):
         try:
             inicio.cambiar(e, quiere)
         except OSError as err:
-            self._no_cambio(item, e, "Requiere ejecutar NightkeeperPC como administrador."
+            self._no_cambio(item, e, "Abre NightkeeperPC como administrador para cambiarlo."
                             if not sistema.es_admin() else str(err))
             return
         self._cambiado(item, e)
@@ -631,7 +635,7 @@ class PaginaInicio(Pagina):
         if e.es_tarea:
             self.libre(f"Tarea «{e.nombre}» {'habilitada' if e.activo else 'deshabilitada'}.")
         else:
-            self.libre(f"«{e.nombre}» {'se iniciará' if e.activo else 'ya no se iniciará'} con Windows.")
+            self.libre(f"«{e.nombre}» {'se abrirá' if e.activo else 'ya no se abrirá'} al iniciar Windows.")
         self._resumir()
 
     # ------------------------------------------------------------ botones
@@ -668,14 +672,14 @@ class PaginaInicio(Pagina):
         textos = [t for _, t in inicio.RETRASOS]
         actual = next((i for i, (s, _) in enumerate(inicio.RETRASOS) if s == e.retraso), 1)
         texto, ok = QInputDialog.getItem(self, "Retrasar",
-                                         f"Retraso de «{e.nombre}» después de iniciar sesión:",
+                                         f"Esperar antes de abrir «{e.nombre}»:",
                                          textos, actual, False)
         if not ok:
             return
         segundos = dict((t, s) for s, t in inicio.RETRASOS)[texto]
         self.ocupado(f"Retrasando «{e.nombre}»…")
         en_fondo(lambda _: inicio.retrasar(e, segundos),
-                 lambda _: self._recargar(f"«{e.nombre}» se iniciará {texto} después de iniciar sesión."),
+                 lambda _: self._recargar(f"«{e.nombre}» se abrirá {texto} después de iniciar sesión."),
                  self.mostrar_fallo)
 
     def _quitar_retraso(self):
@@ -685,7 +689,7 @@ class PaginaInicio(Pagina):
             return
         self.ocupado(f"Quitando el retraso de «{e.nombre}»…")
         en_fondo(lambda _: inicio.quitar_retraso(e),
-                 lambda _: self._recargar(f"«{e.nombre}» se iniciará al iniciar sesión."),
+                 lambda _: self._recargar(f"«{e.nombre}» se abrirá al iniciar sesión, sin esperar."),
                  self.mostrar_fallo)
 
     def _recargar(self, aviso: str):

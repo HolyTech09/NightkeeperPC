@@ -206,7 +206,7 @@ class _ModeloArbol(QAbstractItemModel):
             if n.modificado:
                 texto += f"\nÚltimo cambio: {_fecha(n.modificado)}"
             if n.sin_acceso:
-                texto += "\nSin acceso: su contenido no se cuenta."
+                texto += "\nWindows no deja leerla: su contenido no se cuenta."
             return texto
         return None
 
@@ -573,7 +573,7 @@ class PaginaEspacio(Pagina):
             self.origen.setItemData(i, f"{_legible(d.libre)} libres de {_legible(d.total)}", Qt.ToolTipRole)
         perfil = os.environ.get("USERPROFILE", "")
         if perfil:
-            self.origen.addItem("Carpeta de usuario", perfil)
+            self.origen.addItem("Tu carpeta de usuario", perfil)
         if self._origen and self.origen.findData(self._origen) < 0:
             self.origen.addItem(self._origen, self._origen)
         self.origen.addItem("Elegir carpeta…", ELEGIR)
@@ -772,7 +772,7 @@ class PaginaEspacio(Pagina):
         self.libre(nota)
         if res.raiz.archivos == 0 and not res.raiz.hijos:
             if res.raiz.sin_acceso:
-                self.inicio.poner("Sin acceso", "Windows no permite leer esta carpeta.")
+                self.inicio.poner("Sin permiso para leerla", "Windows no permite leer esta carpeta.")
             else:
                 self.inicio.poner("Carpeta vacía", f"{_legible(res.en_nube)} solo en la nube (OneDrive)."
                                   if res.en_nube else "")
@@ -799,13 +799,13 @@ class PaginaEspacio(Pagina):
         self._boton_viejos()
         partes, ayuda = [], []
         if res.sin_acceso:
-            partes.append(f"{_numero(res.sin_acceso)} carpetas sin acceso.")
+            partes.append(f"{_numero(res.sin_acceso)} carpetas que Windows no deja leer.")
         if res.en_nube:
             partes.append(f"{_legible(res.en_nube)} de OneDrive solo en la nube (no ocupan disco).")
         if d is not None and len(res.raiz.ruta.rstrip("\\")) == 2 and res.raiz.tamano > d.usado * 1.05:
-            partes.append("Suma más que lo usado del disco: los enlaces duros se cuentan dos veces.")
-            ayuda.append("Windows guarda algunos archivos en dos lugares a la vez (enlaces duros), "
-                         "como WinSxS y System32.")
+            partes.append("Suma más que lo usado del disco: algunos archivos de Windows se cuentan dos veces.")
+            ayuda.append("Windows tiene archivos que aparecen en dos carpetas a la vez y ocupan una sola "
+                         "vez (enlaces duros, como WinSxS y System32).")
         self.resumen.setText(" ".join(partes))
         self.resumen.setToolTip("\n".join(ayuda))
 
@@ -957,8 +957,8 @@ class PaginaEspacio(Pagina):
                  f"\n\nTotal: {_legible(total)}. Se puede recuperar mientras no se vacíe la Papelera. "
                  "Si un programa usa estos archivos, puede dejar de funcionar.")
         if bloqueados:
-            texto += (f"\n\n{len(bloqueados)} protegidos se omiten (Windows, programas o "
-                      "carpetas principales).")
+            texto += (f"\n\n{len(bloqueados)} se dejan como están porque son de Windows, de "
+                      "programas o carpetas principales.")
         if not preguntar(self, "Mover a la Papelera", texto, si="Mover a la Papelera",
                          no="Cancelar", peligro=True):
             return
@@ -1019,7 +1019,8 @@ class PaginaEspacio(Pagina):
                           "\n\nPara borrarlos, usa el Explorador.")
         faltan = [r for r, _, _ in libres if r not in idos and r not in resultado.sin_papelera]
         if faltan and not resultado.ok:
-            avisos.append("Windows no pudo moverlos; puede que estén abiertos en otro programa:\n"
+            avisos.append("Windows no pudo moverlos; puede que estén abiertos en otro programa. Ciérralo y "
+                          "vuelve a intentar:\n"
                           + "\n".join(f"• {r}" for r in faltan[:6]))
         if avisos:
             informar(self, "Mover a la Papelera", "\n\n".join(avisos))

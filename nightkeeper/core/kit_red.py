@@ -291,7 +291,7 @@ def armar(destino: Path, avisar=lambda _: None, chips: dict[str, str] | None = N
     (raiz / "kit.json").write_text(json.dumps(manifiesto, indent=1, ensure_ascii=False), encoding="utf-8")
     (raiz / "LEEME.txt").write_text(
         "Drivers de red para instalar sin internet (descargados del Catálogo de Microsoft Update).\n\n"
-        "- Con NightkeeperPC: Drivers > Kit de red > Instalar kit, o deja esta carpeta junto a\n"
+        "- Con NightkeeperPC: Drivers > Kit sin internet > Instalar kit en esta PC, o deja esta carpeta junto a\n"
         "  «Instalar NightkeeperPC.exe» y se instala junto con el programa.\n"
         "- Sin NightkeeperPC, en una consola de administrador, por cada .cab:\n"
         "      expand -F:* \"<archivo>.cab\" C:\\kit\n"
@@ -344,7 +344,7 @@ def instalar(carpeta: Path, avisar=lambda _: None) -> str:
     time.sleep(5)
     shutil.rmtree(trabajo, ignore_errors=True)
     despues = sin_driver()
-    lineas = [f"Paquetes agregados al almacén de drivers: {agregados}."]
+    lineas = [f"Drivers agregados a Windows: {agregados}."]
     if danados:
         lineas.append("No se pudieron abrir (hay que volver a armar el kit):\n"
                       + "\n".join(f"  • {d}" for d in danados))

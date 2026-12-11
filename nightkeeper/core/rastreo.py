@@ -109,7 +109,7 @@ def _servicios() -> list[Referencia]:
             visible = s
         objetivo = ruta_de_comando(dll) if dll else ruta_de_comando(imagen)
         refs.append(Referencia("servicio", s, visible or s, objetivo, visible or s,
-                               f"Servicio de Windows «{visible or s}»"))
+                               f"Servicio en segundo plano «{visible or s}»"))
     return refs
 
 
@@ -150,7 +150,7 @@ def _inicio() -> list[Referencia]:
                 if nombre and isinstance(dato, str):
                     refs.append(Referencia("valor", f"{NOMBRE[colmena]}\\{ruta}", nombre,
                                            ruta_de_comando(dato), nombre,
-                                           "Arranca con Windows"))
+                                           "Inicio automático con Windows"))
     return refs
 
 
@@ -163,7 +163,7 @@ def _app_paths() -> list[Referencia]:
                 destino = _leer(colmena, f"{ruta}\\{exe}")
                 refs.append(Referencia("registro", f"{NOMBRE[colmena]}\\{ruta}\\{exe}", "",
                                        ruta_de_comando(destino), Path(exe).stem,
-                                       "Ruta de la aplicación (App Paths)"))
+                                       "Atajo para abrirlo desde Ejecutar (App Paths)"))
     return refs
 
 
@@ -178,7 +178,7 @@ def _clases() -> list[Referencia]:
             objetivo = ruta_de_comando(destino)
             if objetivo:
                 refs.append(Referencia("registro", f"{NOMBRE[colmena]}\\{base}", "", objetivo,
-                                       _leer(colmena, base) or clsid, "Componente COM"))
+                                       _leer(colmena, base) or clsid, "Componente que usan otros programas (COM)"))
         if "WOW6432Node" in ruta:
             continue
         for progid in _subclaves(colmena, ruta):
@@ -189,7 +189,7 @@ def _clases() -> list[Referencia]:
             objetivo = ruta_de_comando(destino)
             if objetivo:
                 refs.append(Referencia("registro", f"{NOMBRE[colmena]}\\{ruta}\\{progid}", "",
-                                       objetivo, progid, "Tipo de archivo (Abrir con)"))
+                                       objetivo, progid, "Tipo de archivo que abre (Abrir con)"))
     return refs
 
 
@@ -206,7 +206,7 @@ def _firewall() -> list[Referencia]:
         if nombre.startswith("@"):
             nombre = Path(app).stem
         refs.append(Referencia("firewall", id_regla, nombre, ruta_de_comando(app), nombre,
-                               f"Regla del firewall «{nombre}»"))
+                               f"Permiso de red «{nombre}»"))
     return refs
 
 

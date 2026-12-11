@@ -90,7 +90,7 @@ def importar(origen: Path) -> list[str]:
     hecho = []
     if isinstance(datos.get("limpieza"), dict):
         historial.guardar_marcas({**historial.marcas(), **datos["limpieza"]})
-        hecho.append(f"Limpieza: {sum(datos['limpieza'].values())} categorías marcadas.")
+        hecho.append(f"Limpieza: {sum(datos['limpieza'].values())} tipos de archivo marcados.")
     r = datos.get("rendimiento")
     if isinstance(r, dict):
         cfg = rendimiento.cargar_config()          # se queda el perfil activo y su estado locales
@@ -110,7 +110,7 @@ def importar(origen: Path) -> list[str]:
     if isinstance(datos.get("no_actualizar"), dict) and datos["no_actualizar"]:
         historial.conservar([(k, v.get("texto", k) if isinstance(v, dict) else k, "Actualizar programas")
                              for k, v in datos["no_actualizar"].items()])
-        hecho.append(f"No actualizar: {len(datos['no_actualizar'])} programas.")
+        hecho.append(f"Programas que no se actualizan: {len(datos['no_actualizar'])}.")
     if isinstance(datos.get("privacidad"), list) and datos["privacidad"]:
         posibles = {e.ajuste.clave for e in privacidad.estados() if e.puede and not e.empresa}
         quiere = [c for c in datos["privacidad"] if c in posibles]
@@ -124,7 +124,7 @@ def importar(origen: Path) -> list[str]:
             programada.programar(frec)
             hecho.append(f"Mantenimiento automático: {programada.NOMBRES[frec].lower()}.")
         except Exception as e:     # noqa: BLE001
-            hecho.append(f"Mantenimiento automático: error ({e}).")
+            hecho.append(f"Mantenimiento automático: no se pudo programar ({e}).")
     if datos.get("programas"):
         hecho.append(f"Programas para reinstalar: {len(datos['programas'])}.")
     return hecho

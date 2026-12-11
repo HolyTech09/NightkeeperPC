@@ -77,7 +77,7 @@ def programar(frec: str, hora: str = "12:00") -> str:
         cmd += ["/RL", "HIGHEST"]
     codigo, salida = sistema.ejecutar(cmd, 60)
     if codigo:
-        raise RuntimeError(salida.strip() or "Windows no dejó crear la tarea.")
+        raise RuntimeError(salida.strip() or "Windows no permitió programar el mantenimiento.")
     try:
         # Si la PC estaba apagada, correr al prenderla; tambien con bateria (laptops).
         # Y solo empezar con la PC sin usar 10 min (espera hasta 8 h): asi nunca choca con el
@@ -97,8 +97,8 @@ def programar(frec: str, hora: str = "12:00") -> str:
             "Set-ScheduledTask -InputObject $t | Out-Null", tiempo=60)
     except Exception:     # noqa: BLE001
         pass
-    return (f"Mantenimiento automático: {NOMBRES[frec].lower()}, a partir de las {hora}, con la PC "
-            "10 min sin uso. Si está apagada, se ejecuta al encenderla.")
+    return (f"Mantenimiento automático: {NOMBRES[frec].lower()}, desde las {hora}, cuando la PC "
+            "lleve 10 min sin usarse. Si a esa hora está apagada, se hace al encenderla.")
 
 
 def _ids_propios() -> set[str]:
@@ -190,7 +190,7 @@ def comprobar_antes(condiciones: dict) -> str:
     todo: ver REQUIEREN_REINICIO."""
     ocupados = limpieza.abiertos(("TiWorker", "msiexec", "setup", "wusa", "DismHost"))
     if ocupados:
-        return "instalación en curso (" + ", ".join(ocupados) + ")"
+        return "se está instalando algo (" + ", ".join(ocupados) + ")"
     if condiciones.get("con_corriente") is False and (condiciones.get("bateria_pct") or 100) < 30:
         return "batería baja"
     return ""
@@ -264,15 +264,15 @@ def _correr_etapas(corrida: dict, t0: float) -> None:
         reinicio = False
     for c in elegidas:
         if c.requiere_admin and not admin:
-            saltadas.append([c.nombre, "requiere administrador"])
+            saltadas.append([c.nombre, "necesita permisos de administrador"])
             continue
         if reinicio and c.clave in REQUIEREN_REINICIO:
-            saltadas.append([c.nombre, "reinicio pendiente de Windows"])
+            saltadas.append([c.nombre, "Windows tiene un reinicio pendiente"])
             continue
         try:
             abiertos = c.abiertos()
             if abiertos:
-                saltadas.append([c.nombre, "programa abierto: " + ", ".join(abiertos)])
+                saltadas.append([c.nombre, "estaba abierto: " + ", ".join(abiertos)])
                 continue
             r = c.limpiar(c.analizar())
             total += r.liberado
@@ -287,7 +287,7 @@ def _correr_etapas(corrida: dict, t0: float) -> None:
         from . import actualizador
         corrida["actualizacion"] = actualizador.correr_automatico()
     except Exception as e:     # noqa: BLE001
-        errores.append(f"Actualizar programas falló: {e}")
+        errores.append(f"No se pudieron actualizar los programas: {e}")
     informe.registrar(corrida | {"en_curso": True, "etapa": "revisar discos"})
     try:          # foto de la salud de los discos (historial SMART; el panel avisa si algo empeora)
         from . import salud

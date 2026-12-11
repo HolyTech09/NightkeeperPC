@@ -19,17 +19,18 @@ def _texto(salida: str) -> str:
 def reparar_windows(avisar=lambda _: None) -> str:
     """DISM /RestoreHealth (repara el almacen de componentes) y despues SFC /scannow."""
     informe = []
-    avisar("Paso 1 de 2: DISM revisa la imagen de Windows (10 a 30 minutos)…")
+    avisar("Paso 1 de 2: revisando la copia de reparación de Windows (DISM, 10 a 30 minutos)…")
     codigo, salida = sistema.ejecutar(["DISM", "/Online", "/Cleanup-Image", "/RestoreHealth"], 7200)
-    informe.append("DISM: " + ("terminó bien." if codigo == 0 else f"terminó con código {codigo}."))
+    informe.append("Copia de reparación (DISM): " + ("terminó bien." if codigo == 0 else
+                                                     f"terminó con el código de error {codigo}."))
     informe.append(_texto(salida).splitlines()[-1] if _texto(salida) else "")
-    avisar("Paso 2 de 2: SFC revisa los archivos del sistema (5 a 15 minutos)…")
+    avisar("Paso 2 de 2: revisando los archivos de Windows (SFC, 5 a 15 minutos)…")
     codigo, salida = sistema.ejecutar(["sfc", "/scannow"], 7200)
     t = _texto(salida)
     ultimas = [l for l in t.splitlines() if not l.lower().startswith(("comenzando", "beginning",
                                                                        "esto llevar", "this process",
                                                                        "comprobación", "verification"))]
-    informe.append("SFC: " + " ".join(ultimas[-3:]))
+    informe.append("Archivos de Windows (SFC): " + " ".join(ultimas[-3:]))
     return "\n".join(x for x in informe if x)
 
 
@@ -135,4 +136,4 @@ def compactos(activar: bool, avisar=lambda _: None) -> str:
         return (("Windows quedó comprimido. " if activar else "Windows quedó sin comprimir. ")
                 + (f"Se liberaron {sistema.tamano_legible(cambio)}." if cambio > 0 else
                    f"Se usaron {sistema.tamano_legible(-cambio)}."))
-    return f"compact terminó con código {codigo}.\n\n{_texto(salida)[-800:]}"
+    return f"No se pudo terminar (compact devolvió el código {codigo}).\n\n{_texto(salida)[-800:]}"

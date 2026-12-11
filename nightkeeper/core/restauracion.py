@@ -296,7 +296,7 @@ def borrar_viejos(ids_esperados: list[str], avisar=lambda _t: None) -> tuple[int
     que se le mostraron al usuario: si al volver a leer ya no coinciden (se creo un punto nuevo,
     Windows borro alguno), no se borra nada. Devuelve (borradas, errores)."""
     if not sistema.es_admin():
-        raise PermissionError("Borrar puntos de restauración requiere ejecutar NightkeeperPC como "
+        raise PermissionError("Para borrar puntos de restauración, abre NightkeeperPC como "
                               "administrador.")
     actual = leer()
     plan = actual.viejas
@@ -325,7 +325,7 @@ def texto_espacio(e: Estado) -> str:
         return "No se pudo leer cuánto espacio ocupan."
     usado = sistema.tamano_legible(e.usado)
     if e.maximo <= 0 or e.maximo >= 2**62:          # sin tope (vssadmin dice «UNBOUNDED»)
-        return f"Ocupan {usado} del disco (sin tope)."
+        return f"Ocupan {usado} del disco (sin límite)."
     return f"Ocupan {usado} de un máximo de {sistema.tamano_legible(e.maximo)}."
 
 
@@ -342,9 +342,9 @@ def texto_confirmar_borrado(e: Estado) -> str:
     else:       # hay instantaneas que no salen en la lista (de otros programas o de copias de seguridad)
         incluye = ("el punto de restauración anterior al más reciente" if previos == 1 else
                    f"los {previos} puntos de restauración anteriores al más reciente" if previos else
-                   "copias que no salen en la lista")
-        que = f"{n} instantáneas viejas del disco (incluyen {incluye})"
+                   "copias de otros programas que no salen en la lista")
+        que = f"{n} copias viejas del disco (incluyen {incluye})"
     queda = e.mas_reciente
     conserva = (f"Se conserva solo el más reciente: «{queda.descripcion}», del {queda.fecha_texto}."
-                if queda else "Se conserva solo la instantánea más reciente.")
+                if queda else "Se conserva solo la copia más reciente.")
     return (f"Se borrarán {que}.\n\n{conserva}\n\nEsto no se puede deshacer.\n\n¿Borrarlos?")

@@ -207,7 +207,7 @@ def desinstalar(p: Programa) -> int:
         return 0
     cmd = comando_desinstalar(p)
     if not cmd:
-        raise RuntimeError("Este programa no tiene desinstalador registrado.")
+        raise RuntimeError("Este programa no trae desinstalador. Prueba la desinstalación forzada.")
     try:
         proc = subprocess.Popen(cmd)
     except OSError:
@@ -464,7 +464,7 @@ def _buscar_registro(p: Programa) -> list[Resto]:
                 for hija in _subclaves(colmena, f"{ruta}\\{nombre}"):
                     if normalizar(hija) in sub:
                         restos.append(Resto("registro", f"{prefijo}\\{nombre}\\{hija}", 0,
-                                            f"Dentro de la clave de «{nombre}»"))
+                                            f"Dentro de «{nombre}» en el registro"))
     return restos
 
 
@@ -684,7 +684,7 @@ def eliminar_restos(restos: list[Resto], nombre_programa: str) -> ResultadoResto
             resultado(False, x, "no cabe en la Papelera o la unidad no tiene Papelera: no se borró")
             continue
         ok = bool(papelera) and not os.path.exists(x.ruta)
-        resultado(ok, x, "está en uso o no se tiene permiso")
+        resultado(ok, x, "algún programa lo está usando o Windows no dio permiso")
     return r
 
 
@@ -731,7 +731,7 @@ def buscar_restos_antiguos(avisar=lambda _: None) -> list[Resto]:
         programas += listar_apps_tienda()
     except Exception:     # noqa: BLE001
         pass
-    avisar("Revisando servicios, tareas, registro y firewall…")
+    avisar("Revisando servicios, tareas programadas, registro y permisos de red…")
     indice = rastreo.indice()
     restos: list[Resto] = []
 

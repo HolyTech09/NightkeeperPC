@@ -250,7 +250,7 @@ _PORTATILES = {2, 8, 9, 10}
 
 CATEGORIAS = {
     "security updates": "Seguridad", "critical updates": "Crítica", "definition updates": "Antivirus",
-    "update rollups": "Acumulativa", "feature packs": "Funciones", "upgrades": "Versión nueva de Windows",
+    "update rollups": "Acumulativa", "feature packs": "Funciones nuevas", "upgrades": "Versión nueva de Windows",
     "updates": "Actualización", "drivers": "Driver", "service packs": "Service pack", "tools": "Herramienta",
 }
 
@@ -558,7 +558,8 @@ def texto_disco(x: Disco) -> str:
     if detalle:
         partes.append(detalle)
     if x.salud and x.salud.lower() not in ("healthy", "0"):
-        partes.append(f"estado: {x.salud}")
+        estado = {"warning": "advertencia", "unhealthy": "mal estado"}.get(x.salud.lower(), x.salud)
+        partes.append(f"estado: {estado}")
     return " · ".join(partes)
 
 
@@ -574,11 +575,14 @@ def texto_bios(f: Ficha) -> str:
     return f.bios + (f" ({f.bios_fecha})" if f.bios_fecha else "")
 
 
-def texto_bateria(b: Bateria) -> str:
+def texto_bateria(b: Bateria, con_mwh: bool = True) -> str:
+    """`con_mwh=False`: sin la cifra en mWh (en la pagina va en el tooltip; en la ficha copiada si)."""
     s = b.salud
     if s is None:
         return "Windows no reporta la capacidad de esta batería."
-    t = f"{s} % de su capacidad original ({b.completa:,} de {b.diseno:,} mWh)".replace(",", " ")
+    t = f"{s} % de su capacidad original"
+    if con_mwh:
+        t += f" ({b.completa:,} de {b.diseno:,} mWh)".replace(",", " ")
     if b.ciclos is not None:
         t += f" · {b.ciclos} ciclos de carga"
     return t
@@ -602,11 +606,11 @@ def avisos_wu(w: EstadoWU, ahora: datetime) -> list[tuple[str, str]]:
     elif w.solo_funciones_hasta:
         avisos.append(("info", "Versiones nuevas de Windows en pausa. Las de seguridad siguen llegando."))
     if w.politica_apagado:
-        avisos.append(("aviso", "Una directiva de grupo (NoAutoUpdate) desactiva las actualizaciones "
-                                "automáticas."))
+        avisos.append(("aviso", "Una regla de administración del equipo apaga las actualizaciones "
+                                "automáticas (directiva de grupo NoAutoUpdate)."))
     if w.servicio.lower() == "disabled":
-        avisos.append(("aviso", "El servicio «Windows Update» está desactivado: Windows no puede buscar "
-                                "ni instalar actualizaciones."))
+        avisos.append(("aviso", "Windows Update está desactivado (su servicio está deshabilitado): "
+                                "Windows no puede buscar ni instalar actualizaciones."))
     if w.ultima_instalacion and (ahora - w.ultima_instalacion).days > 60 and not w.pausa_hasta:
         avisos.append(("aviso", f"La última actualización se instaló {hace(w.ultima_instalacion, ahora)}. "
                                 "Windows suele instalar algo cada mes."))
@@ -625,7 +629,7 @@ def ficha_texto(f: Ficha) -> str:
         lineas.append(f"Gráfica{f' {i}' if len(f.graficas) > 1 else ''}: {texto_grafica(g)}")
     if not f.graficas:
         lineas.append("Gráfica: —")
-    lineas.append(f"Placa base: {f.placa or '—'}")
+    lineas.append(f"Tarjeta madre: {f.placa or '—'}")
     lineas.append(f"BIOS: {texto_bios(f)}")
     for i, x in enumerate(f.discos or [], 1):
         lineas.append(f"Disco {i}: {texto_disco(x)}")

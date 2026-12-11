@@ -22,9 +22,11 @@ from dataclasses import dataclass, field
 
 from . import sistema
 
-ATRIBUTOS = {5: "sectores reasignados", 9: "horas encendido", 12: "encendidos",
-             187: "errores no corregidos", 194: "temperatura", 197: "sectores pendientes",
-             198: "sectores irrecuperables", 199: "errores de cable (CRC)"}
+# en palabras de todos los dias; el nombre SMART va entre parentesis para quien lo busque asi
+ATRIBUTOS = {5: "zonas dañadas reemplazadas (sectores reasignados)", 9: "horas encendido",
+             12: "encendidos", 187: "errores de lectura sin corregir",
+             194: "temperatura", 197: "zonas dudosas por revisar (sectores pendientes)",
+             198: "zonas ilegibles (sectores irrecuperables)", 199: "errores de cable (CRC)"}
 GRAVES = (5, 187, 197, 198)          # cualquier valor > 0 ya es aviso; si sube, es alarma
 ARCHIVO = "salud_discos.jsonl"
 
@@ -155,7 +157,7 @@ def evaluar(d: Disco, anteriores: list[dict]) -> None:
     if d.horas:
         partes.append(f"{d.horas:,} horas encendido".replace(",", " "))
     if d.errores:
-        partes.append(f"{d.errores} errores sin corregir")
+        partes.append(f"{d.errores} errores de lectura o escritura sin corregir")
         alerta = True
     for i in GRAVES:
         v = d.smart.get(i, 0)
@@ -165,9 +167,9 @@ def evaluar(d: Disco, anteriores: list[dict]) -> None:
     if d.smart.get(199):
         partes.append(f"{d.smart[199]} {ATRIBUTOS[199]}")
     if d.predice_falla:
-        partes.append("el disco predice una falla (SMART)")
+        partes.append("el propio disco avisa que puede fallar pronto (SMART)")
     if d.bajo_umbral:
-        partes.append("atributos bajo el umbral del fabricante: " + ", ".join(
+        partes.append("valores por debajo del mínimo que marca el fabricante: " + ", ".join(
             ATRIBUTOS.get(i, f"#{i}") for i in d.bajo_umbral))
     if previas:
         ultima, primera = previas[-1], previas[0]

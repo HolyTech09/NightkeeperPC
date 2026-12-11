@@ -61,7 +61,7 @@ def test_textos_de_la_ficha():
     assert equipo.texto_ram(f) == "32 GB DDR4 a 2667 MT/s · 2 × 16 GB, 4 ranuras (2 libres)"
     assert equipo.texto_cpu(f).endswith("8 núcleos, 16 hilos, 3.6 GHz")
     assert equipo.texto_disco(f.discos[0]) == "ST1000DM010-2EP102 · 1 TB HDD SATA"
-    assert "estado: Warning" in equipo.texto_disco(f.discos[1])
+    assert "estado: advertencia" in equipo.texto_disco(f.discos[1])
     t = equipo.ficha_texto(f)
     for trozo in ("Windows 11 Pro 25H2 (compilación 26200.8655)", "Disco 2:", "Batería: 70 %",
                   "reinicio pendiente: sí", "pendientes: 1", "Encendida: 1 d 8 h"):

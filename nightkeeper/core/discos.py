@@ -71,7 +71,7 @@ def compactar(discos: list[DiscoVirtual], avisar=lambda _: None) -> tuple[int, s
             avisar("Marcando espacio libre dentro de Podman…")
             sistema.ejecutar([podman, "machine", "ssh", "sudo", "fstrim", "-av"], 600)
             sistema.ejecutar([podman, "machine", "stop"], 300)
-        avisar("Apagando WSL…")
+        avisar("Apagando Linux para Windows (WSL)…")
         sistema.ejecutar(["wsl", "--shutdown"], 300)
     recuperado = 0
     for d in discos:
@@ -82,7 +82,8 @@ def compactar(discos: list[DiscoVirtual], avisar=lambda _: None) -> tuple[int, s
         recuperado += max(0, antes - despues)
         informe.append(f"{d.nombre}: {sistema.tamano_legible(antes)} → {sistema.tamano_legible(despues)}"
                        + ("" if ok else f"  (no se pudo: {texto})"))
-    informe.append("\nWSL apagado. Docker, Podman y las distros de Linux vuelven a arrancar al abrirlos.")
+    informe.append("\nLinux para Windows (WSL) quedó apagado. Docker, Podman y las distros de Linux vuelven "
+                   "a arrancar al abrirlos.")
     return recuperado, "\n".join(informe)
 
 
@@ -135,11 +136,11 @@ def _compactar_uno(ruta: str) -> tuple[bool, str]:
 # ---------------------------------------------------------------- Windows
 def limpiar_componentes(avisar=lambda _: None) -> str:
     """Quita versiones viejas de componentes de Windows que quedaron tras las actualizaciones."""
-    avisar("Limpiando componentes viejos de Windows (DISM)… tarda de 5 a 20 minutos")
+    avisar("Borrando copias viejas de las actualizaciones (DISM)… tarda de 5 a 20 minutos")
     codigo, salida = sistema.ejecutar(
         ["DISM", "/Online", "/Cleanup-Image", "/StartComponentCleanup"], None)
     lineas = [l for l in salida.splitlines() if l.strip() and "%" not in l]
-    return "\n".join(lineas[-6:]) or f"DISM terminó con código {codigo}."
+    return "\n".join(lineas[-6:]) or f"DISM terminó con el código {codigo}."
 
 
 # ---------------------------------------------------------------- OneDrive

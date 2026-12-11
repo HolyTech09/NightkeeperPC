@@ -91,8 +91,8 @@ def _abrir() -> int:
         _anotar("Error sin capturar", tipo, valor, tb)
         from nightkeeper.gui.comunes import informar
         ruta = ruta_log()
-        informar(None, "NightkeeperPC", f"Error inesperado:\n\n{valor}"
-                 + (f"\n\nDetalles en:\n{ruta}" if ruta else ""),
+        informar(None, "NightkeeperPC", f"Algo falló de forma inesperada:\n\n{valor}"
+                 + (f"\n\nEl detalle quedó guardado en:\n{ruta}" if ruta else ""),
                  error=True, detalle=texto)
 
     def hilo_sin_capturar(a):

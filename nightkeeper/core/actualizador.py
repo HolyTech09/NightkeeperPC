@@ -14,9 +14,9 @@ from . import historial, sistema
 
 # Programas donde subir de version mayor puede borrar datos o cambiar mucho: se proponen desmarcados.
 CUIDADO = {
-    "redhat.podman": "Subir de versión mayor recrea la máquina de Podman y borra sus contenedores y volúmenes. Respalda antes.",
-    "docker.dockerdesktop": "Las versiones mayores pueden pedir recrear los datos de Docker. Respalda los volúmenes antes.",
-    "python.python": "Una versión nueva de Python deja los entornos virtuales sin paquetes.",
+    "redhat.podman": "El salto de versión recrea la máquina de Podman y borra sus contenedores y volúmenes. Haz un respaldo antes.",
+    "docker.dockerdesktop": "Un salto de versión puede pedir recrear los datos de Docker. Respalda los volúmenes antes.",
+    "python.python": "Una versión nueva de Python deja sin paquetes los entornos virtuales (venv): hay que reinstalarlos.",
 }
 
 
@@ -242,7 +242,7 @@ def correr_automatico() -> dict:
         # la tarea corre con una cuenta estandar: winget pediria administrador y nadie lo ve
         r = {"pospuesta": "esta cuenta no es administradora"}
     elif pol.get("medida", True) and conexion_medida():
-        r = {"pospuesta": "conexión medida"}
+        r = {"pospuesta": "conexión con datos limitados (medida)"}
     else:
         lista = automaticas(buscar(), pol)
         res, saltados = [], []
@@ -273,7 +273,7 @@ def _lista(salida: str, guardados: set, pol: dict) -> list[Actualizacion]:
             continue
         for prefijo, aviso in CUIDADO.items():
             if a.id.lower().startswith(prefijo) and not misma_mayor(a):
-                a.marcado, a.aviso = False, "Versión mayor. " + aviso
+                a.marcado, a.aviso = False, "Salto grande de versión. " + aviso
         lista.append(a)
     return lista
 
@@ -370,8 +370,8 @@ def _como_usuario(args: list[str], tiempo: float = 1800, cuenta: str = "") -> tu
 
 def buscar() -> list[Actualizacion]:
     if not disponible():
-        raise RuntimeError("winget no está instalado. Se instala con «Instalador de aplicación» desde "
-                           "Microsoft Store.")
+        raise RuntimeError("Falta winget, el instalador de programas de Windows. Se obtiene gratis "
+                           "en Microsoft Store como «Instalador de aplicación».")
     _, salida = sistema.ejecutar(["winget", "upgrade", "--accept-source-agreements",
                                   "--disable-interactivity"], 300)
     guardados = historial.conservados()

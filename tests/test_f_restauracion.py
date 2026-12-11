@@ -121,7 +121,7 @@ def test_leer_con_powershell_simulado(monkeypatch):
 def test_textos():
     e = r.Estado(usado=2 * 1024**3, maximo=10 * 1024**3)
     assert r.texto_espacio(e) == "Ocupan 2.0 GB de un máximo de 10.0 GB."
-    assert "sin tope" in r.texto_espacio(r.Estado(usado=1, maximo=2**63 - 1))
+    assert "sin límite" in r.texto_espacio(r.Estado(usado=1, maximo=2**63 - 1))
     assert r.texto_espacio(r.Estado(error_espacio="x")).startswith("No se pudo")
     assert r.texto_cantidad(1) == "1 punto" and r.texto_cantidad(3) == "3 puntos"
 
@@ -138,7 +138,7 @@ def test_confirmacion_dice_cuantos_y_cual_queda():
     t = r.texto_confirmar_borrado(_estado_con(2, 2))
     assert "el punto de restauración viejo" in t
     t = r.texto_confirmar_borrado(_estado_con(2, 4))        # hay instantaneas que no son puntos
-    assert "3 instantáneas" in t and "el punto de restauración anterior" in t
+    assert "3 copias viejas" in t and "el punto de restauración anterior" in t
 
 
 # ---------------------------------------------------------------- borrar

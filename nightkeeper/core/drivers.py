@@ -67,7 +67,7 @@ class ListaCatalogo(list):
 
 # Codigos de Win32_PnPEntity.ConfigManagerErrorCode mas comunes.
 PROBLEMAS = {
-    1: "Mal configurado", 3: "Driver dañado", 10: "No puede iniciar", 18: "Requiere reinstalar el driver",
+    1: "Mal configurado", 3: "Driver dañado", 10: "No puede iniciar", 18: "Hay que reinstalar el driver",
     22: "Desactivado", 24: "No está presente o falta driver", 28: "Sin driver instalado",
     31: "No funciona bien", 43: "Windows lo detuvo por un fallo", 45: "Desconectado",
 }
@@ -98,7 +98,7 @@ $lista | ConvertTo-Json -Compress
             fabricante=str(d.get("M") or ""), proveedor=str(d.get("P") or ""),
             version=str(d.get("V") or ""), fecha=str(d.get("F") or ""),
             inf=str(d.get("I") or ""), firmado=bool(d.get("S", True)),
-            problema=PROBLEMAS.get(codigo, f"Problema (código {codigo})") if codigo else ""))
+            problema=PROBLEMAS.get(codigo, f"Error de Windows (código {codigo})") if codigo else ""))
     drivers.sort(key=lambda x: (not x.problema, x.clase.lower(), x.dispositivo.lower()))
     return drivers
 
@@ -206,9 +206,9 @@ $r = $b.Search("IsInstalled=0 and IsHidden=0 and Type='Driver'")
     try:
         datos = sistema.powershell_json(script, tiempo=900)
     except sistema.ErrorPowerShell as e:
-        raise RuntimeError("Windows Update no respondió. Revisa la conexión a internet y que el "
-                           "servicio Windows Update no esté deshabilitado, o busca en el Catálogo "
-                           f"de Microsoft, que no depende de él.\n\nDetalle: {e}") from e
+        raise RuntimeError("Windows Update no respondió. Revisa tu conexión a internet y que "
+                           "Windows Update no esté desactivado, o elige «Catálogo de Microsoft» en "
+                           f"«Buscar en», que no depende de él.\n\nDetalle: {e}") from e
     lista = [Actualizacion(id=str(d.get("I")), titulo=str(d.get("T") or ""),
                            modelo=str(d.get("Mo") or ""), fabricante=str(d.get("Fa") or ""),
                            clase=str(d.get("C") or ""), fecha=str(d.get("F") or ""),
@@ -381,13 +381,13 @@ def buscar_en_catalogo(avisar=lambda _: None) -> list[Actualizacion]:
             r = None
         with candado:
             cuenta[0] += 1
-            avisar(f"Catálogo de Microsoft: {d.nombre} ({cuenta[0]} de {len(lista)})")
+            avisar(f"Revisando en el Catálogo de Microsoft: {d.nombre} ({cuenta[0]} de {len(lista)})")
         return r
 
     with ThreadPoolExecutor(4) as ex:
         res = list(ex.map(uno, lista))
     if lista and len(errores) == len(lista):
-        raise RuntimeError("No se pudo conectar al Catálogo de Microsoft Update. Revisa la conexión a internet."
+        raise RuntimeError("No se pudo conectar al Catálogo de Microsoft. Revisa tu conexión a internet."
                            f"\n\nDetalle: {errores[0][:300]}")
     return ListaCatalogo([a for a in res if a], sorted(fallaron, key=str.lower))
 
@@ -434,7 +434,7 @@ def instalar_de_catalogo(a: Actualizacion, avisar=lambda _: None) -> tuple[bool,
         carpeta.mkdir()
         kit_red.expandir(cab, carpeta)
         if not inf_acepta(_textos_inf(carpeta), a.hwid_exacto, a.hwid):
-            return False, "el paquete no es para este equipo (puede ser de otro fabricante); no se instaló"
+            return False, "no es para este modelo de equipo (puede ser de otra marca); no se instaló"
         avisar(f"Instalando {a.titulo}…")
         codigo, salida = sistema.ejecutar(
             ["pnputil", "/add-driver", str(carpeta / "*.inf"), "/subdirs", "/install"], 1800)
@@ -580,15 +580,15 @@ def quitar_viejos(paquetes: list[PaqueteViejo], avisar=lambda _: None) -> tuple[
         destino.mkdir(exist_ok=True)           # pnputil exige que la carpeta ya exista
         codigo, salida = sistema.ejecutar(["pnputil", "/export-driver", p.inf, str(destino)], 600)
         if not any(destino.rglob("*.inf")):
-            informe.append(f"{nombre}: no se pudo respaldar, se deja. {salida.strip()[-200:]}")
+            informe.append(f"{nombre}: no se pudo guardar la copia, no se borró. {salida.strip()[-200:]}")
             continue
         avisar(f"Quitando {nombre}…")
         codigo, salida = sistema.ejecutar(["pnputil", "/delete-driver", p.inf], 600)
         if codigo == 0:
             liberado += p.tamano
-            informe.append(f"{nombre}: quitado ({sistema.tamano_legible(p.tamano)}).")
+            informe.append(f"{nombre}: borrado ({sistema.tamano_legible(p.tamano).replace('.', ',')}).")
         else:
-            informe.append(f"{nombre}: Windows no lo dejó quitar (puede estar en uso), se deja.")
+            informe.append(f"{nombre}: Windows no dejó borrarlo (puede estar en uso); sigue instalado.")
     return "\n".join(informe), liberado, respaldo
 
 
@@ -599,8 +599,8 @@ def respaldar(destino: Path) -> tuple[bool, str]:
     codigo, salida = sistema.ejecutar(["pnputil", "/export-driver", "*", str(destino)], tiempo=1800)
     paquetes = sum(1 for p in destino.rglob("*.inf"))
     if codigo == 0 or paquetes > antes:
-        return True, f"Se respaldaron {paquetes} drivers en:\n{destino}"
-    return False, salida.strip() or f"pnputil terminó con código {codigo}"
+        return True, f"Se guardó una copia de {paquetes} drivers en:\n{destino}"
+    return False, salida.strip() or f"No se pudo hacer la copia (pnputil, código {codigo})."
 
 
 def paquetes_agregados(salida: str) -> int | None:

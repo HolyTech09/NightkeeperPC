@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialog
 from . import efectos, tema
 
 PREFERENCIAS = ("auto", "claro", "oscuro")
-NOMBRES = {"auto": "Automático", "claro": "Claro", "oscuro": "Oscuro"}
+NOMBRES = {"auto": "Igual que Windows", "claro": "Claro", "oscuro": "Oscuro"}
 ICONOS = {"auto": "tema_auto", "claro": "sol", "oscuro": "luna"}
 
 _HEX = re.compile(r"(?<![\w#])#[0-9A-Fa-f]{6}(?![0-9A-Za-z_])")

@@ -145,7 +145,7 @@ class PaginaPrivacidad(Pagina):
         self.caja.capa.setSpacing(0)
         self.pila = QStackedWidget()
         # la casilla dice como debe quedar: marcada = desactivado en Windows
-        self.t = tabla(["Desactivar", "Estado actual", "Descripción"], estirar=2)
+        self.t = tabla(["Desactivar", "Estado actual", "Qué hace"], estirar=2)
         sin_marco(self.t)
         self.t.setFrameShape(QFrame.NoFrame)
         self.t.horizontalHeaderItem(0).setToolTip(
@@ -220,7 +220,7 @@ class PaginaPrivacidad(Pagina):
         except Exception as e:          # registro ilegible: el buho lo explica y deja reintentar
             self.estados = []
             self.t.setRowCount(0)
-            self.vacio.poner("No se pudieron leer los ajustes", f"Error al leer el registro: {e}",
+            self.vacio.poner("No se pudieron leer los ajustes", f"Windows no dejó leer la configuración ({e}).",
                              "Reintentar")
             self.pila.setCurrentWidget(self.vacio)
             self._resumen()
@@ -239,12 +239,12 @@ class PaginaPrivacidad(Pagina):
             if e.empresa:
                 estado, color = "Lo administra tu organización", tema.SECUNDARIO
             elif not e.puede:
-                estado, color = "Requiere administrador", tema.SECUNDARIO
+                estado, color = "Solo como administrador", tema.SECUNDARIO
             else:
                 estado, color = ("Desactivado", _apagado_texto()) if e.activo else ("Activado", _encendido_texto())
             ce = celda(estado, color=color)
             if e.empresa:
-                ce.setToolTip("Lo configuró tu empresa o escuela con una directiva. "
+                ce.setToolTip("Lo fijó tu empresa o escuela (directiva de grupo). "
                               "NightkeeperPC no lo modifica.")
             elif e.activo:
                 ce.setIcon(efectos.icono("escudo", _apagado_texto(), 16))
@@ -252,7 +252,7 @@ class PaginaPrivacidad(Pagina):
                 ce.setIcon(_punto(_encendido(), 16))
                 ce.setToolTip("Activado. Se desactiva al marcarlo y aplicar.")
             else:
-                ce.setToolTip("Requiere ejecutar NightkeeperPC como administrador.")
+                ce.setToolTip("Abre NightkeeperPC como administrador para cambiarlo.")
             self.t.setItem(i, 1, ce)
             texto = e.ajuste.descripcion + (f"  {e.ajuste.nota}" if e.ajuste.nota else "")
             self.t.setItem(i, 2, celda(texto, tooltip=texto, color=tema.SUAVE))
@@ -329,4 +329,4 @@ class PaginaPrivacidad(Pagina):
         if errores:
             informar(self, "Privacidad", "No se pudo cambiar:\n\n" + "\n".join(errores), error=True)
         else:
-            self.libre("Cambios aplicados. Algunos requieren cerrar sesión.")
+            self.libre("Cambios aplicados. Algunos se notan hasta cerrar sesión y volver a entrar.")

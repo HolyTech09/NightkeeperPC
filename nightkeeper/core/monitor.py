@@ -167,7 +167,7 @@ def diferencia(antes: Foto, despues: Foto) -> tuple[list[Resto], list[Programa]]
     programas = [p for p in listar_programas() if p.clave.lower() not in antes.programas]
     for p in programas:
         if not any(x.ruta.lower() == p.clave.lower() for x in restos):
-            restos.append(Resto("registro", p.clave, 0, "Entrada de la lista de programas"))
+            restos.append(Resto("registro", p.clave, 0, "Su entrada en la lista de programas instalados"))
     return _quitar_anidados(restos), programas
 
 
@@ -229,7 +229,7 @@ def restos_de_bitacora(p: Programa) -> list[Resto]:
     restos = []
     for d in b.restos:
         r = Resto(**{k: v for k, v in d.items() if k in Resto.__dataclass_fields__})
-        r.motivo = f"Registrado al instalarlo ({b.fecha})"
+        r.motivo = f"Anotado al instalarlo ({b.fecha})"
         r.marcado = True
         r.programa = p.nombre
         if _existe(r):

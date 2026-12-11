@@ -30,8 +30,8 @@ def poco_espacio(libre: int, total: int) -> bool:
 
 PRIMER_USO = "Nada se borra sin confirmar."
 
-PASOS = (("basura", "Archivos basura"), ("ram", "Memoria"), ("inicio", "Arranque"),
-         ("restos", "Restos"), ("drivers", "Drivers"))
+PASOS = (("basura", "Archivos basura"), ("ram", "Memoria"), ("inicio", "Programas al iniciar"),
+         ("restos", "Restos de programas"), ("drivers", "Drivers"))
 
 
 def _tam(n: int) -> str:
@@ -168,7 +168,7 @@ class _FichaBasura:
     def __init__(self, cifra: Cifra, b):
         self.cifra = cifra
         self.valor, self.detalle, self.boton = cifra.valor, cifra.texto, b
-        self.inicial = "Archivos temporales y caché"
+        self.inicial = "Archivos temporales que se pueden borrar"
         self.boton.setToolTip(ANTES)
 
     def compactar(self, bajo: bool):
@@ -186,7 +186,7 @@ class _FichaBasura:
     def poner(self, valor: str, detalle: str, color: str = "", activo: bool = True):
         self.cifra.poner(valor, detalle, color)
         self.boton.setEnabled(activo)
-        self.boton.setToolTip("Borrar solo los archivos basura, sin liberar la RAM")
+        self.boton.setToolTip("Borrar solo los archivos basura, sin liberar memoria")
 
 
 # ---------------------------------------------------------------- bitacora en vivo
@@ -202,7 +202,7 @@ class Bitacora(QWidget):
         fila = QHBoxLayout()
         fila.setSpacing(6)
         self.pasos: dict[str, QLabel] = {}
-        cortos = {"basura": "Basura"}
+        cortos = {"basura": "Basura", "inicio": "Inicio", "restos": "Restos"}
         for clave, titulo in PASOS:
             l = QLabel()
             l.setProperty("titulo", cortos.get(clave, titulo))
@@ -272,7 +272,7 @@ class Bitacora(QWidget):
         for clave in self.pasos:
             if self._sub.get(clave) == "revisando…":
                 self._sub[clave] = "error"
-                self._pastilla(clave, "✕", tema.ROJO, "error", tema.ERROR_TINTE)
+                self._pastilla(clave, "✕", tema.ROJO, "falló", tema.ERROR_TINTE)
         self.ahora.setStyleSheet(f"color: {tema.ROJO};")
         self.ahora.setText("Análisis interrumpido.")
 
@@ -410,7 +410,7 @@ class PaginaPanel(QWidget):
         self.f_espacio = Ficha("espacio", "Espacio libre", "", "espacio",
                                "Abrir Espacio en disco")
         self.f_ram = Ficha("memoria", "Memoria en uso", "Liberar", DESTINO["ram"],
-                           "Liberar la RAM que no se está usando", solo_ir=False)
+                           "Liberar memoria (RAM) que los programas apartaron y no usan", solo_ir=False)
         self.f_actualizar = Ficha("actualizar", "Actualizaciones de programas", "Buscar", "actualizar",
                                   "Abrir Actualizar programas",
                                   inicial="Sin buscar")
@@ -520,7 +520,7 @@ class PaginaPanel(QWidget):
         self.b_detalle.clicked.connect(self._alternar_detalle)
         arriba.addWidget(self.b_detalle, 0, Qt.AlignTop)
         self.medidor = MedidorSalud(56, 5, alto_es_bueno=True)
-        self.medidor.setToolTip("Puntuación del último análisis, de 0 a 100")
+        self.medidor.setToolTip("Estado de la PC en el último análisis, de 0 a 100 (más alto es mejor)")
         self.medidor.hide()
         arriba.addWidget(self.medidor, 0, Qt.AlignTop)
         c.addLayout(arriba)
@@ -544,7 +544,9 @@ class PaginaPanel(QWidget):
         abajo.addWidget(self.boton, 0, Qt.AlignVCenter)
         txt = QVBoxLayout()
         txt.setSpacing(2)
-        self.accion_titulo = QLabel("Basura, memoria, arranque, restos y drivers")
+        self.accion_titulo = QLabel("Basura, memoria, programas al iniciar y drivers")
+        self.accion_titulo.setToolTip("Revisa archivos basura, uso de memoria (RAM), programas que arrancan "
+                                      "con Windows, restos de programas desinstalados y drivers con fallas.")
         self.accion_titulo.setObjectName("fuerte")
         self.estado = QLabel(PRIMER_USO)
         self.estado.setObjectName("caption")
@@ -660,8 +662,8 @@ class PaginaPanel(QWidget):
             malos = salud.ultima_alerta()
         except Exception:     # noqa: BLE001
             malos = []
-        self.aviso_disco.setText(f"Disco con advertencias: {', '.join(malos)}. Haz una copia de seguridad "
-                                 "de tus archivos." if malos else "")
+        self.aviso_disco.setText(f"Disco con señales de falla: {', '.join(malos)}. Respalda tus archivos "
+                                 "cuanto antes." if malos else "")
         self.fila_disco.setVisible(bool(malos))
         try:
             from ..core import informe
@@ -674,12 +676,12 @@ class PaginaPanel(QWidget):
             if self._auto:
                 incluye = "limpieza" + (" y actualizaciones"
                                         if actualizador.politicas().get("automatico") else "")
-                lineas.append(f"Mantenimiento automático: {programada.NOMBRES[self._auto].lower()} "
-                              f"({incluye}).")
+                lineas.append(f"Mantenimiento automático: {programada.NOMBRES[self._auto].lower()}, "
+                              f"{incluye}.")
             else:
                 lineas.append("Mantenimiento automático desactivado (se activa en Limpieza).")
         if c:
-            lineas.append(f"Última ejecución: {fecha_corta(c['inicio'])}, "
+            lineas.append(f"Última vez: {fecha_corta(c['inicio'])}, "
                           f"{coma(informe.resumen(c)).removeprefix('Hecho: ')}.")
         self.ultima_auto.setText(" ".join(lineas))
         self.ultima_auto.setStyleSheet(f"color: {tema.AMBAR};" if c and informe.problemas(c) else "")
@@ -803,9 +805,9 @@ class PaginaPanel(QWidget):
             avisar(("hecho", "basura", _tam(total), tema.AMBAR if total > 500 * 1024 ** 2 else tema.VERDE))
             # --- RAM
             avisar(("paso", "ram"))
-            avisar(("ahora", "Midiendo la memoria RAM…"))
+            avisar(("ahora", "Midiendo la memoria…"))
             d["ram"] = ram = rendimiento.memoria()
-            avisar(("log", f"{'Memoria RAM':<42} {ram.porcentaje}% en uso ({tam(ram.en_uso)} de {tam(ram.total)})"))
+            avisar(("log", f"{'Memoria (RAM)':<42} {ram.porcentaje}% en uso ({tam(ram.en_uso)} de {tam(ram.total)})"))
             avisar(("hecho", "ram", f"{ram.porcentaje} %", tema.AMBAR if ram.porcentaje >= 70 else tema.VERDE))
             avance(2)
             # --- arranque
@@ -814,11 +816,11 @@ class PaginaPanel(QWidget):
             activos = 0
             for e in inicio.listar():         # incluye las tareas de otros programas al iniciar
                 activos += bool(e.activo)
-                tipo = "Tarea" if e.es_tarea else "Arranque"
+                tipo = "Tarea" if e.es_tarea else "Inicio"
                 avisar(("log", f"{tipo}: {e.nombre:<32} {'arranca solo' if e.activo else 'desactivado'}",
                         "" if e.activo else tema.SECUNDARIO))
             d["inicio"] = activos
-            avisar(("hecho", "inicio", f"{activos} activos", tema.AMBAR if activos > 8 else tema.VERDE))
+            avisar(("hecho", "inicio", f"{activos} al iniciar", tema.AMBAR if activos > 8 else tema.VERDE))
             avance(3)
             # --- restos
             avisar(("paso", "restos"))
@@ -830,7 +832,7 @@ class PaginaPanel(QWidget):
                             tema.AMBAR))
                 d["restos"] = len(seguros)
             except Exception as e:     # noqa: BLE001
-                avisar(("log", f"Restos: error ({e})", tema.ROJO))
+                avisar(("log", f"Restos: no se pudo revisar ({e})", tema.ROJO))
                 d["restos"] = 0
             try:
                 d["programas"] = len(des.listar_programas())
@@ -915,13 +917,14 @@ class PaginaPanel(QWidget):
         esp = d.get("espacio")
         if esp and poco_espacio(esp[1], esp[2]):
             letra, libre, total = esp
-            self.aviso_espacio.setText(f"Poco espacio en {letra} {_tam(libre)} libres de {_tam(total)}.")
+            self.aviso_espacio.setText(f"Queda poco espacio en {letra} {_tam(libre)} libres de {_tam(total)}. "
+                                       "Windows puede ponerse lento.")
             self.fila_espacio.show()
         else:
             self.fila_espacio.hide()
         self.b_arreglar.setEnabled(basura > 0 or ram.porcentaje >= 50)
-        self.b_arreglar.setToolTip("Borra la basura marcada en Limpieza (nunca la Papelera de reciclaje) "
-                                   "y libera la RAM." if self.b_arreglar.isEnabled() else "Nada que arreglar.")
+        self.b_arreglar.setToolTip("Borra los archivos basura marcados en Limpieza y libera memoria. "
+                                   "La Papelera de reciclaje no se toca." if self.b_arreglar.isEnabled() else "Nada que arreglar.")
         self.zona_botones.setVisible(self.b_arreglar.isEnabled() or self.b_limpiar.isEnabled())
         self.vista.setCurrentIndex(0)
         self.b_detalle.setText("Ver detalle")
@@ -998,17 +1001,17 @@ class PaginaPanel(QWidget):
     def liberar_ram(self):
         if self._ocupado():
             return
-        self._empezar("Liberando RAM")
+        self._empezar("Liberando memoria")
         en_fondo(lambda _: rendimiento.liberar_ram(),
-                 lambda r: self._hecho(f"{_tam(r[0])} de RAM liberados"),
+                 lambda r: self._hecho(f"{_tam(r[0])} de memoria liberados"),
                  self._fallo)
 
     def arreglar(self):
         if self._ocupado():
             return
         nombres = "\n".join(f"• {n}" for n in self._a_borrar()) if self.analisis else ""
-        texto = (f"Se borrará:\n\n{nombres}\n\nTambién se liberará la RAM. La Papelera de reciclaje no se toca."
-                 if nombres else "Se liberará la RAM.")
+        texto = (f"Se borrará:\n\n{nombres}\n\nTambién se liberará memoria. La Papelera de reciclaje no se toca."
+                 if nombres else "Se liberará memoria (RAM) que no se está usando.")
         if not preguntar(self, "Arreglar todo", texto, si="Arreglar"):
             return
         self._empezar("Arreglando")
@@ -1016,12 +1019,12 @@ class PaginaPanel(QWidget):
 
         def trabajo(avisar):
             disco = self._limpiar(avisar, cats, analisis) if analisis else 0
-            avisar(("Liberando RAM…", 1.0))
+            avisar(("Liberando memoria…", 1.0))
             ram, _ = rendimiento.liberar_ram()
             return disco, ram
 
         en_fondo(trabajo, lambda r: self._hecho(
-            f"{_tam(r[0])} de disco y {_tam(r[1])} de RAM liberados"), self._fallo,
+            f"{_tam(r[0])} de disco y {_tam(r[1])} de memoria liberados"), self._fallo,
             lambda m: self._avance_limpieza(m, 0.9))
 
     def _hecho(self, texto: str):

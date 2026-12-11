@@ -92,7 +92,7 @@ def liberar_ram() -> tuple[int, str]:
     MemoryEmptyWorkingSets, MemoryPurgeLowPriorityStandbyList = 2, 5
     aviso = ""
     if not _activar_privilegio("SeProfileSingleProcessPrivilege"):
-        aviso = "Sin permisos de administrador: liberación parcial."
+        aviso = "Sin permisos de administrador solo se liberó una parte."
     for orden in (MemoryEmptyWorkingSets, MemoryPurgeLowPriorityStandbyList):
         valor = ctypes.c_int(orden)
         estado = ntdll.NtSetSystemInformation(SystemMemoryListInformation, ctypes.byref(valor),
@@ -164,10 +164,10 @@ def activar_plan(clave: str) -> str:
 
 # ---------------------------------------------------------------- perfiles
 SERVICIOS = {
-    "WSearch": "Indexado de búsqueda de Windows",
-    "SysMain": "SysMain (precarga de programas)",
-    "DiagTrack": "Telemetría de Microsoft",
-    "Spooler": "Cola de impresión",
+    "WSearch": "Búsqueda de Windows (índice)",
+    "SysMain": "Precarga de programas (SysMain)",
+    "DiagTrack": "Envío de datos a Microsoft",
+    "Spooler": "Impresoras (cola de impresión)",
     "wuauserv": "Windows Update",
 }
 
@@ -204,12 +204,13 @@ def perfiles_por_defecto() -> list[Perfil]:
     return [
         Perfil("normal", "Normal", "Deshace los cambios de los otros perfiles.",
                plan="equilibrado"),
-        Perfil("trabajo", "Trabajo", "Cierra los lanzadores de juegos. Plan Equilibrado.",
+        Perfil("trabajo", "Trabajo", "Cierra los lanzadores de juegos (Steam, Epic, Battle.net, EA, "
+               "GOG). Plan de energía Equilibrado.",
                plan="equilibrado",
                cerrar=["steam.exe", "EpicGamesLauncher.exe", "Battle.net.exe", "EADesktop.exe",
                        "GalaxyClient.exe"]),
-        Perfil("gamer", "Gamer", "Plan Alto rendimiento. Cierra Teams y OneDrive, pausa servicios "
-               "en segundo plano, silencia notificaciones y libera RAM.",
+        Perfil("gamer", "Gamer", "Plan de energía Alto rendimiento. Cierra Teams y OneDrive, pausa "
+               "tareas de Windows en segundo plano, silencia notificaciones y libera memoria.",
                plan="alto", cerrar=["OneDrive.exe", "ms-teams.exe", "Teams.exe"],
                pausar_servicios=["WSearch", "SysMain", "DiagTrack"],
                silenciar_notificaciones=True, liberar_ram=True, modo_juego=True),
@@ -346,7 +347,7 @@ def apagar_wsl() -> str:
     if os.path.exists(podman):
         sistema.ejecutar([podman, "machine", "stop"], 120)
     sistema.ejecutar(["wsl", "--shutdown"], 120)
-    return "WSL apagado. Docker, Podman y las distros de Linux vuelven a arrancar al abrirlos"
+    return "Linux para Windows (WSL), Docker y Podman apagados. Vuelven a arrancar al abrirlos"
 
 
 def _restaurar(cfg: dict, pasos: list[str]) -> None:
@@ -358,7 +359,7 @@ def _restaurar(cfg: dict, pasos: list[str]) -> None:
     for s in est.get("servicios_pausados", []):
         codigo, _ = sistema.ejecutar(["net", "start", s], 120)
         if codigo == 0:
-            pasos.append(f"Servicio reanudado: {SERVICIOS.get(s, s)}")
+            pasos.append(f"Reanudado: {SERVICIOS.get(s, s)}")
     if est.get("plan_anterior"):
         sistema.ejecutar(["powercfg", "/setactive", est["plan_anterior"]], 30)
         pasos.append("Plan de energía restaurado")
@@ -410,7 +411,7 @@ def aplicar_perfil(cfg: dict, clave: str, avisar=lambda _: None) -> list[str]:
             codigo, _ = sistema.ejecutar(["net", "stop", s, "/y"], 120)
             if codigo == 0:
                 pausados.append(s)
-                pasos.append(f"Servicio pausado: {SERVICIOS.get(s, s)}")
+                pasos.append(f"Pausado: {SERVICIOS.get(s, s)}")
     est["servicios_pausados"] = pausados
     if perfil.silenciar_notificaciones:
         est["notificaciones_antes"] = _leer_notificaciones()
@@ -421,14 +422,14 @@ def aplicar_perfil(cfg: dict, clave: str, avisar=lambda _: None) -> list[str]:
         _modo_juego(True)
         pasos.append("Modo de juego activado")
     if perfil.apagar_wsl:
-        avisar("Apagando WSL…")
+        avisar("Apagando Linux para Windows (WSL), Docker y Podman…")
         texto = apagar_wsl()
         if texto:
             pasos.append(texto)
     if perfil.liberar_ram:
-        avisar("Liberando RAM…")
+        avisar("Liberando memoria…")
         liberado, _ = liberar_ram()
-        pasos.append(f"RAM liberada: {sistema.tamano_legible(liberado)}")
+        pasos.append(f"Memoria liberada: {sistema.tamano_legible(liberado).replace('.', ',')}")
     cfg["estado"] = est
     cfg["activo"] = clave
     guardar_config(cfg)

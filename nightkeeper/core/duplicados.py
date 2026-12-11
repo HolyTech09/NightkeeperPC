@@ -190,7 +190,7 @@ def buscar(carpetas: list[Path] | None = None, minimo: int = MINIMO,
             continue
         for parcial in _partir(lista, completo=False):
             hechos += len(parcial)
-            avisar(f"Comparando contenido… {hechos} de {total}")
+            avisar(f"Comparando qué archivos son iguales… {hechos} de {total}")
             # si el archivo cabe en el hash parcial, ese hash ya es el del contenido completo
             iguales = [parcial] if parcial[0].tamano <= 2 * BLOQUE else _partir(parcial, completo=True)
             for g in iguales:
@@ -224,7 +224,7 @@ def a_la_papelera(grupos: list[Grupo], elegidos: list[Archivo]) -> tuple[int, in
             except OSError:
                 continue
             if st.st_size != a.tamano or abs(st.st_mtime - a.modificado) > 2:
-                errores.append(f"«{a.ruta}» cambió desde la búsqueda; no se tocó.")
+                errores.append(f"«{a.ruta}» cambió después de buscar; no se tocó.")
                 continue
             mandar.append(a)
     if not mandar:
@@ -233,6 +233,6 @@ def a_la_papelera(grupos: list[Grupo], elegidos: list[Archivo]) -> tuple[int, in
     for ruta in getattr(res, "sin_papelera", []):
         errores.append(f"«{ruta}»: no cabe en la Papelera o la unidad no tiene Papelera; no se tocó.")
     if not getattr(res, "ok", res):
-        errores.append("Windows no pudo mover algunos archivos a la Papelera; puede que estén abiertos.")
+        errores.append("Windows no pudo mover algunos archivos a la Papelera; puede que estén abiertos en otro programa.")
     hechos = [a for a in mandar if not os.path.exists(a.ruta)]
     return len(hechos), sum(a.tamano for a in hechos), errores

@@ -83,7 +83,7 @@ def _aprobaciones(colmena, subclave) -> dict[str, bool]:
 def _carpetas_inicio() -> list[tuple[Path, int, str]]:
     env = os.environ
     return [(Path(env.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup", HKCU,
-             "Carpeta Inicio (usuario actual)"),
+             "Carpeta Inicio (tu usuario)"),
             (Path(env.get("ProgramData", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup", HKLM,
              "Carpeta Inicio (todos los usuarios)")]
 
@@ -93,9 +93,9 @@ def listar(tareas: bool = True, editores: bool = False) -> list[Elemento]:
     corren al iniciar sesion o al arrancar. `editores`: verifica la firma de esas tareas para
     decir quien las publica (lee los archivos: solo para la pagina, no para el Panel)."""
     elementos = []
-    for colmena, ruta, sub, origen in ((HKCU, RUN, "Run", "Registro (usuario actual)"),
+    for colmena, ruta, sub, origen in ((HKCU, RUN, "Run", "Registro (tu usuario)"),
                                        (HKLM, RUN, "Run", "Registro (todos los usuarios)"),
-                                       (HKLM, RUN32, "Run32", "Registro (todos, 32 bits)")):
+                                       (HKLM, RUN32, "Run32", "Registro (todos los usuarios, 32 bits)")):
         aprob = _aprobaciones(colmena, sub)
         for nombre, dato in _valores(colmena, ruta):
             if not nombre or not isinstance(dato, str):
@@ -193,7 +193,7 @@ def _retrasados(ruta: str = TAREAS) -> list[Elemento]:
         exe, args = d.get("E") or "", d.get("A") or ""
         comando = (f'"{exe}" {args}' if " " in exe else f"{exe} {args}").strip()
         segundos = segundos_iso(d.get("D") or "")
-        salida.append(Elemento(d["N"], comando, f"Retrasado {texto_retraso(segundos)} (NightkeeperPC)",
+        salida.append(Elemento(d["N"], comando, f"NightkeeperPC, {texto_retraso(segundos)} después",
                                bool(d.get("On")), HKCU, "Retrasado", retraso=segundos))
     return salida
 
@@ -351,7 +351,7 @@ def quitar_retraso(e: Elemento) -> None:
 # tareas programadas que corren al iniciar sesion o al arrancar Windows. Se muestran en la misma
 # lista y se desactivan con Disable-ScheduledTask, que es reversible y no borra nada.
 DISPAROS = {"LogonTrigger": "sesion", "BootTrigger": "arranque"}
-TEXTO_DISPARO = {"sesion": "al iniciar sesión", "arranque": "al arrancar Windows"}
+TEXTO_DISPARO = {"sesion": "al iniciar sesión", "arranque": "al encender la PC"}
 # las de Windows y las propias (inicio retrasado, limpieza programada) no se muestran aqui
 EXCLUIDAS = ("\\microsoft\\", "\\nightkeeperpc\\", "\\cleanpc\\")
 SISTEMA = ("s-1-5-18", "system", "nt authority\\system")

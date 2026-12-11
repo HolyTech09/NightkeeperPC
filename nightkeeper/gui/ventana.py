@@ -96,7 +96,7 @@ def aviso_de_corrida(c: dict | None, avisada: str, ahora: datetime) -> tuple[str
     texto = problemas[0][:160].rstrip(".") + extra + ". Clic para ver el informe."
     if c.get("discos"):
         return "disco", "Aviso de disco", texto
-    return "informe", "Mantenimiento automático con errores", texto
+    return "informe", "Mantenimiento automático con problemas", texto
 
 
 class Bandeja(QSystemTrayIcon):
@@ -175,8 +175,8 @@ class BarraTitulo(QWidget):
         if not sistema.es_admin():
             aviso = QLabel("Sin permisos de administrador")
             aviso.setObjectName("avisoAdmin")
-            aviso.setToolTip("Algunas funciones están desactivadas. Para usarlas, abre NightkeeperPC "
-                            "como administrador.")
+            aviso.setToolTip("Algunas funciones están desactivadas. Para usarlas, cierra NightkeeperPC "
+                            "y ábrelo con clic derecho > Ejecutar como administrador.")
             c.addWidget(aviso, 0, Qt.AlignVCenter)
             c.addSpacing(8)
         self.b_datos = QPushButton(" Respaldos y bitácoras")
@@ -184,8 +184,8 @@ class BarraTitulo(QWidget):
         self.b_datos.setIcon(efectos.icono("carpeta", tema.SECUNDARIO, 16))
         self.b_datos.setCursor(Qt.PointingHandCursor)
         self.b_datos.setFocusPolicy(Qt.TabFocus)
-        self.b_datos.setToolTip(f"{sistema.carpeta_datos()}\nRespaldos de drivers: "
-                                f"{sistema.carpeta_respaldos_pesados(crear=False)}")
+        self.b_datos.setToolTip(f"Copias de seguridad e historial de NightkeeperPC:\n{sistema.carpeta_datos()}"
+                                f"\nCopias de los drivers: {sistema.carpeta_respaldos_pesados(crear=False)}")
         self.b_datos.clicked.connect(lambda: sistema.abrir_en_explorador(sistema.carpeta_datos()))
         c.addWidget(self.b_datos, 0, Qt.AlignVCenter)
         c.addSpacing(2)
@@ -224,7 +224,7 @@ class BarraTitulo(QWidget):
             self.b_tema.setIcon(efectos.icono(modo.ICONOS.get(pref, "tema_auto"), tema.SECUNDARIO, 16))
         except RuntimeError:          # la barra ya no existe
             return
-        texto = f"Tema: {modo.NOMBRES.get(pref, 'Automático')}"
+        texto = f"Tema: {modo.NOMBRES.get(pref, modo.NOMBRES['auto'])}"
         self.b_tema.setToolTip(texto)
         self.b_tema.setAccessibleName(texto)
         for clave, a in self.acciones_tema.items():
@@ -574,8 +574,8 @@ class VentanaPrincipal(QMainWindow):
         menu = QMenu()
         menu.addAction("Abrir NightkeeperPC", self.mostrar)
         # Rendimiento avisa el resultado en un globo si la ventana esta oculta; al pulsarlo, a Rendimiento
-        menu.addAction("Liberar RAM", lambda: self._desde_bandeja(self.rendimiento.liberar))
-        self._menu_perfiles = menu.addMenu("Perfil")     # se llena al crear Rendimiento
+        menu.addAction("Liberar memoria", lambda: self._desde_bandeja(self.rendimiento.liberar))
+        self._menu_perfiles = menu.addMenu("Perfil de rendimiento")     # se llena al crear Rendimiento
         if (rendimiento := dict((c, p) for _, c, p in self.paginas)["rendimiento"]) is not None:
             self._llenar_perfiles(rendimiento)
         menu.addSeparator()
@@ -685,8 +685,8 @@ class VentanaPrincipal(QMainWindow):
         notas = (d.get("notas") or "").strip()
         texto = (f"Versión instalada: {version_nueva.__version__}. Nueva: {d['version']}.\n\n"
                  + (notas[:900] + "\n\n" if notas else "")
-                 + "NightkeeperPC se cierra para instalar la versión nueva (descargada de GitHub). "
-                 "La configuración se conserva.")
+                 + "NightkeeperPC se cierra para instalar la versión nueva (se descarga de GitHub). "
+                 "Tus ajustes se conservan.")
         if not preguntar(self, "Versión nueva", texto, si="Actualizar"):
             return
         if not version_nueva.se_puede_verificar(d):
@@ -695,8 +695,8 @@ class VentanaPrincipal(QMainWindow):
             pagina = d.get("pagina") or ""
             if not pagina.startswith("https://github.com/HolyTech09/NightkeeperPC/"):
                 pagina = "https://github.com/HolyTech09/NightkeeperPC/releases/latest"
-            informar(self, "Versión nueva", "No se pudo verificar el instalador. Se abre la "
-                     "página de GitHub para descargarlo.")
+            informar(self, "Versión nueva", "No se pudo comprobar que el instalador sea el original. "
+                     "Se abre la página de descarga en GitHub para bajarlo a mano.")
             import webbrowser
             webbrowser.open(pagina)
             return
@@ -723,7 +723,8 @@ class VentanaPrincipal(QMainWindow):
             return True
         self.mostrar()
         return preguntar(self, "Tarea en curso",
-                         f"En curso: {', '.join(tareas)}.\n\nSi sales ahora, quedará a medias.",
+                         f"En curso: {', '.join(tareas)}.\n\nSi sales ahora, quedará a medias y puede que haya que "
+                         "repetirla.",
                          si="Salir", no="Esperar", peligro=True)
 
     def salir(self):
@@ -739,7 +740,7 @@ class VentanaPrincipal(QMainWindow):
             e.ignore()
             self.hide()
             self.bandeja.avisar("cierre", "NightkeeperPC sigue en segundo plano",
-                                "Para cerrarlo: clic derecho en el icono > Salir.", 4000)
+                                "Sigue junto al reloj. Para cerrarlo: clic derecho en su icono > Salir.", 4000)
             return
         if not self.salir_de_verdad and not self._confirmar_salida():
             e.ignore()

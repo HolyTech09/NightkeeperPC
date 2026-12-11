@@ -354,9 +354,10 @@ def desde_winapp2(texto: str, variables=None, existe_reg=_registro_existe,
         claves_vistas.add(clave)
         aviso = " ".join(c.get("warning", []))
         if not aviso and NOMBRES_DELICADOS.search(nombre):
-            aviso = ("Borra datos de navegación o de sesión. Puede cerrar sesiones y quitar "
-                     "datos que los sitios web guardan en la PC.")
-        desc = (f"De winapp2.ini. Solo archivos, nunca el registro. Ubicaciones ({len(fk)}): "
+            aviso = ("Borra datos de navegación. Puede que tengas que volver a iniciar sesión "
+                     "en algunos sitios web.")
+        desc = (f"De la lista comunitaria winapp2.ini. Solo borra archivos, nunca el registro.\n"
+                f"Carpetas ({len(fk)}): "
                 + "; ".join(b for b, _, _ in fk[:4]) + (" …" if len(fk) > 4 else ""))
         if aviso:
             desc = "Aviso: " + aviso + "\n\n" + desc
@@ -381,7 +382,7 @@ def desde_json(datos: list, variables=None, existe_reg=_registro_existe) -> list
             continue
         salida.append(Declarativa(
             _clave(d["nombre"], "mio_"), d["nombre"],
-            d.get("descripcion", "Definido en limpiadores.json."), [],
+            d.get("descripcion", "Limpiador propio (limpiadores.json)."), [],
             marcada=bool(d.get("marcada", False)), grupo=GRUPO_PROPIOS,
             procesos=tuple(d.get("procesos", ())), claves_archivo=fk,
             excluir=excludekeys(list(d.get("excluir", [])), variables)))
@@ -416,7 +417,7 @@ def bajar_winapp2() -> tuple[int, str]:
     texto = datos.decode("utf-8", errors="replace")
     entradas = parsear(texto)
     if len(entradas) < 100:
-        raise RuntimeError("El archivo descargado no es un winapp2.ini válido. No se guardó.")
+        raise RuntimeError("La lista descargada llegó incompleta o dañada. No se guardó.")
     destino = ruta_winapp2()
     tmp = destino.with_suffix(".tmp")
     tmp.write_bytes(datos)

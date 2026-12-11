@@ -74,7 +74,7 @@ def problemas(c: dict) -> list[str]:
     for paquete, error in (act.get("fallidos") or {}).items():
         p.append(f"No se pudo actualizar {paquete}: {error}")
     for d in c.get("discos") or []:
-        p.append(f"Disco con aviso: {d}")
+        p.append(f"Aviso de salud de un disco: {d}")
     for e in c.get("errores") or []:
         p.append(e)
     if c.get("interrumpida"):
@@ -84,6 +84,15 @@ def problemas(c: dict) -> list[str]:
 
 def _fecha(c: dict) -> str:
     return c.get("inicio", "").replace("T", " ")[:16]
+
+
+def _duracion(s: float) -> str:
+    """«45 s», «3 min» o «1 h 5 min»."""
+    s = round(s or 0)
+    if s < 60:
+        return f"{s} s"
+    m = round(s / 60)
+    return f"{m} min" if m < 60 else f"{m // 60} h" + (f" {m % 60} min" if m % 60 else "")
 
 
 def resumen(c: dict) -> str:
@@ -123,12 +132,12 @@ def texto(c: dict) -> str:
                    "fecha programada."]
         return "\n".join(lineas)
     if c.get("en_curso"):
-        lineas += ["", f"En curso (etapa: {c.get('etapa', '')}). Avance hasta ahora:"]
+        lineas += ["", f"En curso (paso: {c.get('etapa', '')}). Hecho hasta ahora:"]
     elif c.get("interrumpida"):
         lineas += ["", f"Se cortó durante «{c.get('etapa', '')}» (PC apagada o tarea detenida "
                    "por Windows). Hecho hasta ese momento:"]
     if c.get("duracion_s") is not None:
-        lineas.append(f"Tardó {c['duracion_s']:.0f} s.")
+        lineas.append(f"Tardó {_duracion(c['duracion_s'])}.")
 
     lineas += ["", f"LIMPIEZA: {sistema.tamano_legible(c.get('liberado', 0))} liberados"]
     for nombre, b in c.get("limpiadas") or []:
@@ -140,7 +149,7 @@ def texto(c: dict) -> str:
     if not (c.get("limpiadas") or c.get("saltadas") or c.get("fallidas")):
         lineas.append("  Nada que limpiar." if "limpiadas" in c else
                       "  (sin terminar)" if "etapa" in c else
-                      "  (sin detalle: versión anterior)")
+                      "  (sin detalle: lo registró una versión anterior)")
 
     act = c.get("actualizacion")
     if act is not None:
@@ -157,10 +166,11 @@ def texto(c: dict) -> str:
             for p, motivo in act.get("saltados") or []:
                 lineas.append(f"  · {p}: no se tocó ({motivo})")
             if not act.get("actualizados") and not act.get("fallidos") and not act.get("saltados"):
-                lineas.append("  Ninguna actualización apta para el modo automático.")
+                lineas.append("  Nada que actualizar en automático (solo se instalan cambios "
+                              "pequeños de versión).")
 
     if "discos" in c:
-        lineas += ["", "DISCOS"]
+        lineas += ["", "SALUD DE LOS DISCOS"]
         lineas += [f"  ⚠ {d}" for d in c["discos"]] or ["  ✓ Sin avisos."]
     if c.get("errores"):
         lineas += ["", "ERRORES"] + [f"  ✗ {e}" for e in c["errores"]]

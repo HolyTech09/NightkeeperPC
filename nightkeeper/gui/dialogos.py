@@ -8,6 +8,10 @@ from ..core import historial
 from .comunes import boton, celda, coma, fecha_corta, tabla, tam
 
 
+# como se guarda el origen en historial.jsonl -> como se lee en la tabla
+ORIGENES = {"Programada": "Mantenimiento automático"}
+
+
 def _base(dialogo: QDialog, titulo: str, nota: str) -> QVBoxLayout:
     dialogo.setWindowTitle(titulo)
     capa = QVBoxLayout(dialogo)
@@ -37,7 +41,7 @@ class DialogoHistorial(QDialog):
             f = t.rowCount()
             t.insertRow(f)
             t.setItem(f, 0, celda(r.fecha))
-            t.setItem(f, 1, celda(r.origen))
+            t.setItem(f, 1, celda(ORIGENES.get(r.origen, r.origen)))
             t.setItem(f, 2, celda(tam(r.liberado), orden=r.liberado, derecha=True))
             t.setItem(f, 3, celda(f"{tam(r.libre_antes)} → "
                                   f"{tam(r.libre_despues)}"))
@@ -66,7 +70,7 @@ class DialogoInformes(QDialog):
         self.corridas = informe.corridas()
         capa = _base(self, "Mantenimiento automático",
                      "" if self.corridas else
-                     "Sin ejecuciones. Se activa en Limpieza.")
+                     "Todavía no se ha ejecutado. Se activa en Limpieza.")
         self.t = tabla(["Fecha", "Resultado"], estirar=1)
         for c in self.corridas:
             f = self.t.rowCount()
@@ -149,22 +153,22 @@ class DialogoReglasActualizar(QDialog):
         self.resize(720, 600)
         self.pol = actualizador.politicas()
         capa = _base(self, "Reglas para actualizar",
-                     "Un programa por línea, por nombre o id de winget. Admite comodines: "
-                     "Microsoft.*, *Podman*")
+                     "Un programa por línea, con su nombre o su Id (el de la lista de Actualizar "
+                     "programas). El asterisco cubre lo que sea: Microsoft.* son todos los de Microsoft.")
         capa.addWidget(QLabel("No actualizar nunca:"))
         self.bloquear = QPlainTextEdit("\n".join(self.pol.get("bloquear") or []))
         capa.addWidget(self.bloquear, 1)
         self.auto = QCheckBox("Actualizar en el mantenimiento automático")
         self.auto.setChecked(bool(self.pol.get("automatico")))
-        self.auto.setToolTip("Solo versiones menores (3.1 → 3.2, nunca 3 → 4), sin avisos y con el "
-                             "programa cerrado.")
+        self.auto.setToolTip("Solo cambios pequeños de versión (3.1 → 3.2, nunca 3 → 4), sin "
+                             "ventanas y con el programa cerrado.")
         capa.addWidget(self.auto)
         capa.addWidget(QLabel("En automático, solo estos programas:"))
         self.solo = QPlainTextEdit("\n".join(self.pol.get("solo") or []))
         self.solo.setPlaceholderText("Vacío: todos")
         capa.addWidget(self.solo, 1)
-        self.medida = QCheckBox("No actualizar con conexión de uso medido")
-        self.medida.setToolTip("Datos móviles o planes con límite de datos.")
+        self.medida = QCheckBox("No actualizar con datos móviles o internet limitado")
+        self.medida.setToolTip("Conexiones que Windows tiene marcadas como «de uso medido».")
         self.medida.setChecked(self.pol.get("medida", True))
         capa.addWidget(self.medida)
         saltadas = self.pol.get("saltar") or {}

@@ -37,8 +37,8 @@ class Ajuste:
 
 
 AJUSTES = [
-    Ajuste("publicidad", "ID de publicidad",
-           "Las apps dejan de usar un identificador para mostrar anuncios personalizados.",
+    Ajuste("publicidad", "Identificador de publicidad",
+           "Las apps dejan de usar un número que te identifica para mostrarte anuncios a tu medida.",
            [(HKCU, r"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", 0)]),
     Ajuste("sugerencias", "Anuncios y sugerencias de Windows",
            "Quita las sugerencias del menú Inicio, Configuración y la pantalla de bloqueo, y evita "
@@ -49,34 +49,35 @@ AJUSTES = [
             (HKCU, CDM, "SilentInstalledAppsEnabled", 0), (HKCU, CDM, "SoftLandingEnabled", 0)]),
     Ajuste("recomendaciones", "Recomendaciones en el menú Inicio",
            "Quita consejos, accesos y apps recomendadas del menú Inicio.",
-           [(HKCU, ADV, "Start_IrisRecommendations", 0)], nota="Requiere cerrar sesión."),
-    Ajuste("experiencias", "Experiencias personalizadas",
-           "Microsoft deja de usar los datos de diagnóstico para consejos y anuncios.",
+           [(HKCU, ADV, "Start_IrisRecommendations", 0)], nota="Se nota al cerrar sesión y volver a entrar."),
+    Ajuste("experiencias", "Consejos y anuncios según tu uso",
+           "Microsoft deja de usar lo que registra de tu uso de Windows para mostrarte consejos y "
+           "anuncios. En Configuración se llama «Experiencias personalizadas».",
            [(HKCU, r"Software\Microsoft\Windows\CurrentVersion\Privacy",
              "TailoredExperiencesWithDiagnosticDataEnabled", 0)]),
-    Ajuste("opiniones", "Solicitudes de comentarios",
-           "Windows deja de pedir comentarios y calificaciones.",
+    Ajuste("opiniones", "Encuestas de Windows",
+           "Windows deja de pedirte opiniones y calificaciones (frecuencia de comentarios).",
            [(HKCU, r"Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", 0)]),
     Ajuste("bing", "Resultados de Bing en la búsqueda",
            "La búsqueda del menú Inicio busca solo en el equipo; lo escrito no se envía a Bing.",
            [(HKCU, r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1),
             (HKCU, r"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 0)],
-           nota="Requiere cerrar sesión."),
-    Ajuste("copilot", "Copilot",
+           nota="Se nota al cerrar sesión y volver a entrar."),
+    Ajuste("copilot", "Copilot (asistente con IA)",
            "Desactiva Copilot de Windows y quita su botón de la barra de tareas.",
            [(HKCU, r"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1),
-            (HKCU, ADV, "ShowCopilotButton", 0)], nota="Requiere cerrar sesión."),
+            (HKCU, ADV, "ShowCopilotButton", 0)], nota="Se nota al cerrar sesión y volver a entrar."),
     Ajuste("recall", "Recall (capturas de pantalla con IA)",
            "Windows deja de guardar capturas de la pantalla para buscarlas después. Solo en equipos "
            "Copilot+.",
            [(HKCU, r"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1)]),
     Ajuste("actividad", "Historial de actividad",
-           "Windows deja de guardar y sincronizar en la nube las apps y archivos que usas.",
+           "Windows deja de guardar la lista de apps y archivos que usas y de subirla a la nube.",
            [(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\System", "PublishUserActivities", 0),
             (HKLM, r"SOFTWARE\Policies\Microsoft\Windows\System", "UploadUserActivities", 0)]),
-    Ajuste("telemetria", "Datos de diagnóstico al mínimo",
-           "Envía a Microsoft solo los datos de diagnóstico obligatorios. En Home y Pro ese es el "
-           "mínimo; en Enterprise se desactivan.",
+    Ajuste("telemetria", "Datos enviados a Microsoft al mínimo",
+           "Windows envía a Microsoft solo los datos de uso obligatorios (telemetría). En Home y Pro "
+           "ese es el mínimo; en Enterprise se dejan de enviar.",
            [(HKLM, r"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0)]),
 ]
 

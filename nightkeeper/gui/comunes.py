@@ -296,14 +296,14 @@ def preguntar(padre: QWidget | None, titulo: str, texto: str, si: str = "Sí", n
 def informar(padre: QWidget | None, titulo: str, texto: str, error: bool = False,
              detalle: str = "") -> None:
     """Aviso con «Aceptar». Los de error traen «Copiar detalles» (el traceback si lo hay, si no el
-    texto) para pegarlo en un reporte, y «Abrir carpeta del registro» (donde esta registro.log)."""
+    texto) para pegarlo en un reporte, y «Abrir carpeta de errores» (donde esta registro.log)."""
     m = QMessageBox(QMessageBox.Critical if error else QMessageBox.Information, titulo, texto,
                     parent=padre)
     aceptar = m.addButton("Aceptar", QMessageBox.AcceptRole)
     m.setDefaultButton(aceptar)
     m.setEscapeButton(aceptar)
     copiar = m.addButton("Copiar detalles", QMessageBox.ActionRole) if error else None
-    carpeta = m.addButton("Abrir carpeta del registro", QMessageBox.ActionRole) if error else None
+    carpeta = m.addButton("Abrir carpeta de errores", QMessageBox.ActionRole) if error else None
     while True:
         m.exec()
         pulsado = m.clickedButton()
