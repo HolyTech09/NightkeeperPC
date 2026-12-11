@@ -1,4 +1,4 @@
-# 8. Fallos, aprendizajes, red flags, green flags y caminos que no tomamos
+# 8. Errores, aprendizajes y caminos que descartamos
 
 Este capítulo es un registro honesto del desarrollo. Cada fallo indica **síntoma → causa raíz →
 corrección → lección**. Lo incluimos porque es lo que normalmente se omite y lo que más le sirve a

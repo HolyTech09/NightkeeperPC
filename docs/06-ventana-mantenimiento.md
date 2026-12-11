@@ -1,4 +1,4 @@
-# 6. ¿Cuándo debe correr el mantenimiento desatendido? Un óptimo que generaliza peor que una constante
+# 6. A qué hora conviene el mantenimiento automático
 
 **Resumen.** El mantenimiento desatendido corre con el Programador de tareas. Si a la hora elegida
 la PC está apagada, Windows lo corre al siguiente arranque (`StartWhenAvailable`), justo cuando

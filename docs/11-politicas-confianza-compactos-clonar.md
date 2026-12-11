@@ -1,4 +1,4 @@
-# 11. Actualizar sin supervisión, confianza de los restos, CompactOS y clonar la configuración
+# 11. Actualizar solo, restos seguros, comprimir Windows y pasar la configuración a otra PC
 
 **Resumen.** Cuatro mecanismos tomados de proyectos libres (§9) y adaptados a la regla de la
 casa: lo desatendido solo hace lo que es seguro sin que nadie mire. Cada uno se describe con su

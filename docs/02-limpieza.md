@@ -1,4 +1,4 @@
-# 2. Limpieza declarativa con invariantes de seguridad
+# 2. Cómo limpia sin borrar de más
 
 **Resumen.** Modelamos cada clase de «basura» como una categoría declarativa
 `(objetivos, edad_mínima, procesos, requiere_admin, marcada_por_defecto, grupo)` y separamos

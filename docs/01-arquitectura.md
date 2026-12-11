@@ -1,4 +1,4 @@
-# 1. Arquitectura de un sistema de mantenimiento preventivo de Windows sin agentes residentes
+# 1. Cómo está armada la app (sin nada corriendo de fondo)
 
 **Resumen.** Describimos la arquitectura de NightkeeperPC, una aplicación de escritorio para Windows 10/11
 que reemplaza a tres productos comerciales (un optimizador, un desinstalador y un actualizador de

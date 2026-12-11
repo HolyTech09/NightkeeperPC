@@ -1,4 +1,4 @@
-# 3. Detección de restos de desinstalación: nombre, grafo de referencias y diferencia de fotos
+# 3. Cómo encuentra lo que deja un programa al desinstalarlo
 
 **Resumen.** Los desinstaladores comerciales «avanzados» buscan restos por *nombre* del programa,
 lo que produce falsos positivos peligrosos (borrar `%APPDATA%\Google` al quitar Chrome) y falsos

@@ -1,4 +1,4 @@
-# 4. ¿De quién es `HKEY_CURRENT_USER`? Identidad efectiva bajo elevación con otra cuenta
+# 4. Cuando el administrador es otra cuenta: trabajar sobre tu usuario
 
 **Resumen.** En equipos administrados, el usuario de la sesión no es administrador y la UAC pide
 credenciales de *otra* cuenta («elevación por encima del hombro»). El proceso elevado ve entonces

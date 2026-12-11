@@ -1,4 +1,4 @@
-# 13. Limpiadores de la comunidad (winapp2.ini) y actualizar como el usuario de la sesión
+# 13. Limpiezas de la comunidad (winapp2.ini) y actualizar con tu usuario
 
 **Resumen.** Dos ideas pendientes de la revisión del capítulo 9. (1) Leer
 [winapp2.ini](https://github.com/MoscaDotTo/Winapp2), la lista comunitaria (CC BY-SA 4.0) que usan

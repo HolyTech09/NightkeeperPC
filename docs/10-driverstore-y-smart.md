@@ -1,4 +1,4 @@
-# 10. Dos tareas de mantenimiento que no se ven: versiones viejas de drivers y SMART con historial
+# 10. Drivers viejos que ocupan espacio y salud de los discos
 
 **Resumen.** Dos mantenimientos que ningún usuario hace a mano pero que importan en PCs viejas.
 (a) Cada actualización de un driver deja la versión anterior en el *DriverStore*; los de video

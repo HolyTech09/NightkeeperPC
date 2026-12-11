@@ -1,4 +1,4 @@
-# 16. Drivers sin Windows Update y bitácora del análisis
+# 16. Drivers sin Windows Update y lo que muestra el análisis
 
 **Resumen.** Dos pedidos del usuario después de instalar la 1.6.0 en su PC:
 1. Poder buscar drivers aunque tenga Windows Update apagado.

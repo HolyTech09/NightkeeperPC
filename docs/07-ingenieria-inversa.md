@@ -1,4 +1,4 @@
-# 7. Lo que instala un «optimizador» comercial: inventario forense antes de quitarlo
+# 7. Qué instala un «optimizador» comercial y cómo quitarlo todo
 
 **Resumen.** Antes de desinstalar los tres productos que NightkeeperPC reemplaza, inventariamos lo que
 habían instalado y configurado, sin desensamblar código: archivos ejecutables y sus descripciones

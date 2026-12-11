@@ -1,4 +1,4 @@
-# 14. Reinstalar los programas en otra PC y avisar de versiones nuevas
+# 14. Reinstalar tus programas en otra PC y avisar de versiones nuevas
 
 **Resumen.** Con el kit de red (cap. 12) y la configuración clonada (§11.4), a una PC recién
 formateada le faltaban sus programas. Ahora `nightkeeper.json` puede llevar la lista de programas

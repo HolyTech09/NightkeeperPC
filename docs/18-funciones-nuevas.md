@@ -1,4 +1,4 @@
-# 18. Funciones nuevas de la 1.9: espacio, mi equipo, restauración, restos de Windows, hibernación y tareas de inicio
+# 18. Lo nuevo de la 1.9: espacio, Mi equipo, restauración, hibernación y más
 
 **Resumen.** La auditoría de la 1.8.0 dejó seis hallazgos de «falta esto» que un usuario espera de
 un programa de mantenimiento. Para la 1.9.0 los hicieron cinco agentes en paralelo, uno por

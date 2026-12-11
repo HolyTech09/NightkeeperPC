@@ -1,4 +1,4 @@
-# 15. Informe del mantenimiento, firmas de lo que corre solo y archivos duplicados
+# 15. Informe del mantenimiento, quién firma lo que arranca solo y archivos repetidos
 
 **Resumen.** Las tres ideas que quedaban de la revisión de proyectos parecidos (cap. 9):
 un **informe de cada mantenimiento automático** (Tron), la **revisión de firmas digitales** de

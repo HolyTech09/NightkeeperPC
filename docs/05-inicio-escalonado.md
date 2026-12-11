@@ -1,4 +1,4 @@
-# 5. Escalonado óptimo de los programas de inicio de Windows
+# 5. Cuánto retrasar los programas que arrancan con Windows
 
 **Resumen.** Los «optimizadores» retrasan los programas de inicio con un espaciado uniforme (10 s
 entre cada uno). Medimos el perfil real de arranque (CPU y disco, 40 s, 2 repeticiones) de los

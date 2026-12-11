@@ -1,4 +1,4 @@
-# 17. Identidad por sección y logo nuevo
+# 17. Un color por sección y el logo nuevo
 
 **Resumen.** NightkeeperPC junta tres programas: un limpiador, un desinstalador y un actualizador de
 drivers y programas, más otras herramientas. En la versión 1.7 todas las secciones se veían

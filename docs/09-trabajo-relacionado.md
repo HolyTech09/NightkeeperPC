@@ -1,4 +1,4 @@
-# 9. Trabajo relacionado: qué hacen bien los proyectos libres parecidos
+# 9. Qué hacen bien otros programas libres parecidos
 
 **Método.** Revisamos 18 proyectos de código abierto del mismo dominio (metadatos de la API de
 GitHub a dic-2026) y extrajimos mecanismos concretos que NightkeeperPC no tenía, ordenados por

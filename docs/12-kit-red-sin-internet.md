@@ -1,4 +1,4 @@
-# 12. Kit de drivers de red para PCs sin internet
+# 12. Drivers de red para una PC sin internet
 
 **Resumen.** El caso típico de una PC vieja recién formateada: Windows instala video genérico,
 almacenamiento y USB, pero no reconoce la tarjeta Wi-Fi o Ethernet, y sin red no hay Windows
