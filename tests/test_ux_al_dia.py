@@ -109,7 +109,8 @@ def test_actualizar_muestra_la_ultima_lista_guardada(app, monkeypatch):
     p, guardados, _ = _actualizar(app, monkeypatch, ("2026-12-08 21:48", lista))
     assert p.pila.currentIndex() == 0 and p.t.rowCount() == 1
     assert p.cifra.valor.text() == "1" and not p.cifra.valor.isHidden()
-    assert "Lista del 8 dic, 21:48" in p.detalle.text()
+    from nightkeeper.gui.comunes import en_frase, fecha
+    assert f"Lista {en_frase(fecha('2026-12-08 21:48'), de=True)}." in p.detalle.text()
     assert p.letra_chica.isHidden()
     p._hecho([(p.lista[0], True, "ok")])          # lo actualizado sale de lo guardado
     assert guardados and guardados[-1] == ("2026-12-08 21:48", [])
@@ -121,7 +122,8 @@ def test_actualizar_guarda_al_buscar(app, monkeypatch):
     nueva = actualizador.Actualizacion("Dos", "id.2", "2.0", "2.1")
     p._buscado([nueva])
     assert guardados and guardados[-1][1] == [nueva]
-    assert p.ultima and " " not in p.ultima          # hora de hoy, sin fecha
+    assert p.ultima.startswith("hoy, ")                # «hoy, 21:48»
+    assert "Lista" not in p.detalle.text()            # recien buscada: no es «la lista guardada»
     p.deleteLater()
 
 

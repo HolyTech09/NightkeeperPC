@@ -66,7 +66,8 @@ def test_actualizar_resume_la_lista_guardada(app, monkeypatch):
     from nightkeeper.core import actualizador
     lista = [actualizador.Actualizacion("Uno", "id.1", "1.0", "1.5")]
     p, _ = _actualizar(monkeypatch, ("2026-12-08 21:48", lista))
-    assert p.resumen() == (1, "8 dic, 21:48")
+    from nightkeeper.gui.comunes import fecha
+    assert p.resumen() == (1, fecha("2026-12-08 21:48"))      # «8 dic» (o con año si ya es otro)
     p.deleteLater()
 
 

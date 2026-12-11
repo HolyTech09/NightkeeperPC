@@ -16,8 +16,8 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, Q
 
 from ..core import equipo, sistema
 from . import efectos, tema
-from .comunes import (Cifra, EstadoVacio, MosaicoIcono, Pagina, Tarjeta, boton, celda, en_fondo, informar,
-                      tabla)
+from .comunes import (Cifra, EstadoVacio, MosaicoIcono, Pagina, Tarjeta, boton, celda, en_fondo, en_frase,
+                      fecha, fecha_y_hora, informar, tabla)
 
 # color de letra (titulos, cifras) y de relleno (anillo, puntos) segun equipo.nivel_bateria
 # (se leen al usarlos: los colores cambian con el modo claro/oscuro)
@@ -27,6 +27,15 @@ def _texto_nivel(nivel: str, otro: str) -> str:
 
 def _relleno_nivel(nivel: str, otro: str) -> str:
     return {"bien": tema.OK, "gastada": tema.AVISO, "cambiar": tema.ERROR}.get(nivel, otro)
+
+
+def _dia_y_hace(d: datetime | None, ahora: datetime) -> str:
+    """«3 dic (hace 5 días)»; hoy y ayer van solos («hoy»), sin repetirse."""
+    if not d:
+        return "—"
+    dia = fecha(d, hora=False, ahora=ahora)
+    hace = equipo.hace(d, ahora)
+    return dia if not hace or hace in ("hoy", "ayer") else f"{dia} ({hace})"
 
 
 def _coma(texto: str) -> str:
@@ -438,14 +447,12 @@ class PaginaEquipo(Pagina):
             return
         texto = equipo.tiempo_encendido(f.encendido_desde, ahora)
         dias = (ahora - f.encendido_desde).days if f.encendido_desde else 0
-        desde = (f"{equipo.fecha_corta(f.encendido_desde)}, {f.encendido_desde:%H:%M}"
-                 if f.encendido_desde else "—")
-        corto = desde.replace(f" {ahora.year},", ",")          # «8 dic, 19:54» si es de este año
-        ayuda = f"Último arranque: {desde}."
+        desde = fecha(f.encendido_desde, ahora=ahora) if f.encendido_desde else "—"   # «hoy, 9:05», «8 dic»
+        ayuda = f"Último arranque: {fecha_y_hora(f.encendido_desde, ahora=ahora) if f.encendido_desde else '—'}."
         if dias >= 7:
             ayuda += " Reiniciar completa actualizaciones pendientes y libera memoria."
         self.d["encendida"].poner(f"{desde} ({texto})")
-        self.m_encendida.cifra.poner(texto or "—", f"desde el {corto}" if f.encendido_desde else "",
+        self.m_encendida.cifra.poner(texto or "—", f"desde {en_frase(desde)}" if f.encendido_desde else "",
                                      color=tema.AVISO_TEXTO if dias >= 7 else "")
         self.m_encendida.setToolTip(ayuda)
 
@@ -505,7 +512,7 @@ class PaginaEquipo(Pagina):
             pausa += " (mensuales)"
         self.w["pausa"].poner(pausa, color=tema.AVISO_TEXTO if w.pausa_hasta else "")
         for clave, d in (("instalada", w.ultima_instalacion), ("revisada", w.ultima_busqueda)):
-            self.w[clave].poner(f"{equipo.fecha_corta(d)} ({equipo.hace(d, ahora)})" if d else "—")
+            self.w[clave].poner(_dia_y_hace(d, ahora))
         avisos = equipo.avisos_wu(w, ahora)
         if avisos:
             hay_aviso = any(n == "aviso" for n, _ in avisos)

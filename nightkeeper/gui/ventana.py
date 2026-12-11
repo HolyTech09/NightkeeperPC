@@ -221,12 +221,23 @@ class BarraTitulo(QWidget):
         c.setContentsMargins(0, 0, 0, 0)
         c.setSpacing(0)
         c.addStretch(1)
+        self.b_admin: QPushButton | None = None
         if not sistema.es_admin():
             aviso = QLabel("Sin permisos de administrador")
             aviso.setObjectName("avisoAdmin")
-            aviso.setToolTip("Algunas funciones están desactivadas. Para usarlas, cierra NightkeeperPC "
-                            "y ábrelo con clic derecho > Ejecutar como administrador.")
+            aviso.setToolTip("Algunas funciones están desactivadas. Usa «Reabrir como administrador» "
+                             "para tenerlas todas.")
             c.addWidget(aviso, 0, Qt.AlignVCenter)
+            c.addSpacing(2)
+            self.b_admin = QPushButton(" Reabrir como administrador")
+            self.b_admin.setObjectName("botonBarra")
+            self.b_admin.setIcon(efectos.icono("escudo", tema.SECUNDARIO, 16))
+            self.b_admin.setCursor(Qt.PointingHandCursor)
+            self.b_admin.setFocusPolicy(Qt.TabFocus)
+            self.b_admin.setToolTip("Cierra NightkeeperPC y lo vuelve a abrir con permisos completos.\n"
+                                    "Windows te pedirá permiso (UAC). Si dices que no, todo sigue igual.")
+            self.b_admin.clicked.connect(self._reabrir_admin)
+            c.addWidget(self.b_admin, 0, Qt.AlignVCenter)
             c.addSpacing(8)
         self.b_datos = QPushButton(" Respaldos e historial")
         self.b_datos.setObjectName("botonBarra")
@@ -268,10 +279,19 @@ class BarraTitulo(QWidget):
         for b in (self.b_min, self.b_max, self.b_cerrar):
             c.addWidget(b)
 
+    def _reabrir_admin(self) -> None:
+        reabrir = getattr(self.ventana, "reabrir_como_admin", None)
+        if reabrir:
+            reabrir()
+
     def mostrar_tema(self, pref: str) -> None:
         """Icono y tooltip del selector de tema: sol, luna o medio circulo (automatico)."""
         try:
             self.b_tema.setIcon(efectos.icono(modo.ICONOS.get(pref, "tema_auto"), tema.SECUNDARIO, 16))
+            # los iconos se pintan con el color del modo: al cambiarlo se vuelven a pintar
+            self.b_datos.setIcon(efectos.icono("carpeta", tema.SECUNDARIO, 16))
+            if self.b_admin is not None:
+                self.b_admin.setIcon(efectos.icono("escudo", tema.SECUNDARIO, 16))
         except RuntimeError:          # la barra ya no existe
             return
         texto = f"Tema: {modo.NOMBRES.get(pref, modo.NOMBRES['auto'])}"
@@ -692,7 +712,7 @@ class VentanaPrincipal(QMainWindow):
         pagina = clase_de_pagina(clave)()
         self.paginas[indice] = (nombre, clave, pagina)
         self._cajas[indice].poner(pagina)     # la caja ya esta en la ventana: un solo repulido
-        if clave in ("panel", "herramientas"):
+        if clave == "panel":
             pagina.ir_a.connect(self.ir_a_nombre)
         if clave == "herramientas":
             pagina.proteccion_cambio.connect(lambda: self.panel.actualizar_proteccion())
@@ -702,7 +722,30 @@ class VentanaPrincipal(QMainWindow):
                 self.panel.poner_actualizaciones(*r)
         if clave == "rendimiento" and hasattr(self, "_menu_perfiles"):
             self._llenar_perfiles(pagina)
+        if clave in ("desinstalador", "rendimiento"):
+            self._enlazar_vigilar()
         return pagina
+
+    def _ya_creada(self, clave: str) -> QWidget | None:
+        """La pagina `clave` si ya existe; None si aun no (sin crearla)."""
+        return next((p for _, c, p in self.paginas if c == clave), None)
+
+    def _enlazar_vigilar(self) -> None:
+        """«Avisar al instalar un programa nuevo» se cambia en Programas; Rendimiento guarda la
+        misma configuracion, asi que se le avisa para que no guarde el valor viejo."""
+        des, ren = self._ya_creada("desinstalador"), self._ya_creada("rendimiento")
+        if des is not None and ren is not None and not getattr(self, "_vigilar_enlazado", False):
+            self._vigilar_enlazado = True
+            des.vigilar_cambiado.connect(ren.poner_vigilar)
+
+    @staticmethod
+    def _vigilar_activo() -> bool:
+        """Lo guardado de «Avisar al instalar un programa nuevo», sin crear ninguna pagina."""
+        try:
+            from ..core import rendimiento as ren
+            return bool(ren.cargar_config().get("vigilar", True))
+        except Exception:      # noqa: BLE001 - un archivo roto no debe tumbar el aviso
+            return True
 
     def _crear_siguiente(self) -> None:
         """Crea la siguiente pagina pendiente y deja que la ventana respire entre una y otra."""
@@ -839,7 +882,7 @@ class VentanaPrincipal(QMainWindow):
             if self._conocidos is not None:
                 nuevos = [n for k, n in actuales.items() if k not in self._conocidos]
                 monitoreando = self.desinstalador.foto_antes is not None
-                if nuevos and not monitoreando and self.rendimiento.ch_vigilar.isChecked():
+                if nuevos and not monitoreando and self._vigilar_activo():
                     texto = ", ".join(nuevos[:3]) + (" y más" if len(nuevos) > 3 else "")
                     self.bandeja.avisar(
                         "instalacion", "Programas nuevos instalados" if len(nuevos) > 1
@@ -917,6 +960,19 @@ class VentanaPrincipal(QMainWindow):
                          "repetirla.",
                          si="Salir", no="Esperar", peligro=True)
 
+    def reabrir_como_admin(self) -> bool:
+        """Abre otra copia como administrador y cierra esta, solo si Windows la lanzo. Si el
+        usuario dice que no en el aviso de UAC (o hay una tarea a medias y elige esperar), no
+        pasa nada. True si esta copia se cierra."""
+        if not self._confirmar_salida():
+            return False
+        if not sistema.relanzar_como_admin():
+            return False
+        self.salir_de_verdad = True
+        self.close()
+        QApplication.quit()
+        return True
+
     def salir(self):
         if not self._confirmar_salida():
             return
@@ -926,7 +982,7 @@ class VentanaPrincipal(QMainWindow):
 
     def closeEvent(self, e):
         if (not self.salir_de_verdad and QSystemTrayIcon.isSystemTrayAvailable()
-                and (self.rendimiento.ch_auto.isChecked() or self.rendimiento.ch_vigilar.isChecked())):
+                and (self.rendimiento.ch_auto.isChecked() or self._vigilar_activo())):
             e.ignore()
             self.hide()
             self.bandeja.avisar("cierre", "NightkeeperPC sigue en segundo plano",

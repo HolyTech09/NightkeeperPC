@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QHeaderView, QLabel,
 
 from ..core import historial, limpiadores, limpieza, programada, sistema
 from . import efectos, tema
-from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, fecha_corta,
+from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, fecha,
                       preguntar, sin_marco, tabla)
 from .dialogos import CORTOS, aviso_automatico, cambiar_automatico
 
@@ -38,11 +38,11 @@ def texto_automatico(frec: str | None) -> str:
     return f"Automático: {CORTOS.get(frec, frec).lower()}"
 
 
-def texto_ultima_limpieza(veces: int, fecha: str, ultimo: int) -> str:
+def texto_ultima_limpieza(veces: int, cuando: str, ultimo: int) -> str:
     """Línea bajo la frase de antes de analizar: el último resultado guardado, si lo hay."""
     if not veces:
         return "Analizar solo mide. Nada se borra sin confirmar."
-    return f"Última limpieza: {fecha_corta(fecha)}, {_tam(ultimo)} liberados"
+    return f"Última limpieza: {fecha(cuando)} · {_tam(ultimo)} liberados"
 
 
 def _tam(n: int) -> str:
@@ -501,11 +501,11 @@ class PaginaLimpieza(Pagina):
     def _historial(self):
         """Lo liberado con NightkeeperPC desde siempre (lectura local de historial.json)."""
         try:
-            total, veces, fecha = historial.resumen()
+            total, veces, cuando = historial.resumen()
         except Exception:      # noqa: BLE001
-            total, veces, fecha = 0, 0, ""
+            total, veces, cuando = 0, 0, ""
         ayuda = (f"{veces} limpieza{'s' if veces != 1 else ''}"
-                 + (f" · última: {fecha}" if fecha else "") if veces else "Sin limpiezas registradas")
+                 + (f" · última: {fecha(cuando)}" if cuando else "") if veces else "Sin limpiezas registradas")
         self.cabecera.dato("historial", _tam(total) if veces else "—",
                            "Liberado en total", color="", tooltip=ayuda)
 

@@ -5,7 +5,8 @@ Windows (se puede recuperar) y se niega con las carpetas del sistema y de progra
 
 Aspecto «Bento amable»: arriba una tarjeta con la cifra protagonista (lo libre del disco antes de
 analizar; lo que ocupa lo analizado después) y la barra de uso del disco; abajo una tarjeta blanca
-con las tres vistas (carpetas, archivos grandes, grandes y viejos) y las acciones."""
+con las tres vistas (carpetas, archivos grandes, grandes y viejos) y las acciones. Entre las dos, una
+franja con el archivo de hibernación (hiberfil.sys), otra forma de recuperar espacio."""
 from __future__ import annotations
 
 import os
@@ -21,9 +22,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
                                QStyleOptionViewItem, QTreeView, QVBoxLayout, QWidget)
 
 from ..core import espacio, sistema
+from ..core import rendimiento as ren
 from . import efectos, tema
-from .comunes import (ORDEN, Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, chip, en_fondo,
-                      informar, preguntar, sin_marco, tabla)
+from .comunes import (ORDEN, Cifra, EstadoVacio, MosaicoIcono, Pagina, Tarjeta, boton, celda, chip,
+                      en_fondo, fecha, informar, preguntar, sin_marco, tabla)
 
 FRACCION = Qt.UserRole + 7        # 0..1: largo de la barrita de tamaño
 MOTIVO = Qt.UserRole + 8          # por qué no se puede mandar a la Papelera ("" si se puede)
@@ -31,7 +33,8 @@ ELEGIR = "__elegir__"
 MAX_FILAS = 500
 ICONO = "espacio"
 ALTO_BAJO = 700                   # con el visor más bajo que esto, la página se compacta
-AYUDA_VIEJOS = "Archivos grandes sin cambios en meses: instaladores, videos, copias viejas."
+AYUDA_VIEJOS = ("Archivos grandes sin cambios en meses: instaladores, copias viejas, descargas olvidadas. "
+                "Revisa que no sean tus fotos o videos.")
 # fotos y videos: nunca se proponen solos y, si se eligen, la confirmacion lo dice aparte
 FOTOS_VIDEOS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".gif", ".bmp", ".tif", ".tiff", ".webp",
                 ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".mp4", ".mov", ".avi", ".mkv", ".wmv",
@@ -53,7 +56,8 @@ def _numero(n: int) -> str:
 
 
 def _fecha(t: float) -> str:
-    return time.strftime("%d/%m/%Y", time.localtime(t)) if t > 0 else "—"
+    """El dia de un archivo con el formato de la app («hoy», «8 dic», «23 sep 2025»)."""
+    return fecha(t, hora=False) if t > 0 else "—"
 
 
 def _hace(t: float) -> str:
@@ -411,6 +415,10 @@ class PaginaEspacio(Pagina):
         self.heroe.capa.addWidget(self.zona_barra)
         tarjetas.addWidget(self.heroe)
 
+        # --- archivo de hibernación: una franja delgada (antes era una tarjeta de Rendimiento)
+        self.t_hiber = self._tarjeta_hibernacion()
+        tarjetas.addWidget(self.t_hiber)
+
         # --- tarjeta de contenido: vistas, lista y acciones
         self.contenido = Tarjeta(relleno=16)
         self.contenido.capa.setSpacing(12)
@@ -601,6 +609,8 @@ class PaginaEspacio(Pagina):
         if not self._cargado:
             self._cargado = True
             self._leer_discos()
+        if not self._hiber_ocupado:      # al volver a la página, el dato al día
+            self._leer_hibernacion()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -629,6 +639,7 @@ class PaginaEspacio(Pagina):
         self.contenido.relleno(10 if bajo else 16)
         self.contenido.capa.setSpacing(8 if bajo else 12)
         self.zona_barra.setVisible(not bajo)
+        self._relleno_hiber(bajo)
         self.layout().setContentsMargins(24, 2 if bajo else 6, 24, 6 if bajo else 16)
 
     # ------------------------------------------------------------ discos
@@ -1039,3 +1050,227 @@ class PaginaEspacio(Pagina):
                           + "\n".join(f"• {r}" for r in faltan[:6]))
         if avisos:
             informar(self, "Mover a la Papelera", "\n\n".join(avisos))
+
+    # ------------------------------------------------------------ archivo de hibernación
+    def _tarjeta_hibernacion(self) -> Tarjeta:
+        """Franja de una línea: tamaño y estado de hiberfil.sys, con Reducir / Desactivar / Activar
+        (powercfg /h). Cada botón pregunta antes de cambiar nada."""
+        self.hiber: ren.Hibernacion | None = None
+        self._hiber_ocupado = False
+        self._dato_hiber: tuple[str, str, str] | None = None     # valor, color, ayuda
+        tarjeta = Tarjeta(relleno=14)
+        c = tarjeta.capa
+        c.setSpacing(8)
+        fila = QHBoxLayout()
+        fila.setSpacing(12)
+        fila.addWidget(MosaicoIcono("luna", "espacio", 32), 0, Qt.AlignVCenter)
+        textos = QVBoxLayout()
+        textos.setSpacing(0)
+        titulo = QLabel("Archivo de hibernación")
+        titulo.setObjectName("fuerte")
+        titulo.setToolTip("hiberfil.sys: Windows guarda ahí lo que tienes abierto al hibernar.")
+        textos.addWidget(titulo)
+        # «Completa · C:\hiberfil.sys»: estado y ruta, debajo del título
+        self.h_estado = QLabel("Leyendo…")
+        self.h_estado.setObjectName("tenue")
+        self.h_estado.setMinimumWidth(10)
+        self.h_estado.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        textos.addWidget(self.h_estado)
+        fila.addLayout(textos, 1)
+        self.h_cifra = QLabel("…")
+        self.h_cifra.setFont(tema.fuente(tema.T_CIFRA_S, 600, -0.5))
+        self.h_cifra.setAccessibleName("Tamaño del archivo de hibernación")
+        fila.addWidget(self.h_cifra, 0, Qt.AlignVCenter)
+        fila.addSpacing(8)
+        self.h_botones = {           # en este orden; cada estado muestra dos (acciones_hibernacion)
+            "encender": boton("Activar"),          # secundario: aqui se viene a liberar espacio
+            "reducir": boton("Reducir", principal=True),
+            "completo": boton("Volver a completa"),
+            "apagar": boton("Desactivar hibernación", peligro=True),
+        }
+        for accion, b in self.h_botones.items():
+            b.hide()
+            b.clicked.connect(lambda _=False, a=accion: self._cambiar_hibernacion(a))
+            fila.addWidget(b, 0, Qt.AlignVCenter)
+        self.h_reintentar = boton("Reintentar", icono="recargar")
+        self.h_reintentar.hide()
+        self.h_reintentar.clicked.connect(self._leer_hibernacion)
+        fila.addWidget(self.h_reintentar, 0, Qt.AlignVCenter)
+        c.addLayout(fila)
+        # aviso de batería: franja ámbar suave (#aviso) con letra de aviso
+        self.h_aviso_caja = QFrame()
+        self.h_aviso_caja.setObjectName("aviso")
+        caja = QHBoxLayout(self.h_aviso_caja)
+        caja.setContentsMargins(12, 6, 12, 6)
+        caja.setSpacing(8)
+        ico = QLabel()
+        efectos.poner_imagen(ico, efectos.icono_pixmap("aviso", tema.AVISO_TEXTO, 16))
+        caja.addWidget(ico, 0, Qt.AlignVCenter)
+        self.h_aviso = QLabel("")
+        self.h_aviso.setWordWrap(True)
+        self.h_aviso.setFont(tema.fuente(tema.T_CAPTION))
+        self.h_aviso.setStyleSheet(f"color: {tema.AVISO_TEXTO}; background: transparent;")
+        caja.addWidget(self.h_aviso, 1)
+        self.h_aviso_caja.hide()
+        c.addWidget(self.h_aviso_caja)
+        self.t_hiber = tarjeta
+        self._relleno_hiber(False)
+        return tarjeta
+
+    def _relleno_hiber(self, bajo: bool) -> None:
+        """Franja delgada: poco relleno arriba y abajo, y a los lados el mismo de la tarjeta de
+        arriba, para que el icono quede alineado con la cifra."""
+        izq, arr, der, ab = tema.SOMBRA_MARGEN
+        v, h = (6, 14) if bajo else (12, 24)
+        self.t_hiber.capa.setContentsMargins(izq + h, arr + v, der + h, ab + v)
+
+    def _leer_hibernacion(self):
+        self._hiber_ocupado = True
+        self.h_reintentar.hide()
+        if self.hiber is None:
+            self._poner_cifra_hiber("…", "")
+            self.h_estado.setText("Leyendo…")
+            self.h_estado.setToolTip("")
+
+        def fin(h):
+            self._hiber_ocupado = False
+            self._pintar_hibernacion(h)
+
+        def mal(t):
+            self._hiber_ocupado = False
+            self.hiber = None
+            self.h_estado.setText("No se pudo leer el estado de la hibernación.")
+            self.h_estado.setToolTip(t.splitlines()[0][:200] if t else "")
+            self.h_aviso_caja.hide()
+            for b in self.h_botones.values():
+                b.hide()
+            self.h_reintentar.show()
+            self._dato_hiber = ("—", tema.SECUNDARIO, t[:300])
+            self._poner_dato_hiber()
+
+        en_fondo(lambda _: ren.hibernacion(), fin, mal)
+
+    def _pintar_hibernacion(self, h: ren.Hibernacion):
+        self.hiber = h
+        ram = ren.memoria().total
+        completo, reducido = _legible(int(ram * 0.4)), _legible(int(ram * 0.2))
+        self.h_estado.setToolTip("")
+        if h.encendida:
+            self.h_estado.setText(f"{h.texto} · {h.ruta}")
+            self.h_estado.setToolTip(f"{h.texto} · {h.ruta}")
+            dato = _legible(h.tamano) if h.tamano else h.texto
+            color = tema.TEXTO
+        else:
+            self.h_estado.setText("Sin archivo en el disco")
+            dato, color = "Desactivada", tema.SECUNDARIO
+        # lo que hace cada botón va en su tooltip
+        ayudas = {
+            "encender": f"Ocupa cerca de {completo}. Vuelven «Hibernar» y el Inicio rápido.",
+            "reducir": (f"Queda en cerca de {reducido}. Se conserva el Inicio rápido; «Hibernar» "
+                        "desaparece del menú de apagado." if h.encendida else
+                        f"Ocupa cerca de {reducido}. Solo Inicio rápido, sin «Hibernar»."),
+            "completo": f"Ocupa cerca de {completo}. «Hibernar» vuelve al menú de apagado.",
+            "apagar": ("Borra el archivo. Se pierden «Hibernar» y el Inicio rápido; la PC tarda "
+                       "un poco más en encender."),
+        }
+        aviso = ""
+        if h.bateria and (not h.encendida or h.tipo == "reducido"):
+            aviso = ("Esta PC tiene batería. Sin «Hibernar», si la batería se agota en suspensión "
+                     "se pierde lo no guardado.")
+        self.h_aviso.setText(aviso)
+        self.h_aviso_caja.setVisible(bool(aviso))
+        self.h_reintentar.hide()
+        admin = sistema.es_admin()
+        acciones = ren.acciones_hibernacion(h)
+        for accion, b in self.h_botones.items():
+            b.setVisible(accion in acciones)
+            b.setEnabled(admin)
+            b.setToolTip(ayudas[accion] + ("" if admin else
+                                           "\nUsa «Reabrir como administrador», arriba a la derecha."))
+        # apagada, «Activar» es el principal y «Activar reducida» queda normal
+        reducir = self.h_botones["reducir"]
+        reducir.setText("Reducir" if h.encendida else "Activar reducida")
+        reducir.setProperty("principal", h.encendida)
+        reducir.style().unpolish(reducir)
+        reducir.style().polish(reducir)
+        self._dato_hiber = (dato, color, "Windows guarda aquí lo que tienes abierto al hibernar y "
+                            "lo usa para encender más rápido.\n"
+                            f"Archivo de hibernación (hiberfil.sys): {h.texto.lower()}"
+                            + (f", {_legible(h.tamano)}" if h.tamano else "")
+                            + (". Inicio rápido activo." if h.inicio_rapido else "."))
+        self._poner_dato_hiber()
+
+    def _poner_cifra_hiber(self, valor: str, color: str):
+        self.h_cifra.setText(valor)
+        self.h_cifra.setStyleSheet(f"color: {color};" if color and color != tema.TEXTO else "")
+
+    def _poner_dato_hiber(self):
+        """La cifra de la franja: lo que ocupa hiberfil.sys, o «Desactivada»."""
+        if self._dato_hiber is None:
+            return
+        valor, color, ayuda = self._dato_hiber
+        self._poner_cifra_hiber(valor, color)
+        self.h_cifra.setToolTip(ayuda)
+
+    def _texto_confirmar(self, accion: str, h: ren.Hibernacion) -> tuple[str, str, str, bool]:
+        """(título, texto, botón, peligro) de la pregunta antes de cambiar la hibernación."""
+        ram = ren.memoria().total
+        actual = _legible(h.tamano) if h.tamano else "su tamaño actual"
+        completo, reducido = _legible(int(ram * 0.4)), _legible(int(ram * 0.2))
+        bateria = ("\n\nEsta PC tiene batería. Sin «Hibernar», si la batería se agota en "
+                   "suspensión se pierde lo no guardado." if h.bateria else "")
+        if accion == "apagar":
+            return ("Desactivar hibernación",
+                    f"Se borra {h.ruta} ({actual}) y se desactivan la hibernación y el Inicio rápido: "
+                    "la PC tardará un poco más en encender." + bateria
+                    + "\n\nSe puede deshacer con «Activar».",
+                    "Desactivar", True)
+        if accion == "reducir" and h.encendida:
+            return ("Reducir el archivo de hibernación",
+                    f"El archivo baja de {actual} a cerca de {reducido}. Se conserva el Inicio "
+                    "rápido, pero «Hibernar» desaparece del menú de apagado." + bateria
+                    + "\n\nSe puede deshacer con «Volver a completa».",
+                    "Reducir", False)
+        if accion == "reducir":
+            return ("Activar hibernación reducida",
+                    f"Se crea {h.ruta} en tamaño reducido (cerca de {reducido}). Vuelve el Inicio "
+                    "rápido, pero no «Hibernar».", "Activar", False)
+        if accion == "completo":
+            return ("Volver a completa",
+                    f"El archivo vuelve a su tamaño completo (cerca de {completo}) y «Hibernar» "
+                    "vuelve al menú de apagado.", "Volver a completa", False)
+        return ("Activar hibernación",
+                f"Se crea otra vez {h.ruta} (cerca de {completo}) y vuelven la hibernación y el "
+                "Inicio rápido.", "Activar", False)
+
+    def _cambiar_hibernacion(self, accion: str):
+        h = self.hiber
+        if h is None or self._hiber_ocupado:
+            return
+        if not sistema.es_admin():
+            informar(self, "Hibernación", "Para cambiar la hibernación hacen falta permisos de administrador. "
+                     "Usa «Reabrir como administrador», arriba a la derecha.", error=True)
+            return
+        titulo, texto, si, peligro = self._texto_confirmar(accion, h)
+        if not preguntar(self, titulo, texto, si=si, peligro=peligro):
+            return
+        self._hiber_ocupado = True
+        for b in self.h_botones.values():
+            b.setEnabled(False)
+        self.ocupado("Cambiando la hibernación…")
+
+        def fin(nuevo):
+            self._hiber_ocupado = False
+            self._pintar_hibernacion(nuevo)
+            texto = f"Hibernación: {nuevo.texto.lower()}."
+            if h.tamano > nuevo.tamano:
+                texto += f" {_legible(h.tamano - nuevo.tamano)} liberados."
+            self.libre(texto)
+            self._leer_discos()          # lo libre del disco cambió: la cifra y la barra al día
+
+        def mal(t):
+            self._hiber_ocupado = False
+            self.mostrar_fallo(t)
+            self._leer_hibernacion()
+
+        en_fondo(lambda _: ren.cambiar_hibernacion(accion), fin, mal, ocupado="Hibernación")

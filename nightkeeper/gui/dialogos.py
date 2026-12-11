@@ -6,7 +6,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QVBoxLayout
 
 from ..core import historial
-from .comunes import boton, celda, coma, en_fondo, fecha_corta, informar, tabla, tam
+from .comunes import boton, celda, coma, en_fondo, fecha, fecha_y_hora, informar, tabla, tam
 
 
 # como se guarda el origen en historial.jsonl -> como se lee en la tabla
@@ -41,7 +41,7 @@ class DialogoHistorial(QDialog):
         for r in historial.registros():
             f = t.rowCount()
             t.insertRow(f)
-            t.setItem(f, 0, celda(r.fecha))
+            t.setItem(f, 0, celda(fecha(r.fecha), orden=r.fecha, tooltip=fecha_y_hora(r.fecha)))
             t.setItem(f, 1, celda(ORIGENES.get(r.origen, r.origen)))
             t.setItem(f, 2, celda(tam(r.liberado), orden=r.liberado, derecha=True))
             t.setItem(f, 3, celda(f"{tam(r.libre_antes)} → "
@@ -76,7 +76,8 @@ class DialogoInformes(QDialog):
         for c in self.corridas:
             f = self.t.rowCount()
             self.t.insertRow(f)
-            self.t.setItem(f, 0, celda(c.get("inicio", "").replace("T", " ")[:16]))
+            self.t.setItem(f, 0, celda(fecha(c.get("inicio", "")), orden=c.get("inicio", ""),
+                                     tooltip=fecha_y_hora(c.get("inicio", ""))))
             self.t.setItem(f, 1, celda(coma(informe.resumen(c))))
         self.texto = QPlainTextEdit()
         self.texto.setReadOnly(True)
@@ -132,7 +133,7 @@ class DialogoConservar(QDialog):
             self.claves.append(clave)
             self.t.setItem(f, 0, celda(d.get("texto", clave), tooltip=d.get("texto", clave), check=False))
             self.t.setItem(f, 1, celda(d.get("donde", "")))
-            self.t.setItem(f, 2, celda(d.get("fecha", "")))
+            self.t.setItem(f, 2, celda(fecha(d.get("fecha", ""), hora=False), orden=d.get("fecha", "")))
         n = len(self.claves)
         self.cuenta.setText(f"{n} elemento{'s' if n != 1 else ''}" if n else "Lista vacía")
 

@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass, field
 
 from . import sistema
+from .fechas import en_frase, fecha
 
 # en palabras de todos los dias; el nombre SMART va entre parentesis para quien lo busque asi
 ATRIBUTOS = {5: "zonas dañadas reemplazadas (sectores reasignados)", 9: "horas encendido",
@@ -177,7 +178,7 @@ def evaluar(d: Disco, anteriores: list[dict]) -> None:
         for i in (*GRAVES, 199):
             antes, ahora = smart_u.get(i), d.smart.get(i)
             if antes is not None and ahora is not None and ahora > antes:
-                cambios.append(f"{ATRIBUTOS[i]}: {antes} → {ahora} desde {ultima['fecha'][:10]}")
+                cambios.append(f"{ATRIBUTOS[i]}: {antes} → {ahora} desde {en_frase(fecha(ultima['fecha'], hora=False))}")
                 alerta |= i in GRAVES
         if ultima.get("errores") is not None and d.errores > ultima["errores"]:
             cambios.append(f"errores sin corregir: {ultima['errores']} → {d.errores}")
@@ -186,7 +187,7 @@ def evaluar(d: Disco, anteriores: list[dict]) -> None:
             dias = max(1, (time.time() - time.mktime(time.strptime(primera["fecha"][:10], "%Y-%m-%d"))) / 86400)
             ritmo = (d.desgaste - primera["desgaste"]) / dias * 365
             cambios.append(f"desgaste: {primera['desgaste']} % → {d.desgaste} % desde "
-                           f"{primera['fecha'][:10]} (~{ritmo:.0f} % al año)")
+                           f"{en_frase(fecha(primera['fecha'], hora=False))} (~{ritmo:.0f} % al año)")
             if ritmo > 0 and d.desgaste < 100:
                 años = (100 - d.desgaste) / ritmo
                 alerta |= años < 1

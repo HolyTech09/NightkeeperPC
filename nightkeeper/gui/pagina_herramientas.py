@@ -15,8 +15,8 @@ from ..core import herramientas as her
 from ..core import perfil, sistema
 from ..core import restauracion as rest
 from . import efectos, tema
-from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, informar, preguntar,
-                      tabla)
+from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, en_frase, fecha, informar,
+                      preguntar, tabla)
 
 
 # cada cajon de herramientas lleva su par pastel (tinte, trazo) solo en los mosaicos: el resto de la
@@ -53,18 +53,6 @@ def _hace(fecha: datetime | None) -> str:
     if dias == 1:
         return "de ayer"
     return f"de hace {dias} días"
-
-
-_MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
-
-
-def _fecha_corta(fecha: str) -> str:
-    """«2026-12-06» -> «6 dic»; si no se entiende, la deja como viene."""
-    try:
-        _, m, d = (int(x) for x in fecha[:10].split("-"))
-        return f"{d} {_MESES[m - 1]}"
-    except (ValueError, IndexError):
-        return fecha
 
 
 def _mosaico(nombre: str, tam: int = 36, tono: tuple[str, str] | None = None) -> QPixmap:
@@ -151,6 +139,53 @@ def _grupo(titulo: str, nota: str = "") -> QHBoxLayout:
         fila.addWidget(n, 0, Qt.AlignBaseline)
     fila.addStretch(1)
     return fila
+
+
+def _rejilla(tarjetas: list) -> QGridLayout:
+    """Dos columnas. Las tarjetas «ancha» ocupan las dos; si al final una queda sola en su renglon,
+    tambien se estira para que no quede un hueco a su lado."""
+    rejilla = QGridLayout()
+    rejilla.setSpacing(0)
+    rejilla.setColumnStretch(0, 1)
+    rejilla.setColumnStretch(1, 1)
+    # primero se acomoda (fila, columna, ancho) y luego se agrega: quitar y volver a poner un widget en
+    # una rejilla sin padre hace que PySide suelte las tarjetas hermanas
+    lugares = []
+    fila_r = col = 0
+    for t in tarjetas:
+        if t.property("ancha"):          # ocupa las dos columnas
+            if col:
+                fila_r, col = fila_r + 1, 0
+            lugares.append([t, fila_r, 0, 2])
+            fila_r += 1
+            continue
+        lugares.append([t, fila_r, col, 1])
+        fila_r, col = (fila_r + 1, 0) if col else (fila_r, 1)
+    if col == 1:                         # la ultima quedo sola en su renglon: a todo lo ancho
+        lugares[-1][3] = 2
+    for t, r, c, ancho in lugares:
+        rejilla.addWidget(t, r, c, 1, ancho)
+    return rejilla
+
+
+# el grupo «Avanzado» de Herramientas recuerda si se dejo abierto (preferencias.json)
+CLAVE_AVANZADO = "herramientas_avanzado_abierto"
+
+
+def leer_avanzado() -> bool:
+    try:
+        from ..core import configuracion
+        return bool(configuracion.preferencias().get(CLAVE_AVANZADO, False))
+    except Exception:     # noqa: BLE001
+        return False
+
+
+def guardar_avanzado(abierto: bool) -> None:
+    try:
+        from ..core import configuracion
+        configuracion.guardar_preferencia(CLAVE_AVANZADO, bool(abierto))
+    except Exception:     # noqa: BLE001  (sin permiso de escritura: solo se recuerda en esta sesion)
+        pass
 
 
 def texto_papelera(r, total: int, que: str = "accesos") -> str:
@@ -259,7 +294,7 @@ class TarjetaRestauracion(Tarjeta):
         """Habilita cada botón según lo leído; con una tarea en curso, ninguno."""
         e, libre = self.datos, not self.trabajando
         apagada = e is not None and e.protegido is False
-        sin_admin = "Abre NightkeeperPC como administrador para usar esto."
+        sin_admin = "Necesita permisos de administrador: usa «Reabrir como administrador», arriba a la derecha."
         self.b_abrir.setEnabled(libre)
         self.b_crear.setEnabled(libre and self.admin and e is not None and not apagada)
         self.b_crear.setToolTip(sin_admin if not self.admin else
@@ -318,7 +353,7 @@ class TarjetaRestauracion(Tarjeta):
         if e.error_puntos:
             self.t.hide()
             if not self.admin:
-                texto = "Abre NightkeeperPC como administrador para usar esto."
+                texto = "Necesita permisos de administrador: usa «Reabrir como administrador», arriba a la derecha."
             else:
                 texto = f"Windows no permitió leer la lista. {e.error_puntos.splitlines()[0][:160]}"
             self._poner_estado(texto, tema.AMBAR, reintentar=self.admin)
@@ -342,7 +377,9 @@ class TarjetaRestauracion(Tarjeta):
         for i, p in enumerate(puntos):
             ayuda = "El más reciente. «Borrar los viejos» no lo toca." if i == 0 else ""
             t.setItem(i, 0, celda(str(p.numero), orden=p.numero, derecha=True, tooltip=ayuda))
-            t.setItem(i, 1, celda(p.fecha_texto, tooltip=ayuda, color=tema.ACENTO if i == 0 else ""))
+            t.setItem(i, 1, celda(p.fecha_texto, orden=p.fecha.timestamp() if p.fecha else 0,
+                                  tooltip="\n".join(x for x in (rest.fecha_exacta(p.fecha), ayuda) if x),
+                                  color=tema.ACENTO if i == 0 else ""))
             t.setItem(i, 2, celda(p.descripcion, tooltip=p.descripcion))
             t.setItem(i, 3, celda(p.tipo_texto, tooltip=p.tipo_texto))
         filas = min(len(puntos), self.FILAS_VISIBLES)
@@ -441,18 +478,12 @@ _TITULOS = {
 
 
 class PaginaHerramientas(Pagina):
-    ir_a = Signal(str)          # nombre de otra seccion a la que llevar (p. ej. «Espacio en disco»)
+    # nombre de otra seccion a la que llevar. Hoy nadie la emite (se quito el atajo «Uso del disco»)
+    # y la ventana ya no la conecta; si vuelve a hacer falta, conectarla en VentanaPrincipal._crear.
+    ir_a = Signal(str)
     # cambio algo de la proteccion (puntos de restauracion o revision de discos) despues de la
     # primera lectura: el Panel vuelve a leer su ficha «Protección»
     proteccion_cambio = Signal()
-
-    def _mostrar_tema(self, pref: str, _modo: str = "") -> None:
-        """El selector de la barra de titulo cambio el tema: el combo dice lo mismo."""
-        from . import modo
-        try:
-            self.c_tema.setCurrentIndex(modo.PREFERENCIAS.index(pref))
-        except (RuntimeError, ValueError):
-            pass
 
     def __init__(self):
         super().__init__("Herramientas", "", seccion="herramientas")
@@ -469,16 +500,6 @@ class PaginaHerramientas(Pagina):
         self.b_vhdx = boton("Revisar")
         self.b_onedrive = boton("Elegir carpeta…")
         self.b_conservar = boton("Ver lista")
-        from PySide6.QtWidgets import QComboBox
-        from . import modo
-        self.c_tema = QComboBox()
-        self.c_tema.setAccessibleName("Tema")
-        for clave in modo.PREFERENCIAS:
-            self.c_tema.addItem(modo.NOMBRES[clave], clave)
-        self.c_tema.setCurrentIndex(modo.PREFERENCIAS.index(modo.preferencia()))
-        self.c_tema.setMinimumWidth(150)
-        self.c_tema.activated.connect(lambda i: modo.poner(self.c_tema.itemData(i)))
-        modo.aviso.cambiado.connect(self._mostrar_tema)
         self.b_sonido = boton("Sin sonido")
         self.b_internet = boton("Sin internet")
         self.b_juegos = boton("Juegos que no abren")
@@ -488,8 +509,6 @@ class PaginaHerramientas(Pagina):
         self.b_firmas = boton("Revisar")
         self.b_duplicados = boton("Buscar")
         self.b_dup_otra = boton("Otra carpeta…")
-        self.b_espacio = boton("Abrir")
-        self.b_espacio.setToolTip("Abre la sección Espacio en disco.")
         self.b_sonido.setToolTip("Reinicia los servicios de audio de Windows.")
         self.b_internet.setToolTip("Borra la lista de direcciones guardadas (caché DNS) y restablece la red "
                                    "de Windows. Hay que reiniciar al terminar.")
@@ -527,6 +546,8 @@ class PaginaHerramientas(Pagina):
                                     self.b_salud, self.b_chkdsk, tono=rep)
         self.f_salud.setToolTip("Lee los datos SMART que reporta cada disco y los compara con la revisión "
                                 "anterior.")
+        # «Uso del disco» y «Tema» se quitaron: repetian la seccion Espacio en disco y el boton de tema
+        # de la barra de titulo
         grupos = [
             ("Reparar y revisar", "", [
                 _herramienta("herramientas", "Reparaciones rápidas", "",
@@ -535,48 +556,45 @@ class PaginaHerramientas(Pagina):
                 _herramienta("pieza", "Extensiones de navegadores",
                              "Chrome, Edge, Brave, Vivaldi y Firefox. Señala las de fuera de la tienda "
                              "oficial.", self.b_ext, tono=rep),
-                firmas_t,
                 _herramienta("enlace", "Accesos directos rotos",
                              "Escritorio y menú Inicio.", self.b_accesos, tono=rep),
             ]),
             ("Recuperar espacio", "", [
-                _herramienta("espacio", "Uso del disco",
-                             "Carpetas y archivos más grandes o sin usar en meses.",
-                             self.b_espacio, tono=esp),
                 _herramienta("copias", "Archivos duplicados",
                              "1 MB o más en Documentos, Descargas, Escritorio, Imágenes y Videos. Se "
                              "conserva una copia; el resto va a la Papelera.",
                              self.b_duplicados, self.b_dup_otra, tono=esp),
-                _herramienta("codigo", "Proyectos y modelos",
-                             "Para programadores: carpetas que se pueden volver a generar (node_modules, "
-                             "entornos de Python, compilados, worktrees de git) y modelos de Hugging "
-                             f"Face, de proyectos sin cambios en {proyectos.DIAS_VIEJO} días.",
-                             self.b_proyectos, self.b_otra, tono=esp),
-                _herramienta("caja", "Discos virtuales (WSL, Docker, Podman)",
-                             "Recupera el espacio que Linux para Windows (WSL), Docker y Podman no "
-                             "devuelven solos. Compactar los apaga.",
-                             self.b_vhdx, tono=esp),
                 _herramienta("nube", "OneDrive: solo en la nube",
                              "Libera una carpeta sin borrarla. Cada archivo se descarga al abrirlo.",
                              self.b_onedrive, tono=esp),
             ]),
-            ("Sistema", sin_admin, [
-                self.restauracion,
-                reparar_t, profunda_t, optimizar_t,
-                _herramienta("comprimir", "Comprimir Windows (CompactOS)",
-                             "Comprime los archivos de Windows y libera de 2 a 4 GB. Útil en discos de "
-                             "32 o 64 GB. Se puede deshacer.",
-                             self.b_compact, tono=win),
-            ]),
+            ("Sistema", sin_admin, [self.restauracion, optimizar_t]),
             ("Configuración", "", [
                 _herramienta("exportar", "Exportar configuración",
                              "Ajustes de NightkeeperPC y, opcional, la lista de programas.",
                              self.b_exportar, self.b_importar, tono=cfg),
                 _herramienta("marcador", "Elementos conservados",
                              "Lo que no se vuelve a proponer.", self.b_conservar, tono=cfg),
-                _herramienta("tema_auto", "Tema",
-                             "Automático sigue el modo de Windows.", self.c_tema, tono=cfg),
             ]),
+        ]
+        # lo que un usuario comun no necesita: reparaciones profundas de Windows (DISM, SFC, CompactOS),
+        # firmas y herramientas para programadores. Cerrado por defecto.
+        avanzadas = [
+            reparar_t, profunda_t,
+            _herramienta("comprimir", "Comprimir Windows (CompactOS)",
+                         "Comprime los archivos de Windows y libera de 2 a 4 GB. Útil en discos de "
+                         "32 o 64 GB. Se puede deshacer.",
+                         self.b_compact, tono=win),
+            firmas_t,
+            _herramienta("codigo", "Proyectos y modelos",
+                         "Para programadores: carpetas que se pueden volver a generar (node_modules, "
+                         "entornos de Python, compilados, worktrees de git) y modelos de Hugging "
+                         f"Face, de proyectos sin cambios en {proyectos.DIAS_VIEJO} días.",
+                         self.b_proyectos, self.b_otra, tono=esp),
+            _herramienta("caja", "Discos virtuales (WSL, Docker, Podman)",
+                         "Recupera el espacio que Linux para Windows (WSL), Docker y Podman no "
+                         "devuelven solos. Compactar los apaga.",
+                         self.b_vhdx, tono=esp),
         ]
 
         # con muchas tarjetas no caben en ventanas bajas: el resumen y los cajones se desplazan juntos
@@ -592,21 +610,29 @@ class PaginaHerramientas(Pagina):
         for titulo, nota, tarjetas in grupos:
             caja.addLayout(_grupo(titulo, nota))
             caja.addSpacing(6)
-            rejilla = QGridLayout()
-            rejilla.setSpacing(0)
-            rejilla.setColumnStretch(0, 1)
-            rejilla.setColumnStretch(1, 1)
-            fila_r = col = 0
-            for t in tarjetas:
-                if t.property("ancha"):          # ocupa las dos columnas
-                    if col:
-                        fila_r, col = fila_r + 1, 0
-                    rejilla.addWidget(t, fila_r, 0, 1, 2)
-                    fila_r += 1
-                    continue
-                rejilla.addWidget(t, fila_r, col)
-                fila_r, col = (fila_r + 1, 0) if col else (fila_r, 1)
-            caja.addLayout(rejilla)
+            caja.addLayout(_rejilla(tarjetas))
+
+        # grupo «Avanzado»: encabezado con «Mostrar ▾ / Ocultar ▴»; recuerda si se dejo abierto
+        cab = _grupo("Avanzado", "Reparaciones profundas y herramientas para programadores")
+        self.b_avanzado = boton("Mostrar ▾", fantasma=True)
+        self.b_avanzado.setCheckable(True)
+        self.b_avanzado.setToolTip("Reparar Windows (DISM y SFC), limpieza profunda, comprimir Windows, "
+                                   "firmas digitales, proyectos y modelos, y discos virtuales.")
+        cab.addWidget(self.b_avanzado, 0, Qt.AlignVCenter)
+        caja.addLayout(cab)
+        self.avanzado = QWidget()
+        self.avanzado.setObjectName("avanzadoHerramientas")
+        self.avanzado.setStyleSheet("QWidget#avanzadoHerramientas { background: transparent; }")
+        av = QVBoxLayout(self.avanzado)
+        av.setContentsMargins(0, 0, 0, 0)
+        av.setSpacing(0)
+        av.addSpacing(6)
+        av.addLayout(_rejilla(avanzadas))
+        caja.addWidget(self.avanzado)
+        abierto = leer_avanzado()
+        self.b_avanzado.setChecked(abierto)
+        self._ver_avanzado(abierto, guardar=False)
+        self.b_avanzado.toggled.connect(self._ver_avanzado)
         caja.addStretch(1)
         self.desplazar = QScrollArea()
         self.desplazar.setWidgetResizable(True)
@@ -682,19 +708,17 @@ class PaginaHerramientas(Pagina):
         self.b_firmas.clicked.connect(self.ver_firmas)
         self.b_duplicados.clicked.connect(lambda: self.buscar_duplicados(None))
         self.b_dup_otra.clicked.connect(self.duplicados_otra)
-        self.b_espacio.clicked.connect(lambda: self.ir_a.emit("Espacio en disco"))
         self.b_accion.clicked.connect(self.accion)
         self.b_cerrar.clicked.connect(self.cerrar_resultado)
         self.t.itemChanged.connect(lambda *_: self._contar())
         self._bloquear(False)
         self._dato_salud_guardada()
-        self._dato_recuperado()
         self._restauracion_leida = False
 
     # ------------------------------------------------------------ resumen de arriba
     def _armar_resumen(self) -> QHBoxLayout:
         """Fila bento de arriba: la tarjeta grande con los puntos de restauración (la red de seguridad
-        de todo lo demás) y dos chicas: salud de los discos y espacio recuperado aquí."""
+        de todo lo demás) y una alta: la salud de los discos."""
         fila = QHBoxLayout()
         fila.setSpacing(0)
 
@@ -728,29 +752,32 @@ class PaginaHerramientas(Pagina):
 
         columna = QVBoxLayout()
         columna.setSpacing(0)
-        self.c_discos = Tarjeta(relleno=18, clicable=True)
+        self.c_discos = Tarjeta(relleno=24, clicable=True)
         self.c_discos.setToolTip("Revisar la salud de los discos")
         self.c_discos.setAccessibleName("Salud de los discos")
-        self.cifra_discos = self._chica(self.c_discos, "disco", _tono("reparar"), "…",
-                                        "Salud de los discos")
+        self.cifra_discos = self._alta(self.c_discos, "Salud de los discos", "disco", _tono("reparar"))
         self.c_discos.pulsada.connect(self.ir_a_salud)
-        self.c_recuperado = Tarjeta(relleno=18)
-        self.cifra_recuperado = self._chica(self.c_recuperado, "espacio", _tono("espacio"), "…", "")
         columna.addWidget(self.c_discos, 1)
-        columna.addWidget(self.c_recuperado, 1)
         fila.addLayout(columna, 2)
         return fila
 
     @staticmethod
-    def _chica(tarjeta: Tarjeta, icono: str, tono, valor: str, texto: str) -> Cifra:
-        c = QHBoxLayout()
-        c.setSpacing(16)
-        tarjeta.icono = _icono(icono, 44, tono)
-        c.addWidget(tarjeta.icono, 0, Qt.AlignVCenter)
-        cifra = Cifra(valor, texto, tam=tema.T_CIFRA_M)
-        c.addWidget(cifra, 1, Qt.AlignVCenter)
-        tarjeta.capa.addStretch(1)
-        tarjeta.capa.addLayout(c)
+    def _alta(tarjeta: Tarjeta, rotulo: str, icono: str, tono) -> Cifra:
+        """Tarjeta alta de la fila de arriba, con el mismo orden que la grande: rótulo arriba (con su
+        icono a la derecha) y debajo la cifra. Antes la cifra iba centrada y dejaba un hueco arriba y
+        abajo al quedarse sola en la columna."""
+        arriba = QHBoxLayout()
+        arriba.setSpacing(10)
+        et = _texto(rotulo, "rotulo")
+        et.setWordWrap(False)
+        arriba.addWidget(et, 0, Qt.AlignVCenter)
+        arriba.addStretch(1)
+        tarjeta.icono = _icono(icono, 36, tono)
+        arriba.addWidget(tarjeta.icono, 0, Qt.AlignVCenter)
+        tarjeta.capa.setSpacing(10)
+        tarjeta.capa.addLayout(arriba)
+        cifra = Cifra("…", "Leyendo…", tam=tema.T_CIFRA_L)
+        tarjeta.capa.addWidget(cifra)
         tarjeta.capa.addStretch(1)
         return cifra
 
@@ -775,7 +802,7 @@ class PaginaHerramientas(Pagina):
         if e.protegido is False and not e.puntos:
             self.cifra.poner("Desactivada", "Sin puntos a los que volver si algo falla.", tema.AMBAR)
         elif e.error_puntos:
-            texto = ("Abre NightkeeperPC como administrador para usar esto."
+            texto = ("Necesita permisos de administrador: usa «Reabrir como administrador», arriba a la derecha."
                      if not self.admin else "Windows no permitió leer la lista.")
             self.cifra.poner("Sin leer", texto, tema.TENUE)
         elif not e.puntos:
@@ -785,20 +812,6 @@ class PaginaHerramientas(Pagina):
             self.cifra.poner(rest.texto_cantidad(len(e.puntos)),
                              f"El más reciente es {reciente}." if reciente else "", "")
         self.cifra.setToolTip(_comas(rest.texto_espacio(e)) if e.protegido is not False or e.usado else "")
-
-    def _dato_recuperado(self):
-        """Espacio que se ha recuperado con estas herramientas (historial local, sin PowerShell)."""
-        try:
-            total = sum(r.liberado for r in historial.registros() if r.origen == "Herramientas")
-        except Exception:     # noqa: BLE001
-            total = 0
-        # el icono dice de que habla la cifra: espacio recuperado o la caja de herramientas
-        efectos.poner_imagen(self.c_recuperado.icono, _mosaico("espacio" if total > 0 else "herramientas", 44,
-                                                   _tono("espacio") if total > 0 else _tono("reparar")))
-        if total > 0:
-            self.cifra_recuperado.poner(_tam(total), "liberados con Herramientas")
-        else:
-            self.cifra_recuperado.poner("0 GB", "liberados con Herramientas")
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -817,8 +830,10 @@ class PaginaHerramientas(Pagina):
         self.cifra.valor.setFont(tema.fuente(tema.T_CIFRA_L if compacto else tema.T_CIFRA_XL, 600, -1.5))
         self.hero.relleno(18 if compacto else 24)
         self.hero.capa.setSpacing(6 if compacto else 10)
-        for t in (self.c_discos, self.c_recuperado):
-            t.relleno(14 if compacto else 18)
+        self.c_discos.relleno(18 if compacto else 24)
+        self.c_discos.capa.setSpacing(6 if compacto else 10)
+        self.cifra_discos.valor.setFont(tema.fuente(tema.T_CIFRA_M if compacto else tema.T_CIFRA_L, 600,
+                                                    -0.5 if compacto else -1.5))
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -832,6 +847,18 @@ class PaginaHerramientas(Pagina):
         from PySide6.QtCore import QTimer
         QTimer.singleShot(0, lambda: self.desplazar.ensureWidgetVisible(self.restauracion, 0, 40))
 
+    def _ver_avanzado(self, abierto: bool, guardar: bool = True):
+        """Abre o cierra el grupo «Avanzado». Al abrirlo con un clic, lo trae a la vista."""
+        self.avanzado.setVisible(abierto)
+        self.b_avanzado.setText("Ocultar ▴" if abierto else "Mostrar ▾")
+        self.b_avanzado.setAccessibleName("Ocultar avanzado" if abierto else "Mostrar avanzado")
+        if not guardar:
+            return
+        guardar_avanzado(abierto)
+        if abierto:
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self.desplazar.ensureWidgetVisible(self.avanzado, 0, 40))
+
     # ------------------------------------------------------------ salud de los discos
     def _dato_salud_guardada(self):
         """Salud de los discos segun la ultima revision guardada (lectura local, sin PowerShell)."""
@@ -842,32 +869,29 @@ class PaginaHerramientas(Pagina):
         except Exception:     # noqa: BLE001
             h, alertas = [], []
         if not h or not h[-1].get("discos"):     # sin revision guardada (o sin discos en ella)
-            self.cifra_discos.poner("Sin revisar", "Salud de los discos", tema.TENUE)
+            self.cifra_discos.poner("Sin revisar", "Clic para revisarlos", tema.TENUE)
             self.c_discos.setToolTip("Sin revisiones guardadas. Clic para revisar.")
             return
-        fecha = str(h[-1].get("fecha", ""))[:10]
-        self._poner_salud(alertas, fecha)
+        self._poner_salud(alertas, str(h[-1].get("fecha", "")))
 
-    def _poner_salud(self, alertas: list[str], fecha: str = ""):
-        cuando = f"revisión del {_fecha_corta(fecha)}" if fecha else "revisados ahora"
+    def _poner_salud(self, alertas: list[str], revisado: str = ""):
+        """`revisado`: fecha guardada de la revision («2026-12-06T21:48:10»); vacio = recien revisados."""
+        cuando = (f"Según la revisión {en_frase(fecha(revisado, hora=False), de=True)}" if revisado
+                  else "Revisados ahora")
         if alertas:
-            self.cifra_discos.poner(f"{len(alertas)} con aviso", f"Salud de los discos · {cuando}", tema.AMBAR)
+            self.cifra_discos.poner(f"{len(alertas)} con aviso", cuando, tema.AMBAR)
             self.c_discos.setToolTip(f"Con aviso: {', '.join(alertas)}\nClic para revisar otra vez.")
         else:
-            self.cifra_discos.poner("Sanos", f"Salud de los discos · {cuando}", tema.VERDE)
+            self.cifra_discos.poner("Sanos", cuando, tema.VERDE)
             self.c_discos.setToolTip("Clic para revisar otra vez.")
 
     # ------------------------------------------------------------ comunes
-    def libre(self, texto: str = "") -> None:
-        super().libre(texto)
-        self._dato_recuperado()          # por si la tarea recupero espacio
-
     def _bloquear(self, si: bool):
         for b in (self.b_reparar, self.b_discos, self.b_componentes, self.b_vhdx, self.b_sonido,
                   self.b_internet, self.b_juegos, self.b_salud, self.b_chkdsk, self.b_compact):
             b.setEnabled(not si and self.admin)
             if not self.admin:
-                b.setToolTip("Abre NightkeeperPC como administrador para usar esto.")
+                b.setToolTip("Necesita permisos de administrador: usa «Reabrir como administrador», arriba a la derecha.")
         for b in (self.b_accesos, self.b_proyectos, self.b_otra, self.b_onedrive, self.b_conservar,
                   self.b_accion, self.b_ext, self.b_firmas, self.b_duplicados, self.b_dup_otra):
             b.setEnabled(not si)
@@ -1385,7 +1409,7 @@ class PaginaHerramientas(Pagina):
             lineas.append("\nHay un disco con avisos: respalda su contenido importante cuanto antes.")
         h = salud.historial()
         if h:
-            lineas.append(f"\nHistorial: {len(h)} revisiones desde {h[0]['fecha'][:10]}. Si un contador "
+            lineas.append(f"\nHistorial: {len(h)} revisiones desde {en_frase(fecha(h[0]['fecha'], hora=False))}. Si un contador "
                           "sube (↗), el disco se está dañando aunque Windows diga «Sano».")
         self._ver_log("\n".join(lineas) or "Windows no reportó discos.", "Salud de los discos")
         self.libre("")
@@ -1475,13 +1499,12 @@ class PaginaHerramientas(Pagina):
             self._vacio("Sin duplicados", nota.strip(), _TITULOS["duplicados"])
             self.libre("")
             return
-        import time
         filas = []
         for n, g in enumerate(grupos, 1):
             for a in g.archivos:
-                fecha = time.strftime("%Y-%m-%d", time.localtime(a.modificado))
+                dia = fecha(a.modificado, hora=False)
                 papel = "copia" if a.marcado else "se conserva"
-                filas.append((a, a.ruta, a.tamano, f"Grupo {n} · {len(g.archivos)} copias · {fecha} · {papel}",
+                filas.append((a, a.ruta, a.tamano, f"Grupo {n} · {len(g.archivos)} copias · {dia} · {papel}",
                               a.marcado))
         self._mostrar_tabla("duplicados", filas, "Mover a la Papelera")
         total = sum(g.desperdicio for g in grupos)

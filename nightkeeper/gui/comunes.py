@@ -182,9 +182,6 @@ class _Celda(QTableWidgetItem):
 
 ALTO_FILA = 44         # alto minimo de una fila de tabla o lista
 
-_MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
-
-
 def tam(n: int | float) -> str:
     """Tamaño como se escribe en español: «8,3 GB» (coma decimal)."""
     from ..core import sistema
@@ -197,16 +194,13 @@ def coma(texto: str) -> str:
     return re.sub(r"(\d)\.(\d)", r"\1,\2", texto)
 
 
+# el formato de fecha unico vive en core (core no puede importar de gui); aqui se reexporta
+from ..core.fechas import _a_fecha_local, en_frase, fecha, fecha_y_hora  # noqa: E402,F401
+
+
 def fecha_corta(iso: str) -> str:
-    """«2026-12-08 21:48» o «2026-12-08T21:48:10» -> «8 dic, 21:48» (si no se entiende, tal cual)."""
-    try:
-        fecha, _, hora = iso.replace("T", " ").partition(" ")
-        a, m, d = (int(x) for x in fecha.split("-"))
-        from datetime import date
-        txt = f"{d} {_MESES[m - 1]}" + ("" if a == date.today().year else f" {a}")
-        return f"{txt}, {hora[:5]}" if hora else txt
-    except (ValueError, IndexError):
-        return iso
+    """Nombre de antes: hoy es lo mismo que `fecha(iso)`. Lo nuevo usa `fecha()` directo."""
+    return fecha(iso)
 
 
 def sin_marco(t: QWidget) -> QWidget:

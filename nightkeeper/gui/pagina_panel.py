@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QLab
 from ..core import desinstalador as des
 from ..core import drivers, historial, inicio, limpieza, rendimiento, sistema
 from . import efectos, tema
-from .comunes import (Cifra, MosaicoIcono, Tarjeta, boton, coma, en_fondo, fecha_corta, informar, nombre_de_pila,
+from .comunes import (Cifra, MosaicoIcono, Tarjeta, boton, coma, en_fondo, en_frase, fecha, informar, nombre_de_pila,
                       preguntar, saludo)
 from .dialogos import CORTOS, aviso_automatico, cambiar_automatico, que_incluye
 
@@ -169,7 +169,7 @@ def aviso_pausa(hasta: datetime | None, de: str, ahora: datetime | None = None) 
         return ""
     que = "Windows Update está en pausa" if de == "todas" else \
         "Las actualizaciones mensuales de Windows están en pausa"
-    cuando = f"hasta {hasta.year}" if (hasta - ahora).days > 5 * 365 else f"hasta el {equipo.fecha_corta(hasta)}"
+    cuando = f"hasta {hasta.year}" if (hasta - ahora).days > 5 * 365 else f"hasta {en_frase(equipo.fecha_corta(hasta, ahora))}"
     return f"{que} {cuando}. Tu PC no recibe parches de seguridad."
 
 
@@ -208,7 +208,7 @@ def texto_automatico(frec: str, actualiza: bool, corrida: dict | None, problemas
     incluye = "Limpia y actualiza" if actualiza else "Limpia"
     if not corrida:
         return CORTOS.get(frec, frec), f"{incluye} · Aún no se ha hecho", "bien"
-    cuando = fecha_corta(corrida.get("inicio", "")).split(",")[0]
+    cuando = fecha(corrida.get("inicio", ""), hora=False)
     if problemas:
         return (CORTOS.get(frec, frec),
                 f"Último: {cuando}, {problemas} problema{'s' if problemas != 1 else ''}", "ojo")
@@ -244,10 +244,10 @@ def texto_revision(rev: dict | None, ahora: datetime | None = None) -> tuple[str
     if not rev:
         return INVITACION, ""
     try:
-        fecha = datetime.fromisoformat(rev["fecha"])
+        revisado = datetime.fromisoformat(rev["fecha"])
     except (KeyError, ValueError):
         return INVITACION, ""
-    hace = _hace(fecha, ahora)
+    hace = _hace(revisado, ahora)
     if rev.get("basura"):
         return _tam(rev["basura"]), f"Último análisis: {hace} · archivos basura por limpiar"
     return "Sin basura", f"Último análisis: {hace}"
@@ -980,7 +980,7 @@ class PaginaPanel(QWidget):
                                tema.APAGADO if nivel == "nada" else "", nivel)
         ayuda = []
         if d.get("punto"):
-            ayuda.append(f"Último punto de restauración: {d['punto']:%d/%m/%Y %H:%M}.")
+            ayuda.append(f"Último punto de restauración: {fecha(d['punto'])}.")
         elif d.get("error"):
             ayuda.append("No se pudieron leer los puntos de restauración (puede requerir administrador).")
         if d.get("alertas"):
@@ -1020,7 +1020,7 @@ class PaginaPanel(QWidget):
         except Exception:     # noqa: BLE001
             pass
         if c:
-            ayuda.append(f"Último: {fecha_corta(c.get('inicio', ''))}, "
+            ayuda.append(f"Último: {fecha(c.get('inicio', ''))} · "
                          f"{coma(informe.resumen(c)).removeprefix('Hecho: ')}.")
         ayuda.append("Pulsa para cambiarlo.")
         self.f_auto.setToolTip("\n".join(ayuda))
@@ -1030,7 +1030,7 @@ class PaginaPanel(QWidget):
         self.f_liberado.dato(_tam(total) if n else "0 B",
                              f"En {n} limpieza{'s' if n != 1 else ''} · Ver historial" if n else "Sin limpiezas",
                              "" if n else tema.APAGADO)
-        self.f_liberado.setToolTip((f"Última limpieza: {fecha_corta(ultima)}. " if n else "")
+        self.f_liberado.setToolTip((f"Última limpieza: {fecha(ultima)}. " if n else "")
                                    + "Pulsa para ver el historial de limpiezas.")
         try:
             from ..core import salud

@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import os
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFileDialog, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
@@ -11,9 +11,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFileDi
 
 from ..core import desinstalador as des
 from ..core import monitor, perfil, rastreo, sistema
+from ..core import rendimiento as ren
 from . import tema
 from .comunes import (ORDEN, Cabecera, Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, chip,
-                      en_fondo, informar, preguntar, sin_marco, tabla)
+                      en_fondo, fecha, informar, preguntar, sin_marco, tabla)
 
 SECCION = "desinstalador"
 GRANDE = 1024 ** 3          # desde 1 GB el tamano va en negrita y la rayita en el acento pleno
@@ -21,6 +22,10 @@ BAJO = 700                  # con un visor mas bajo que esto la pagina se compac
 TITULO = "Programas"
 MAS_LARGO, MAS_CORTO = "Más opciones ▾", "Más ▾"
 RELEER = "Volver a leer"
+RESTOS_SIN_DESINSTALAR = "Buscar restos sin desinstalar"
+AVISAR_NUEVOS = "Avisar al instalar un programa nuevo"
+AYUDA_AVISAR = ("Avisa junto al reloj cuando aparece un programa nuevo en la PC. Con esta opción, "
+                "NightkeeperPC sigue abierto junto al reloj al cerrar la ventana.")
 
 
 def _tam(n: int) -> str:
@@ -270,7 +275,26 @@ def _raya() -> QFrame:
     return r
 
 
+def leer_vigilar() -> bool:
+    """Lo guardado de «Avisar al instalar un programa nuevo» (encendido si no hay nada)."""
+    try:
+        return bool(ren.cargar_config().get("vigilar", True))
+    except Exception:      # noqa: BLE001 - un archivo roto no debe impedir abrir la pagina
+        return True
+
+
+def guardar_vigilar(si: bool) -> None:
+    """Guarda «Avisar al instalar un programa nuevo» en la misma configuracion de siempre
+    (perfiles.json, clave «vigilar»), sin tocar lo demas."""
+    cfg = ren.cargar_config()
+    cfg["vigilar"] = bool(si)
+    ren.guardar_config(cfg)
+
+
 class PaginaDesinstalador(Pagina):
+    # «Avisar al instalar un programa nuevo» cambio (ya guardado)
+    vigilar_cambiado = Signal(bool)
+
     def __init__(self):
         super().__init__(TITULO, "", seccion=SECCION)
         self.cabecera.subtitulo.hide()
@@ -301,16 +325,25 @@ class PaginaDesinstalador(Pagina):
         fila.addWidget(self.d_extra, 1, Qt.AlignVCenter)
         # lo que se usa poco va junto en un menu, para no competir con «Desinstalar»
         self.b_mas = boton(MAS_LARGO)
-        self.b_mas.setToolTip("Instalar un programa vigilado o buscar restos de programas que ya "
-                              "desinstalaste")
+        self.b_mas.setToolTip("Instalar vigilando, buscar restos y avisos de programas nuevos")
         self.menu_mas = QMenu(self.b_mas)
         self.menu_mas.setToolTipsVisible(True)
         self.a_monitor = self.menu_mas.addAction("Instalar y vigilar…", self.monitorear)
         self.a_monitor.setToolTip("Abre un instalador y anota todo lo que agrega a la PC, para "
                                   "quitar el programa completo cuando lo desinstales")
+        # antes era un boton junto a «Desinstalar»: aqui (y en el clic derecho) no compite con el
+        self.a_restos = self.menu_mas.addAction(RESTOS_SIN_DESINSTALAR, self.solo_restos)
         self.a_viejos = self.menu_mas.addAction("Buscar restos antiguos", self.restos_viejos)
         self.a_viejos.setToolTip("Carpetas, ajustes del registro y servicios que dejaron "
                                  "programas que ya desinstalaste")
+        self.menu_mas.addSeparator()
+        # antes estaba en Rendimiento; misma opcion guardada («vigilar» en perfiles.json)
+        self.a_avisar = self.menu_mas.addAction(AVISAR_NUEVOS)
+        self.a_avisar.setCheckable(True)
+        self.a_avisar.setChecked(leer_vigilar())
+        self.a_avisar.setToolTip(AYUDA_AVISAR)
+        self.a_avisar.toggled.connect(self._cambiar_vigilar)
+        self.ch_vigilar = self.a_avisar      # mismo nombre que tenia en Rendimiento (isChecked)
         self.b_mas.clicked.connect(self.abrir_mas)
         fila.addStretch(0)            # sin datos chicos, el boton no se estira
         fila.addWidget(self.b_mas, 0, Qt.AlignVCenter)
@@ -396,17 +429,13 @@ class PaginaDesinstalador(Pagina):
         self.resumen.setWordWrap(True)
         self.resumen.setMinimumWidth(10)
         self.resumen.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.b_restos = boton("Solo buscar restos")
-        self.b_restos.setToolTip("Busca lo que el programa tiene en carpetas y en el registro, "
-                                 "sin desinstalarlo")
         self.b_desinstalar = boton("Desinstalar", principal=True)
         self.b_desinstalar.setToolTip("Abre el desinstalador del programa y después busca lo que "
                                       "dejó: carpetas, accesos directos, ajustes del registro, "
                                       "servicios, tareas programadas y permisos de red (firewall)."
-                                      "\nCtrl+clic para elegir varios. Clic derecho para "
-                                      "más acciones.")
+                                      "\nCtrl+clic para elegir varios. Para buscar restos sin "
+                                      "desinstalar: clic derecho o «Más opciones».")
         acciones.addWidget(self.resumen, 1)
-        acciones.addWidget(self.b_restos)
         acciones.addWidget(self.b_desinstalar)
         self.lista_tarjeta.capa.addLayout(acciones)
         self.capa.addWidget(self.lista_tarjeta, 1)
@@ -418,7 +447,6 @@ class PaginaDesinstalador(Pagina):
         self.buscar.textChanged.connect(self._filtrar)
         self.b_actualizar.clicked.connect(self.cargar)
         self.b_desinstalar.clicked.connect(self.desinstalar)
-        self.b_restos.clicked.connect(self.solo_restos)
         self.b_termino.clicked.connect(self.terminar_monitor)
         self.b_cancelar_monitor.clicked.connect(self.cancelar_monitor)
         # el doble clic solo muestra la ficha: desinstalar siempre pasa por el boton o el menu
@@ -565,7 +593,7 @@ class PaginaDesinstalador(Pagina):
             if grande:
                 _negrita(tamano)
             self.t.setItem(i, 2, tamano)
-            self.t.setItem(i, 3, celda(p.fecha or "—", orden=p.fecha or "", color=tema.SECUNDARIO))
+            self.t.setItem(i, 3, celda(fecha(p.fecha, hora=False), orden=p.fecha or "", color=tema.SECUNDARIO))
             self.t.setItem(i, 4, celda(p.version, color=tema.SECUNDARIO))
         self.t.setSortingEnabled(True)
         # lo que mas ocupa primero: es lo que conviene revisar
@@ -676,7 +704,10 @@ class PaginaDesinstalador(Pagina):
         n = len(elegidos)
         self.b_desinstalar.setEnabled(n >= 1)
         self.b_desinstalar.setText(f"Desinstalar {n} programas" if n > 1 else "Desinstalar")
-        self.b_restos.setEnabled(n == 1)
+        self.a_restos.setEnabled(n == 1)
+        self.a_restos.setToolTip("Busca lo que el programa elegido dejó en carpetas y en el "
+                                 "registro, sin desinstalarlo" if n == 1 else
+                                 "Elige un programa de la lista")
         if n == 1:
             p = elegidos[0]
             texto = p.nombre + (f" · {_tam(p.tamano)}" if p.tamano else "")
@@ -695,7 +726,7 @@ class PaginaDesinstalador(Pagina):
         m.addAction(self.b_desinstalar.text(), self.desinstalar)
         if len(elegidos) == 1:
             p = elegidos[0]
-            m.addAction("Solo buscar restos", self.solo_restos)
+            m.addAction(RESTOS_SIN_DESINSTALAR, self.solo_restos)
             m.addAction("Ver detalles", lambda: self.mostrar_detalles(p))
             if p.ubicacion:
                 m.addAction("Abrir carpeta de instalación",
@@ -712,7 +743,28 @@ class PaginaDesinstalador(Pagina):
 
     def abrir_mas(self):
         """Abre «Más opciones» debajo de su boton."""
+        self._leer_vigilar()           # por si cambio por fuera (p. ej. al importar la configuracion)
         self.menu_mas.exec(self.b_mas.mapToGlobal(self.b_mas.rect().bottomLeft()))
+
+    # ------------------------------------------------------------ aviso de programas nuevos
+    def _leer_vigilar(self) -> None:
+        self.a_avisar.blockSignals(True)
+        self.a_avisar.setChecked(leer_vigilar())
+        self.a_avisar.blockSignals(False)
+
+    def _cambiar_vigilar(self, si: bool) -> None:
+        try:
+            guardar_vigilar(si)
+        except OSError as e:
+            self._leer_vigilar()
+            self.mostrar_fallo(f"No se pudo guardar el ajuste: {e}")
+            return
+        self.libre("Aviso de programas nuevos encendido." if si else
+                   "Aviso de programas nuevos apagado.")
+        self.vigilar_cambiado.emit(si)
+
+    def vigilar_activo(self) -> bool:
+        return self.a_avisar.isChecked()
 
     def ver_detalles(self, index=None):
         """Doble clic en una fila: la ficha del programa. Nunca desinstala."""
@@ -725,7 +777,8 @@ class PaginaDesinstalador(Pagina):
     @staticmethod
     def texto_detalles(p: des.Programa) -> str:
         """Lo que se sabe del programa, una linea por dato (sin los que estan vacios)."""
-        datos = [("Editor", p.editor), ("Versión", p.version), ("Instalado", p.fecha),
+        instalado = fecha(p.fecha, hora=False) if p.fecha else ""
+        datos = [("Editor", p.editor), ("Versión", p.version), ("Instalado", instalado),
                  ("Tamaño", _tam(p.tamano) if p.tamano else ""), ("Carpeta", p.ubicacion)]
         lineas = [f"{k}: {v}" for k, v in datos if v]
         if p.tipo == "tienda":
@@ -738,7 +791,7 @@ class PaginaDesinstalador(Pagina):
         informar(self, p.nombre, self.texto_detalles(p))
 
     def _bloquear(self, si: bool):
-        for w in (self.t, self.b_desinstalar, self.b_restos, self.b_actualizar,
+        for w in (self.t, self.b_desinstalar, self.b_actualizar,
                   self.b_mas, self.c_prog, self.c_apps):
             w.setEnabled(not si)
         if not si:

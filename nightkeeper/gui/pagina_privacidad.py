@@ -266,7 +266,7 @@ class PaginaPrivacidad(Pagina):
                 ce.setIcon(_punto(_permitido(), 16))
                 ce.setToolTip("Permitido. Se bloquea al marcarlo y aplicar.")
             else:
-                ce.setToolTip("Abre NightkeeperPC como administrador para cambiarlo.")
+                ce.setToolTip("Necesita permisos de administrador: usa «Reabrir como administrador», arriba a la derecha.")
             self.t.setItem(i, 1, ce)
             texto = e.ajuste.descripcion + (f"  {e.ajuste.nota}" if e.ajuste.nota else "")
             self.t.setItem(i, 2, celda(texto, tooltip=texto, color=tema.SUAVE))

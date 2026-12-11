@@ -53,19 +53,9 @@ def _pedir_admin() -> bool:
     try:
         if ctypes.windll.shell32.IsUserAnAdmin():
             return False
-        exe = sys.executable
-        if getattr(sys, "frozen", False):
-            parametros, carpeta = "--sin-admin", os.path.dirname(exe)
-        else:
-            if exe.lower().endswith("python.exe"):
-                sin_consola = exe[:-len("python.exe")] + "pythonw.exe"
-                if os.path.exists(sin_consola):
-                    exe = sin_consola
-            script = os.path.abspath(__file__)
-            parametros, carpeta = f'"{script}" --sin-admin', os.path.dirname(script)
-        # --sin-admin: si el usuario dice que no, la copia elevada no vuelve a pedir
-        r = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, parametros, carpeta, 1)
-        return r > 32
+        from nightkeeper.core import sistema
+        # --sin-admin: si la copia nueva no queda elevada, no vuelve a pedir
+        return sistema.relanzar_como_admin(["--sin-admin"], os.path.abspath(__file__))
     except Exception:     # noqa: BLE001
         return False
 

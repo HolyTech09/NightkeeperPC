@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from . import sistema
+from .fechas import en_frase, fecha, fecha_y_hora
 
 # valor de HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SPP\Clients con los discos protegidos
 _CLAVE_SPP = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SPP\Clients"
@@ -109,9 +110,14 @@ def fecha_utc(texto: str) -> datetime | None:
 
 
 def fecha_local(f: datetime | None) -> str:
-    if f is None:
-        return "—"
-    return f.astimezone().strftime("%d/%m/%Y %H:%M")
+    """El dia del punto con el formato de la app («hoy, 14:30», «8 dic»); la hora exacta, en
+    `fecha_exacta`."""
+    return fecha(f) if f is not None else "—"
+
+
+def fecha_exacta(f: datetime | None) -> str:
+    """Siempre con hora («8 dic, 21:48»): para tooltips y mensajes de error."""
+    return fecha_y_hora(f) if f is not None else "—"
 
 
 def _orden(f: datetime | None) -> datetime:
@@ -314,7 +320,7 @@ def borrar_viejos(ids_esperados: list[str], avisar=lambda _t: None) -> tuple[int
                                "Remove-CimInstance", tiempo=300)
             borradas += 1
         except Exception as e:     # noqa: BLE001
-            errores.append(f"{fecha_local(inst.fecha)}: {e}")
+            errores.append(f"{fecha_exacta(inst.fecha)}: {e}")
     return borradas, errores
 
 
@@ -345,6 +351,6 @@ def texto_confirmar_borrado(e: Estado) -> str:
                    "copias de otros programas que no salen en la lista")
         que = f"{n} copias viejas del disco (incluyen {incluye})"
     queda = e.mas_reciente
-    conserva = (f"Se conserva solo el más reciente: «{queda.descripcion}», del {queda.fecha_texto}."
+    conserva = (f"Se conserva solo el más reciente: «{queda.descripcion}», {en_frase(queda.fecha_texto, de=True)}."
                 if queda else "Se conserva solo la copia más reciente.")
     return (f"Se borrarán {que}.\n\n{conserva}\n\nEsto no se puede deshacer.\n\n¿Borrarlos?")

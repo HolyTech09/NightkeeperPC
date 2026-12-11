@@ -19,6 +19,44 @@ def es_admin() -> bool:
         return False
 
 
+def linea_para_relanzar(argumentos: list[str], script: str | None = None) -> tuple[str, str, str]:
+    """(programa, parametros, carpeta) para volver a abrir NightkeeperPC con `argumentos`.
+    Empaquetado: el mismo .exe. Desde codigo: pythonw.exe (sin consola, si existe) con el script
+    (`script`, o el __main__ que se esta corriendo)."""
+    import subprocess as _sp
+    exe = sys.executable
+    if getattr(sys, "frozen", False):
+        return exe, _sp.list2cmdline(argumentos), os.path.dirname(exe)
+    if exe.lower().endswith("python.exe"):
+        sin_consola = exe[:-len("python.exe")] + "pythonw.exe"
+        if os.path.exists(sin_consola):
+            exe = sin_consola
+    if not script:
+        script = getattr(sys.modules.get("__main__"), "__file__", None) or sys.argv[0]
+    script = os.path.abspath(script)
+    return exe, _sp.list2cmdline([script, *argumentos]), os.path.dirname(script)
+
+
+def _shell_runas(programa: str, parametros: str, carpeta: str) -> bool:
+    """Pide a Windows (UAC) abrir `programa` como administrador. True si se lanzo; False si el
+    usuario dijo que no o fallo. Espera a que el usuario conteste."""
+    try:
+        r = ctypes.windll.shell32.ShellExecuteW(None, "runas", programa, parametros, carpeta, 1)
+        return r > 32
+    except Exception:     # noqa: BLE001
+        return False
+
+
+def relanzar_como_admin(argumentos: list[str] | None = None, script: str | None = None) -> bool:
+    """Abre otra copia de NightkeeperPC como administrador. True si Windows la lanzo (el usuario
+    acepto el aviso de UAC); False si dijo que no: entonces no pasa nada y esta copia sigue.
+    Sin `argumentos`, usa los de esta copia sin «--sin-admin». No cierra esta copia: eso lo
+    decide quien llama, solo si devuelve True."""
+    if argumentos is None:
+        argumentos = [a for a in sys.argv[1:] if a != "--sin-admin"]
+    return _shell_runas(*linea_para_relanzar(argumentos, script))
+
+
 def tamano_legible(n: int | float) -> str:
     n = float(n or 0)
     for unidad in ("B", "KB", "MB", "GB"):

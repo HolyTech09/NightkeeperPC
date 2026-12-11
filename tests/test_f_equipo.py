@@ -102,7 +102,8 @@ def test_pausa_vencida_no_cuenta_y_gana_la_mas_larga():
 
 def test_texto_pausa():
     assert equipo.texto_pausa(None, AHORA) == "No"
-    assert equipo.texto_pausa(datetime(2026, 12, 20), AHORA) == "Sí, hasta el 20 dic 2026"
+    assert equipo.texto_pausa(datetime(2026, 12, 20), AHORA) == "Sí, hasta el 20 dic"
+    assert equipo.texto_pausa(datetime(2027, 1, 3), AHORA) == "Sí, hasta el 3 ene 2027"
     assert equipo.texto_pausa(datetime(2077, 1, 1), AHORA) == "Sí, sin fecha de fin (hasta 2077)"
 
 
@@ -130,7 +131,10 @@ def test_fechas_y_tiempos():
     assert equipo.hace(datetime(2026, 12, 3), AHORA) == "ayer"
     assert equipo.hace(datetime(2026, 11, 24), AHORA) == "hace 10 días"
     assert equipo.hace(datetime(2026, 6, 4), AHORA) == "hace 6 meses"
-    assert equipo.fecha_corta(datetime(2026, 1, 5)) == "5 ene 2026"
+    assert equipo.fecha_corta(datetime(2026, 1, 5), AHORA) == "5 ene"
+    assert equipo.fecha_corta(datetime(2025, 1, 5), AHORA) == "5 ene 2025"
+    assert equipo.fecha_corta(datetime(2026, 12, 3, 23, 0), AHORA) == "ayer"
+    assert equipo.fecha_absoluta(datetime(2026, 1, 5)) == "5 ene 2026"
 
 
 def test_tamanos():

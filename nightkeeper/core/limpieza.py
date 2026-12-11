@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import sistema
+from .fechas import en_frase, fecha
 
 LOCAL = os.environ.get("LOCALAPPDATA", "")
 WINDIR = os.environ.get("WINDIR", r"C:\Windows")
@@ -518,12 +519,10 @@ def borrar_arbol(raiz: str, permitidas) -> Borrado:
     return r
 
 
-_MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
-
-
-def _fecha_corta(t: float) -> str:
-    f = time.localtime(t)
-    return f"{f.tm_mday} {_MESES[f.tm_mon - 1]} {f.tm_year}"
+def _fecha_corta(t: float, ahora: float | None = None) -> str:
+    """El dia con el formato de la app (fechas.fecha sin hora)."""
+    from datetime import datetime
+    return fecha(t, hora=False, ahora=datetime.fromtimestamp(ahora) if ahora else None)
 
 
 def aviso_antiguedad(clave: str, creada: float, ahora: float | None = None) -> str:
@@ -532,7 +531,8 @@ def aviso_antiguedad(clave: str, creada: float, ahora: float | None = None) -> s
     if not creada:
         return ""
     dias = int(((ahora or time.time()) - creada) // 86400)
-    texto = f"Del {_fecha_corta(creada)}"
+    texto = en_frase(_fecha_corta(creada, ahora), de=True)
+    texto = texto[:1].upper() + texto[1:]        # «Del 4 nov», «De ayer»
     if clave == "windows_old":
         quedan = _DIAS_PARA_VOLVER - dias
         if quedan > 0:

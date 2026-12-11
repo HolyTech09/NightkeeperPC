@@ -57,6 +57,17 @@ QScrollArea#cuerpo, QWidget#cuerpoInterior {{ background: transparent; border: n
 """
 
 
+class _OpcionGuardada:
+    """Responde `isChecked()` como una casilla, con lo que diga `leer` (una opcion que se cambia en
+    otra pagina)."""
+
+    def __init__(self, leer):
+        self._leer = leer
+
+    def isChecked(self) -> bool:
+        return bool(self._leer())
+
+
 class PaginaRendimiento(Pagina):
     perfil_cambiado = Signal(str)
     auto_cambiado = Signal(bool)
@@ -85,13 +96,13 @@ class PaginaRendimiento(Pagina):
         self.cuerpo = cuerpo
         self._compacta = None
 
-        # ---------------- memoria (la cifra protagonista) + archivo de hibernacion
-        self.rejilla = QGridLayout()
-        self.rejilla.setSpacing(0)
+        # ---------------- memoria (la cifra protagonista), a todo lo ancho. La hibernacion se mudo a
+        # Espacio en disco y «Avisar al instalar un programa nuevo» a Programas
         self.t_ram = self._tarjeta_memoria()
-        self.t_hiber = self._tarjeta_hibernacion()
-        self._ancha = None
-        capa.addLayout(self.rejilla)
+        # ventana.py pregunta `rendimiento.ch_vigilar.isChecked()`: la casilla vive ahora en
+        # Programas, pero aqui queda quien responda con lo guardado
+        self.ch_vigilar = _OpcionGuardada(self.vigilar_activo)
+        capa.addWidget(self.t_ram)
 
         # ---------------- perfiles
         tarjeta = Tarjeta(relleno=20)
@@ -229,13 +240,11 @@ class PaginaRendimiento(Pagina):
         capa.addStretch(1)
         self.capa.addWidget(cuerpo, 1)
         self.terminar_capa()
-        self._colocar("ancha")
 
         # ---------------- conexiones
         self.b_ram.clicked.connect(self.liberar)
         self.ch_auto.toggled.connect(self._guardar_auto)
         self.limite.valueChanged.connect(self._guardar_auto)
-        self.ch_vigilar.toggled.connect(self._guardar_auto)
         self.combo.currentIndexChanged.connect(self._mostrar_perfil)
         self.b_plegar.toggled.connect(self.plegar_editor)
         self.plan.currentIndexChanged.connect(self._guardar_perfil)
@@ -311,47 +320,18 @@ class PaginaRendimiento(Pagina):
         auto.addWidget(self.limite)
         auto.addStretch(1)
         c.addLayout(auto)
-        self.ch_vigilar = QCheckBox("Avisar al instalar un programa nuevo")
-        self.ch_vigilar.setToolTip("Avisa junto al reloj cuando aparece un programa nuevo en la PC, "
-                                   "para revisarlo en Programas. Con esta opción, NightkeeperPC sigue abierto junto al "
-                                   "reloj al cerrar la ventana.")
-        self.ch_vigilar.setChecked(bool(self.cfg.get("vigilar", True)))
-        c.addWidget(self.ch_vigilar)
         return tarjeta
 
-    def _colocar(self, modo: str):
-        """Memoria e hibernacion lado a lado: 3:2 en ventana ancha, mitad y mitad en la minima (asi
-        caben los dos botones de la hibernacion) y una debajo de otra si ni asi caben."""
-        if modo == self._ancha:
-            return
-        self._ancha = modo
-        for t in (self.t_ram, self.t_hiber):
-            self.rejilla.removeWidget(t)
-        self.rejilla.addWidget(self.t_ram, 0, 0)
-        if modo == "pila":
-            self.rejilla.addWidget(self.t_hiber, 1, 0)
-            self.rejilla.setColumnStretch(0, 1)
-            self.rejilla.setColumnStretch(1, 0)
-        else:     # arriba y a su alto: sin el parrafo de antes no se estira (no deja hueco)
-            self.rejilla.addWidget(self.t_hiber, 0, 1, Qt.AlignTop)
-            self.rejilla.setColumnStretch(0, 3 if modo == "ancha" else 1)
-            self.rejilla.setColumnStretch(1, 2 if modo == "ancha" else 1)
-        lado = 132 if modo != "media" else 108
-        self.barra.setFixedSize(lado, lado)
-
     def _compactar(self, si: bool):
-        """Ventana baja: la cifra protagonista baja de 64 a 48 px y las tarjetas de arriba se aprietan,
-        para que se vea un poco mas sin desplazarse."""
+        """Ventana baja: la cifra protagonista baja de 64 a 48 px, el anillo se achica y la tarjeta
+        se aprieta, para que se vea un poco mas sin desplazarse."""
         if si == self._compacta:
             return
         self._compacta = si
         self.cifra_ram.valor.setFont(tema.fuente(48 if si else tema.T_CIFRA_XL, 600, -1.5))
-        for t in (self.t_ram, self.t_hiber):
-            t.relleno(18 if si else 24)
-
-    @staticmethod
-    def _modo(ancho: int) -> str:
-        return "ancha" if ancho >= 1180 else "media" if ancho >= 860 else "pila"
+        self.t_ram.relleno(18 if si else 24)
+        lado = 108 if si else 132
+        self.barra.setFixedSize(lado, lado)
 
     # ------------------------------------------------------------ acomodo
     def _acomodar(self, columnas: int):
@@ -373,9 +353,7 @@ class PaginaRendimiento(Pagina):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._acomodar(3 if self.width() >= 1000 else 2)
-        self._colocar(self._modo(self.width()))
         self._compactar(self.cuerpo.viewport().height() < 440)
-        self._poner_dato_hiber()
 
     # ------------------------------------------------------------ memoria
     def _avisar_bandeja(self, titulo: str, texto: str) -> None:
@@ -391,8 +369,6 @@ class PaginaRendimiento(Pagina):
     def showEvent(self, e):
         super().showEvent(e)
         self._medir()           # al volver a la pagina, el dato al dia sin esperar el reloj
-        if not self._hiber_ocupado:
-            self._leer_hibernacion()
 
     def _medir(self):
         m = ren.memoria()
@@ -446,9 +422,28 @@ class PaginaRendimiento(Pagina):
 
     def _guardar_auto(self, *_):
         self.cfg["auto_ram"] = {"activo": self.ch_auto.isChecked(), "limite": self.limite.value()}
-        self.cfg["vigilar"] = self.ch_vigilar.isChecked()
-        ren.guardar_config(self.cfg)
+        self._guardar()
         self.auto_cambiado.emit(self.ch_auto.isChecked())
+
+    def _guardar(self) -> None:
+        """Guarda la configuracion sin pisar «vigilar», que ahora se cambia desde Programas."""
+        self.vigilar_activo()
+        ren.guardar_config(self.cfg)
+
+    # ------------------------------------------------------------ aviso de programas nuevos
+    def vigilar_activo(self) -> bool:
+        """Si esta encendido «Avisar al instalar un programa nuevo» (se cambia en Programas). Lee lo
+        guardado y lo copia a la configuracion en memoria, para no pisarlo al guardar perfiles."""
+        try:
+            valor = bool(ren.cargar_config().get("vigilar", True))
+        except Exception:      # noqa: BLE001 - un archivo roto no debe tumbar el aviso ni el cierre
+            valor = bool(self.cfg.get("vigilar", True))
+        self.cfg["vigilar"] = valor
+        return valor
+
+    def poner_vigilar(self, si: bool) -> None:
+        """Para conectar a `PaginaDesinstalador.vigilar_cambiado`: deja la copia en memoria al dia."""
+        self.cfg["vigilar"] = bool(si)
 
     # ------------------------------------------------------------ perfiles
     def _perfil(self, clave: str) -> ren.Perfil:
@@ -506,7 +501,7 @@ class PaginaRendimiento(Pagina):
         p.apagar_wsl = self.ch_wsl.isChecked()
         p.reabrir = self.ch_reabrir.isChecked()
         self.cfg["nunca_cerrar"] = [x.strip() for x in self.nunca.text().split(",") if x.strip()]
-        ren.guardar_config(self.cfg)
+        self._guardar()
 
     def _datos_perfil(self):
         """Datos clave de la cabecera: perfil activo y, si no es Normal, su plan de energia."""
@@ -518,7 +513,6 @@ class PaginaRendimiento(Pagina):
                                tooltip="Lo puso el perfil al activarse.")
         else:
             self.cabecera.quitar_dato("plan")
-        self._poner_dato_hiber()
 
     def _marcar_activo(self):
         activo = self.cfg.get("activo", "normal")
@@ -539,8 +533,8 @@ class PaginaRendimiento(Pagina):
             self._marcar_activo()
             return
         if not sistema.es_admin() and clave != "normal":
-            informar(self, "Perfiles", "Para cambiar de perfil, abre NightkeeperPC como "
-                     "administrador (clic derecho > Ejecutar como administrador).", error=True)
+            informar(self, "Perfiles", "Para cambiar de perfil hacen falta permisos de administrador. "
+                     "Usa «Reabrir como administrador», arriba a la derecha.", error=True)
             self._marcar_activo()
             return
         p = self._perfil(clave)
@@ -555,6 +549,7 @@ class PaginaRendimiento(Pagina):
                 self._marcar_activo()
                 return
         self.trabajando = True
+        self.vigilar_activo()       # aplicar_perfil guarda la configuracion: con «vigilar» al dia
         for b in self.b_perfiles.values():
             b.setEnabled(False)
         self.ocupado(f"Activando perfil {self._perfil(clave).nombre}…")
@@ -585,207 +580,3 @@ class PaginaRendimiento(Pagina):
 
         en_fondo(lambda avisar: ren.aplicar_perfil(self.cfg, clave, avisar), fin, mal,
                  lambda t: self.estado.setText(t))
-
-    # ------------------------------------------------------------ archivo de hibernacion
-    def _tarjeta_hibernacion(self) -> Tarjeta:
-        """Tamano y estado de hiberfil.sys, con Reducir / Apagar / Encender (powercfg /h)."""
-        self.hiber: ren.Hibernacion | None = None
-        self._hiber_ocupado = False
-        self._dato_hiber: tuple[str, str, str] | None = None     # valor, color, ayuda
-        tarjeta = Tarjeta(relleno=24)
-        c = tarjeta.capa
-        c.setSpacing(6)
-        cab, _ = _titulo_tarjeta("espacio", "espacio", "Archivo de hibernación")
-        c.addLayout(cab)
-        c.addSpacing(6)
-        self.h_cifra = Cifra("…", "", tema.T_CIFRA_L)
-        self.h_cifra.texto.setObjectName("caption")
-        c.addWidget(self.h_cifra)
-        # «Completa · C:\hiberfil.sys»: estado y ruta, debajo de la cifra
-        self.h_estado = QLabel("Leyendo…")
-        self.h_estado.setObjectName("fuerte")
-        self.h_estado.setWordWrap(True)
-        c.addWidget(self.h_estado)
-        # aviso de bateria: franja ambar suave (#aviso) con letra de aviso
-        self.h_aviso_caja = QFrame()
-        self.h_aviso_caja.setObjectName("aviso")
-        caja = QHBoxLayout(self.h_aviso_caja)
-        caja.setContentsMargins(12, 8, 12, 8)
-        caja.setSpacing(8)
-        ico = QLabel()
-        efectos.poner_imagen(ico, efectos.icono_pixmap("aviso", tema.AVISO_TEXTO, 16))
-        caja.addWidget(ico, 0, Qt.AlignTop)
-        self.h_aviso = QLabel("")
-        self.h_aviso.setWordWrap(True)
-        self.h_aviso.setFont(tema.fuente(tema.T_CAPTION))
-        self.h_aviso.setStyleSheet(f"color: {tema.AVISO_TEXTO}; background: transparent;")
-        caja.addWidget(self.h_aviso, 1)
-        self.h_aviso_caja.hide()
-        c.addWidget(self.h_aviso_caja)
-        c.addSpacing(8)
-        fila = QHBoxLayout()
-        fila.setSpacing(10)
-        self.h_botones = {           # en este orden; cada estado muestra dos (acciones_hibernacion)
-            "encender": boton("Activar", principal=True),
-            "reducir": boton("Reducir", principal=True),
-            "completo": boton("Volver a completa"),
-            "apagar": boton("Desactivar hibernación", peligro=True),
-        }
-        for accion, b in self.h_botones.items():
-            b.hide()
-            b.clicked.connect(lambda _=False, a=accion: self._cambiar_hibernacion(a))
-            fila.addWidget(b)
-        self.h_reintentar = boton("Reintentar", icono="recargar")
-        self.h_reintentar.hide()
-        self.h_reintentar.clicked.connect(self._leer_hibernacion)
-        fila.addWidget(self.h_reintentar)
-        fila.addStretch(1)
-        c.addLayout(fila)
-        return tarjeta
-
-    def _leer_hibernacion(self):
-        self._hiber_ocupado = True
-        self.h_reintentar.hide()
-        if self.hiber is None:
-            self.h_cifra.poner("…", "", "")
-            self.h_estado.setText("Leyendo…")
-            self.h_estado.setToolTip("")
-
-        def fin(h):
-            self._hiber_ocupado = False
-            self._pintar_hibernacion(h)
-
-        def mal(t):
-            self._hiber_ocupado = False
-            self.hiber = None
-            self.h_cifra.poner("—", "", tema.SECUNDARIO)
-            self.h_estado.setText("No se pudo leer el estado de la hibernación.")
-            self.h_estado.setToolTip(t.splitlines()[0][:200] if t else "")
-            self.h_aviso_caja.hide()
-            for b in self.h_botones.values():
-                b.hide()
-            self.h_reintentar.show()
-            self._dato_hiber = ("—", tema.SECUNDARIO, t[:300])
-            self._poner_dato_hiber()
-
-        en_fondo(lambda _: ren.hibernacion(), fin, mal)
-
-    def _pintar_hibernacion(self, h: ren.Hibernacion):
-        self.hiber = h
-        ram = ren.memoria().total
-        completo, reducido = _tam(ram * 0.4), _tam(ram * 0.2)
-        self.h_estado.setToolTip("")
-        if h.encendida:
-            self.h_estado.setText(f"{h.texto} · {h.ruta}")
-            dato = _tam(h.tamano) if h.tamano else h.texto
-            color = tema.TEXTO
-        else:
-            self.h_estado.setText("Sin archivo en el disco")
-            dato, color = "Desactivada", tema.SECUNDARIO
-        # lo que hace cada boton va en su tooltip (antes era un parrafo de letra chica)
-        ayudas = {
-            "encender": f"Ocupa cerca de {completo}. Vuelven «Hibernar» y el Inicio rápido.",
-            "reducir": (f"Queda en cerca de {reducido}. Se conserva el Inicio rápido; «Hibernar» "
-                        "desaparece del menú de apagado." if h.encendida else
-                        f"Ocupa cerca de {reducido}. Solo Inicio rápido, sin «Hibernar»."),
-            "completo": f"Ocupa cerca de {completo}. «Hibernar» vuelve al menú de apagado.",
-            "apagar": ("Borra el archivo. Se pierden «Hibernar» y el Inicio rápido; la PC tarda "
-                       "un poco más en encender."),
-        }
-        aviso = ""
-        if h.bateria and (not h.encendida or h.tipo == "reducido"):
-            aviso = ("Esta PC tiene batería. Sin «Hibernar», si la batería se agota en suspensión "
-                     "se pierde lo no guardado.")
-        self.h_aviso.setText(aviso)
-        self.h_aviso_caja.setVisible(bool(aviso))
-        self.h_reintentar.hide()
-        admin = sistema.es_admin()
-        acciones = ren.acciones_hibernacion(h)
-        for accion, b in self.h_botones.items():
-            b.setVisible(accion in acciones)
-            b.setEnabled(admin)
-            b.setToolTip(ayudas[accion] + ("" if admin else
-                                           "\nHay que abrir NightkeeperPC como administrador."))
-        # apagada, «Encender» es el principal y «Encender reducida» queda normal
-        reducir = self.h_botones["reducir"]
-        reducir.setText("Reducir" if h.encendida else "Activar reducida")
-        reducir.setProperty("principal", h.encendida)
-        reducir.style().unpolish(reducir)
-        reducir.style().polish(reducir)
-        self._dato_hiber = (dato, color, "Windows guarda aquí lo que tienes abierto al hibernar y "
-                            "lo usa para encender más rápido.\n"
-                            f"Archivo de hibernación (hiberfil.sys): {h.texto.lower()}"
-                            + (f", {_tam(h.tamano)}" if h.tamano else "")
-                            + (". Inicio rápido activo." if h.inicio_rapido else "."))
-        self._poner_dato_hiber()
-
-    def _poner_dato_hiber(self):
-        """La cifra de la tarjeta de hibernación (antes era un dato de la cabecera: ahora vive en
-        su tarjeta, junto a lo que explica)."""
-        if self._dato_hiber is None:
-            return
-        valor, color, ayuda = self._dato_hiber
-        self.h_cifra.poner(valor, "", "" if color == tema.TEXTO else color)
-        self.h_cifra.setToolTip(ayuda)
-
-    def _texto_confirmar(self, accion: str, h: ren.Hibernacion) -> tuple[str, str, str, bool]:
-        """(titulo, texto, boton, peligro) de la pregunta antes de cambiar la hibernacion."""
-        ram = ren.memoria().total
-        actual = _tam(h.tamano) if h.tamano else "su tamaño actual"
-        completo, reducido = _tam(ram * 0.4), _tam(ram * 0.2)
-        bateria = ("\n\nEsta PC tiene batería. Sin «Hibernar», si la batería se agota en "
-                   "suspensión se pierde lo no guardado." if h.bateria else "")
-        if accion == "apagar":
-            return ("Desactivar hibernación",
-                    f"Se borra {h.ruta} ({actual}) y se desactivan la hibernación y el Inicio rápido: "
-                    "la PC tardará un poco más en encender." + bateria
-                    + "\n\nSe puede deshacer con «Activar».",
-                    "Desactivar", True)
-        if accion == "reducir" and h.encendida:
-            return ("Reducir el archivo de hibernación",
-                    f"El archivo baja de {actual} a cerca de {reducido}. Se conserva el Inicio "
-                    "rápido, pero «Hibernar» desaparece del menú de apagado." + bateria
-                    + "\n\nSe puede deshacer con «Volver a completa».",
-                    "Reducir", False)
-        if accion == "reducir":
-            return ("Activar hibernación reducida",
-                    f"Se crea {h.ruta} en tamaño reducido (cerca de {reducido}). Vuelve el Inicio "
-                    "rápido, pero no «Hibernar».", "Activar", False)
-        if accion == "completo":
-            return ("Volver a completa",
-                    f"El archivo vuelve a su tamaño completo (cerca de {completo}) y «Hibernar» "
-                    "vuelve al menú de apagado.", "Volver a completa", False)
-        return ("Activar hibernación",
-                f"Se crea otra vez {h.ruta} (cerca de {completo}) y vuelven la hibernación y el "
-                "Inicio rápido.", "Activar", False)
-
-    def _cambiar_hibernacion(self, accion: str):
-        h = self.hiber
-        if h is None or self._hiber_ocupado:
-            return
-        if not sistema.es_admin():
-            informar(self, "Hibernación", "Para cambiar la hibernación, abre NightkeeperPC como "
-                     "administrador (clic derecho > Ejecutar como administrador).", error=True)
-            return
-        titulo, texto, si, peligro = self._texto_confirmar(accion, h)
-        if not preguntar(self, titulo, texto, si=si, peligro=peligro):
-            return
-        self._hiber_ocupado = True
-        for b in self.h_botones.values():
-            b.setEnabled(False)
-        self.ocupado("Cambiando la hibernación…")
-
-        def fin(nuevo):
-            self._hiber_ocupado = False
-            self._pintar_hibernacion(nuevo)
-            texto = f"Hibernación: {nuevo.texto.lower()}."
-            if h.tamano > nuevo.tamano:
-                texto += f" {_tam(h.tamano - nuevo.tamano)} liberados."
-            self.libre(texto)
-
-        def mal(t):
-            self._hiber_ocupado = False
-            self.mostrar_fallo(t)
-            self._leer_hibernacion()
-
-        en_fondo(lambda _: ren.cambiar_hibernacion(accion), fin, mal)

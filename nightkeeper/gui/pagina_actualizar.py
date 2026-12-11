@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderVi
 
 from ..core import actualizador, historial, perfil
 from . import efectos, tema
-from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, fecha_corta, informar,
+from .comunes import (Cifra, EstadoVacio, Pagina, Tarjeta, boton, celda, en_fondo, en_frase, fecha, informar,
                       preguntar, sin_marco, tabla)
 
 SECCION = "actualizar"
@@ -61,7 +61,7 @@ class PaginaActualizar(Pagina):
         super().__init__("Actualizar programas", "",
                          seccion=SECCION)
         self.lista: list[actualizador.Actualizacion] = []
-        self.ultima = ""     # cuando se busco por ultima vez («8 dic, 21:48» o la hora de hoy)
+        self.ultima = ""     # cuando se busco por ultima vez, con comunes.fecha («hoy, 21:48», «8 dic»)
         self._fecha = ""     # la misma fecha en «2026-12-08 21:48», para guardarla
         self._guardar = False    # la lista viene de una busqueda (o de lo guardado): se guarda al cambiar
         self.hechos: set[int] = set()     # id() de los ya actualizados en esta lista
@@ -109,13 +109,14 @@ class PaginaActualizar(Pagina):
             self.libre("winget no está instalado.")
         else:
             self._mostrar_vacio(*VACIO_SIN_BUSCAR)
-            fecha, guardada = leer_ultima()
-            if fecha:
+            cuando, guardada = leer_ultima()
+            if cuando:
                 # la ultima lista guardada, con su fecha: no se busca solo (usa la red y acepta
                 # condiciones de uso)
                 self._guardar = True
-                self._fecha = fecha
-                self.ultima = fecha_corta(fecha)
+                self._fecha = cuando
+                self.ultima = fecha(cuando)
+                self._de_otra_sesion = True
                 self._llenar(actualizador.filtrar(guardada, actualizador.politicas()))
 
     # ------------------------------------------------------------ piezas de la vista
@@ -250,7 +251,7 @@ class PaginaActualizar(Pagina):
                 if self.hechos:
                     partes.append(f"{len(self.hechos)} ya actualizado{'s' if len(self.hechos) != 1 else ''}")
                 if self._es_guardada():
-                    partes.append(f"Lista del {self.ultima}. Busca otra vez para confirmarla")
+                    partes.append(f"Lista {en_frase(self.ultima, de=True)}. Busca otra vez para confirmarla")
                 self._poner_cifra(str(pendientes), texto)
                 self.detalle.setText(" · ".join(partes))
             else:
@@ -258,7 +259,7 @@ class PaginaActualizar(Pagina):
                 self.detalle.setText("")
         elif self.ultima:
             self._poner_cifra("0", "Programas al día", tema.VERDE)
-            self.detalle.setText(f"Revisado el {self.ultima}" if self._es_guardada() else "")
+            self.detalle.setText(f"Revisado {en_frase(self.ultima)}" if self._es_guardada() else "")
         else:
             self._poner_cifra("", "Revisa si tus programas tienen versión nueva.")
             self.detalle.setText("")
@@ -276,9 +277,8 @@ class PaginaActualizar(Pagina):
             self.cabecera.quitar_dato("ultima")
 
     def _es_guardada(self) -> bool:
-        """La lista en pantalla es la guardada de otra sesion: self.ultima lleva fecha («8 dic, 21:48»),
-        no solo la hora de hoy («21:48»)."""
-        return bool(self.ultima) and ":" in self.ultima and " " in self.ultima
+        """La lista en pantalla es la guardada de otra sesion (no la de una busqueda de ahora)."""
+        return bool(self.ultima) and getattr(self, "_de_otra_sesion", False)
 
     def _acomodar_alto(self):
         """En ventanas bajas la tarjeta de arriba se encoge para que la lista tenga sitio. Se mira el
@@ -382,7 +382,8 @@ class PaginaActualizar(Pagina):
 
     def _buscado(self, lista):
         self._avance()
-        self.ultima = time.strftime("%H:%M")
+        self.ultima = fecha(time.strftime("%Y-%m-%d %H:%M"))      # «hoy, 21:48»
+        self._de_otra_sesion = False
         self._fecha = time.strftime("%Y-%m-%d %H:%M")
         self._guardar = True
         self._llenar(lista)

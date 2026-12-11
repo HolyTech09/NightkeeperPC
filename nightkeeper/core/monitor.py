@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import perfil as _perfil
 from . import rastreo, sistema
+from .fechas import fecha
 from .desinstalador import Programa, Resto, _quitar_anidados, listar_programas
 
 PROFUNDIDAD_ARCHIVOS = 4
@@ -229,7 +230,7 @@ def restos_de_bitacora(p: Programa) -> list[Resto]:
     restos = []
     for d in b.restos:
         r = Resto(**{k: v for k, v in d.items() if k in Resto.__dataclass_fields__})
-        r.motivo = f"Anotado al instalarlo ({b.fecha})"
+        r.motivo = f"Anotado al instalarlo ({fecha(b.fecha)})"
         r.marcado = True
         r.programa = p.nombre
         if _existe(r):

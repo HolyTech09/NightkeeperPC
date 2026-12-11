@@ -101,7 +101,7 @@ def test_resto_usa_su_ruta_y_pide_admin(tmp_path, monkeypatch):
     c = limpieza.RestoDeActualizacion(*limpieza._RESTOS[0])
     assert c.existe()
     a = c.analizar()
-    assert (a.bytes, a.elementos) == (300, 1) and a.aviso.startswith("Del ")
+    assert (a.bytes, a.elementos) == (300, 1) and a.aviso.startswith(("Del ", "De hoy", "De ayer"))
     monkeypatch.setattr(c, "abiertos", lambda: [])
     monkeypatch.setattr(limpieza.sistema, "es_admin", lambda: False)
     assert "administrador" in c.limpiar(a).aviso and carpeta.exists()
@@ -127,7 +127,9 @@ def test_aviso_antiguedad():
     assert limpieza.aviso_antiguedad("windows_old", ahora - 9.5 * 86400, ahora).endswith(
         "(queda 1 día)")
     assert "ya pasaron" in limpieza.aviso_antiguedad("windows_old", ahora - 30 * 86400, ahora)
-    assert limpieza.aviso_antiguedad("windows_bt", ahora - 30 * 86400, ahora) == "Del 4 nov 2026"
+    assert limpieza.aviso_antiguedad("windows_bt", ahora - 30 * 86400, ahora) == "Del 4 nov"
+    assert limpieza.aviso_antiguedad("windows_bt", ahora - 400 * 86400, ahora) == "Del 30 oct 2025"
+    assert limpieza.aviso_antiguedad("windows_bt", ahora - 86400, ahora) == "De ayer"
     assert limpieza.aviso_antiguedad("windows_old", 0, ahora) == ""
 
 

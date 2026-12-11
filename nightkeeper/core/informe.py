@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 
 from . import sistema
+from .fechas import en_frase, fecha_y_hora
 
 ARCHIVO = "corridas_programadas.jsonl"
 MAXIMO = 500                       # se guardan como mucho las ultimas 500 corridas
@@ -83,7 +84,8 @@ def problemas(c: dict) -> list[str]:
 
 
 def _fecha(c: dict) -> str:
-    return c.get("inicio", "").replace("T", " ")[:16]
+    """«8 dic, 21:48» / «hoy, 21:48» (lo guardado sigue en ISO)."""
+    return fecha_y_hora(c.get("inicio", ""))
 
 
 def _duracion(s: float) -> str:
@@ -116,7 +118,7 @@ def resumen(c: dict) -> str:
 
 def texto(c: dict) -> str:
     """Informe completo para leer."""
-    lineas = [f"Mantenimiento automático del {_fecha(c)}"]
+    lineas = [f"Mantenimiento automático {en_frase(_fecha(c), de=True)}"]
     if c.get("version"):
         lineas[0] += f" (NightkeeperPC {c['version']})"
     condiciones = []

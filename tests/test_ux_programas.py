@@ -49,9 +49,11 @@ def test_forzada_fuera_de_la_barra(pagina):
 def test_mas_opciones_tiene_vigilar_y_restos(pagina):
     p, _, _ = pagina
     assert p.b_mas.text() in ("Más opciones ▾", "Más ▾")
-    textos = [a.text() for a in p.menu_mas.actions()]
-    assert textos == ["Instalar y vigilar…", "Buscar restos antiguos"]
-    assert all(a.toolTip() for a in p.menu_mas.actions())
+    acciones = [a for a in p.menu_mas.actions() if not a.isSeparator()]
+    textos = [a.text() for a in acciones]
+    assert textos == ["Instalar y vigilar…", "Buscar restos sin desinstalar", "Buscar restos antiguos",
+                      "Avisar al instalar un programa nuevo"]
+    assert all(a.toolTip() for a in acciones)
 
 
 def test_bloquear_apaga_mas_opciones(pagina):

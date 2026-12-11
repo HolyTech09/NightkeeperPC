@@ -335,8 +335,15 @@ class _Dato(QWidget):
             self.setToolTip(tooltip)
 
 
-NOTA = ("Para cambiar lo de todos los usuarios y las tareas programadas, abre NightkeeperPC como "
-        "administrador. Los cambios se notan al reiniciar.")
+NOTA = ("Para cambiar lo de todos los usuarios y las tareas programadas hacen falta permisos de "
+        "administrador: usa «Reabrir como administrador», arriba a la derecha. Los cambios se notan al "
+        "reiniciar.")
+NOTA_ADMIN = "Los cambios se notan al reiniciar."
+
+
+def nota() -> str:
+    """La nota del pie: como administrador ya no hay que pedir nada."""
+    return NOTA_ADMIN if sistema.es_admin() else NOTA
 RETRASAR = "Abre el programa seleccionado unos segundos después, para que la PC responda antes."
 
 
@@ -488,7 +495,7 @@ class PaginaInicio(Pagina):
         sitio.addWidget(self.deshacer)
         self.lista.capa.addLayout(sitio)
 
-        self.nota = QLabel(NOTA)
+        self.nota = QLabel(nota())
         self.nota.setObjectName("caption")
         self.nota.setWordWrap(True)
         self.nota.setContentsMargins(20, 8, 20, 14)
@@ -547,7 +554,7 @@ class PaginaInicio(Pagina):
         self.vacio.poner_mascota(52 if bajo else 80)
         self.vacio.layout().setContentsMargins(16, 6 if bajo else 24, 16, 6 if bajo else 24)
         self.nota.setVisible(not bajo)
-        self.t_lista.setToolTip(NOTA if bajo else "")
+        self.t_lista.setToolTip(self.nota.text() if bajo else "")
 
     # ------------------------------------------------------------ escalonado automatico
     def _escalonar(self):

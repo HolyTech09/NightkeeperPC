@@ -12,7 +12,8 @@ que Windows ya trae: no instala nada extra ni descarga drivers de páginas raras
 
 - Doble clic en **`NightkeeperPC.exe`** (o en `NightkeeperPC.bat`, que hace lo mismo). Windows pedirá permiso
   de administrador: el `.exe` siempre abre como administrador, porque sin eso la mayoría de las
-  funciones se desactivan.
+  funciones se desactivan. Si lo abriste sin permisos, el botón *Reabrir como administrador* de la
+  barra de título lo cierra y lo vuelve a abrir con ellos (si dices que no, todo sigue igual).
 - **En PCs de empresa** donde el administrador es otra cuenta: NightkeeperPC detecta quién tiene la
   sesión abierta y trabaja sobre *tu* perfil, tus carpetas (aunque estén en OneDrive) y tu parte
   del registro, no sobre la del administrador.
@@ -80,6 +81,9 @@ de la más grande a la más chica con su porcentaje; **Archivos grandes**, los 5
 **Grandes y viejos**, los que llevan meses sin cambios (tú eliges cuántos meses y desde qué tamaño).
 Lo que elijas va a la papelera, después de preguntarte. Windows, Archivos de programa, tu carpeta de
 usuario completa y archivos como `pagefile.sys` no se pueden quitar desde aquí.
+- *Archivo de hibernación* (franja bajo la tarjeta del disco): cuánto ocupa `hiberfil.sys` y botones
+  para **reducirlo** (pierdes «Hibernar», conservas el Inicio rápido), **desactivarlo** o volver a
+  activarlo. Siempre pregunta antes y dice qué pierdes. Necesita abrir NightkeeperPC como administrador.
 
 **Rendimiento.**
 - *Liberar RAM*: vacía la memoria que los programas tienen apartada y no usan, igual que RAMMap
@@ -93,9 +97,6 @@ usuario completa y archivos como `pagefile.sys` no se pueden quitar desde aquí.
   Además, un perfil puede **apagar WSL** (Docker, Podman y Linux, que se comen mucha RAM) y, al
   volver a *Normal*, **reabre** los programas que cerró. Antivirus, VPN, agentes de TI de la
   empresa, la terminal y WebView2 **nunca se cierran**; en *Nunca cerrar* puedes agregar otros.
-- *Archivo de hibernación*: cuánto ocupa `hiberfil.sys` y botones para **reducirlo** (pierdes
-  «Hibernar», conservas el Inicio rápido), **apagarlo** o volver a encenderlo. Siempre pregunta
-  antes y dice qué pierdes.
 
 **Programas.** Lista los programas y las apps de la Tienda con su tamaño y fecha.
 - *Desinstalar* abre el desinstalador oficial y, al terminar, rastrea los restos. Con Ctrl+clic o
@@ -116,11 +117,12 @@ usuario completa y archivos como `pagefile.sys` no se pueden quitar desde aquí.
   instalación*, compara y guarda una **bitácora** con todo lo que se creó. Cuando después
   desinstales ese programa (aparece con ◉ en la lista), se usa la bitácora para borrar
   exactamente lo que dejó.
-- En *Rendimiento* está la opción *Avisarme cuando se instale un programa nuevo*: NightkeeperPC se
-  queda junto al reloj y muestra un aviso cuando aparece un programa instalado nuevo.
+- En *Más opciones ▾* está *Avisar al instalar un programa nuevo*: NightkeeperPC se queda junto al
+  reloj y muestra un aviso cuando aparece un programa instalado nuevo.
 - Cada resto dice qué tan seguro es que sea del programa (*Muy alta*, *Alta*, *Media*, *Baja*);
   solo vienen marcados los de *Alta* para arriba.
-- *Solo buscar restos*: si el programa sigue instalado, nada viene marcado.
+- *Buscar restos sin desinstalar* (en *Más opciones ▾* o con clic derecho): si el programa sigue
+  instalado, nada viene marcado.
 - Tú eliges qué borrar. Las carpetas van a la papelera. Las claves y valores del registro y los
   servicios se respaldan antes en un `.reg` (doble clic sobre él para devolverlos) y las tareas
   programadas en un `.xml`. Antes de tocar el registro se crea un punto de restauración.
@@ -189,7 +191,6 @@ organización* y no se toca.
   había uno de hoy), *Abrir Restaurar sistema*, *Encender la protección* si está apagada y *Borrar los
   viejos*, que siempre conserva el más reciente. Aquí ves los puntos que NightkeeperPC crea antes de
   tocar el registro o los drivers.
-- *¿Qué me llena el disco?*: te lleva a *Espacio en disco*.
 - *Reparaciones rápidas*: **Sin sonido** reinicia los servicios de audio. **Sin internet** limpia la
   caché DNS y restablece Winsock y TCP/IP (no borra redes Wi-Fi; hay que reiniciar). **DLL de
   juegos** revisa Visual C++ 2005–2022 (32 y 64 bits) y DirectX 9 e instala con winget los que
@@ -203,6 +204,9 @@ organización* y no se toca.
 - *Extensiones de navegadores*: lista las de Chrome, Edge, Brave, Vivaldi y Firefox y avisa cuáles
   no vienen de la tienda oficial. Las marcadas se abren en el navegador, justo en la extensión,
   para quitarlas ahí (quitarlas por fuera hace que el navegador las marque como dañadas).
+- Lo que es difícil de deshacer o es para programadores va en el grupo **Avanzado**, al final y
+  cerrado (se abre con *Mostrar ▾* y recuerda cómo lo dejaste): *Reparar Windows*, *Limpieza
+  profunda*, *Comprimir Windows*, *Firmas*, *Proyectos y modelos* y *Discos virtuales*.
 - *Firmas de lo que corre solo*: revisa la firma digital de cada servicio, driver y tarea
   programada (también las de Windows) y muestra arriba lo que no tiene firma, la tiene rota,
   apunta a un archivo que ya no existe o usa PowerShell/cmd para correr algo desde AppData o
@@ -265,8 +269,8 @@ ejemplo en una USB.
 
 ## Aspecto
 
-Ventana oscura con efecto de vidrio (el fondo de Windows se ve borroso detrás en Windows 11),
-barra de título propia y botones con brillo. Se mueve arrastrando la parte de arriba, se
+Modo claro u oscuro (o el de Windows), con el botón de la barra de título; ya no está en
+Herramientas. Barra de título propia y botones con brillo. Se mueve arrastrando la parte de arriba, se
 maximiza con doble clic ahí y se cambia de tamaño desde los bordes.
 
 ## Lo que no incluye a propósito

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFileDialog, QFrame, QHB
 
 from ..core import drivers, sistema
 from . import efectos, tema
-from .comunes import (Cifra, Pagina, Tarjeta, boton, celda, chip, en_fondo, fecha_corta, informar,
+from .comunes import (Cifra, Pagina, Tarjeta, boton, celda, chip, en_fondo, fecha, informar,
                       preguntar, sin_marco, tabla)
 
 BAJO = 700      # alto del visor por debajo del cual la pagina se compacta
@@ -52,14 +52,19 @@ def guardar_ultima(resumen: dict) -> None:
         pass
 
 
+def _dia(iso: str) -> str:
+    """Fecha de un driver («2024-03-07») como se ve en la app («7 mar 2024»); «?» si no trae."""
+    return fecha(iso, hora=False) if iso else "?"
+
+
 def texto_ultima(u: dict) -> str:
-    """«Última búsqueda: 8 dic, 21:48 · 2 drivers nuevos en Windows Update»."""
+    """«Última búsqueda: hoy, 21:48 · 2 drivers nuevos en Windows Update» (fecha con comunes.fecha)."""
     if not u:
         return ""
     n = int(u.get("nuevos") or 0)
     fuente = "el Catálogo de Microsoft" if u.get("fuente") == "catalogo" else "Windows Update"
     que = ("1 driver nuevo" if n == 1 else f"{n} drivers nuevos") if n else "sin drivers nuevos"
-    return f"Última búsqueda: {fecha_corta(str(u['fecha']))} · {que} en {fuente}"
+    return f"Última búsqueda: {fecha(str(u['fecha']))} · {que} en {fuente}"
 
 
 class _Vacio(QWidget):
@@ -286,7 +291,7 @@ class PaginaDrivers(Pagina):
         self.b_instalar.clicked.connect(self.instalar)
 
         if not sistema.es_admin():
-            admin = "Abre NightkeeperPC como administrador para usar esto."
+            admin = "Necesita permisos de administrador: usa «Reabrir como administrador», arriba a la derecha."
             for b in (self.b_instalar, self.b_quitar):
                 b.setToolTip(admin)
             for a in (self.a_respaldar, self.a_restaurar):
@@ -462,7 +467,7 @@ class PaginaDrivers(Pagina):
                                   tooltip=f"{p.inf} en la carpeta de drivers de Windows (DriverStore)"))
             t.setItem(i, 1, celda(p.clase))
             t.setItem(i, 2, celda(p.version))
-            t.setItem(i, 3, celda(p.fecha or "—"))
+            t.setItem(i, 3, celda(fecha(p.fecha, hora=False), orden=p.fecha))
             t.setItem(i, 4, celda(p.queda, tooltip="Versión en uso. No se quita."))
             t.setItem(i, 5, celda(_tam(p.tamano), orden=p.tamano, derecha=True))
         t.blockSignals(False)
@@ -553,7 +558,7 @@ class PaginaDrivers(Pagina):
             t.setItem(i, 1, celda(d.clase))
             t.setItem(i, 2, celda(d.proveedor))
             t.setItem(i, 3, celda(d.version))
-            t.setItem(i, 4, celda(d.fecha or "—", orden=d.fecha))
+            t.setItem(i, 4, celda(fecha(d.fecha, hora=False), orden=d.fecha))
             if d.problema:
                 t.setItem(i, 5, celda(d.problema, orden=0, color=tema.ROJO))
             elif not d.firmado:
@@ -626,13 +631,13 @@ class PaginaDrivers(Pagina):
             t.setItem(i, 0, celda(a.dispositivo or a.titulo, check=marcar,
                                   tooltip=f"{a.titulo}\n{a.hwid_exacto or a.hwid}".strip()))
             if a.tiene_version or a.tiene_fecha:
-                t.setItem(i, 1, celda(f"{a.tiene_version or '?'}  ·  {a.tiene_fecha or '?'}",
+                t.setItem(i, 1, celda(f"{a.tiene_version or '?'}  ·  {_dia(a.tiene_fecha)}",
                                       color=tema.SECUNDARIO))
             else:
                 t.setItem(i, 1, celda("No instalado", tooltip=(
                     "Sin versión instalada. Suele ser un complemento: extensión, componente "
                     "de audio o panel del fabricante.")))
-            nueva = celda(f"{a.version or '?'}  ·  {a.fecha or '?'}", color=tema.TEXTO,
+            nueva = celda(f"{a.version or '?'}  ·  {_dia(a.fecha)}", color=tema.TEXTO,
                           tooltip="Versión que se instala.")
             nueva.setFont(negrita)
             t.setItem(i, 2, nueva)

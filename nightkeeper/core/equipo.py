@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from . import sistema
+from .fechas import MESES, en_frase
+from .fechas import fecha as fecha_app      # el formato de la app; `fecha()` de aqui lee ISO
 
 # ---------------------------------------------------------------- datos
 
@@ -346,16 +348,17 @@ def texto_pausa(hasta: datetime | None, ahora: datetime) -> str:
         return "No"
     if (hasta - ahora).days > 5 * 365:
         return f"Sí, sin fecha de fin (hasta {hasta.year})"
-    return f"Sí, hasta el {fecha_corta(hasta)}"
+    return f"Sí, hasta {en_frase(fecha_corta(hasta, ahora))}"
 
 
-_MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+def fecha_corta(d: datetime | None, ahora: datetime | None = None) -> str:
+    """El dia, con el formato de toda la app (fechas.fecha sin hora): «hoy», «20 dic», «5 ene 2025»."""
+    return fecha_app(d, hora=False, ahora=ahora) if d else "—"
 
 
-def fecha_corta(d: datetime | None) -> str:
-    if not d:
-        return "—"
-    return f"{d.day} {_MESES[d.month - 1]} {d.year}"
+def fecha_absoluta(d: datetime | None) -> str:
+    """«5 ene 2026» siempre con año: para textos que se copian fuera de la app (la ficha)."""
+    return f"{d.day} {MESES[d.month - 1]} {d.year}" if d else "—"
 
 
 def hace(d: datetime | None, ahora: datetime) -> str:
@@ -546,7 +549,7 @@ def texto_grafica(g: Grafica) -> str:
     if g.driver:
         t += f" · driver {g.driver}"
         if g.fecha_driver:
-            t += f" ({g.fecha_driver})"
+            t += f" ({fecha_app(g.fecha_driver, hora=False)})"
     return t
 
 
@@ -572,7 +575,7 @@ def texto_equipo(f: Ficha) -> str:
 def texto_bios(f: Ficha) -> str:
     if not f.bios:
         return "—"
-    return f.bios + (f" ({f.bios_fecha})" if f.bios_fecha else "")
+    return f.bios + (f" ({fecha_app(f.bios_fecha, hora=False)})" if f.bios_fecha else "")
 
 
 def texto_bateria(b: Bateria, con_mwh: bool = True) -> str:
@@ -601,7 +604,7 @@ def avisos_wu(w: EstadoWU, ahora: datetime) -> list[tuple[str, str]]:
                                     "otro programa. Se quita con «Reanudar actualizaciones» en Windows "
                                     "Update."))
         else:
-            avisos.append(("info", f"{que} están en pausa hasta el {fecha_corta(w.pausa_hasta)}. "
+            avisos.append(("info", f"{que} están en pausa hasta {en_frase(fecha_corta(w.pausa_hasta, ahora))}. "
                                    "Después se reanudan solas."))
     elif w.solo_funciones_hasta:
         avisos.append(("info", "Versiones nuevas de Windows en pausa. Las de seguridad siguen llegando."))
@@ -642,6 +645,6 @@ def ficha_texto(f: Ficha) -> str:
     if f.pendientes is not None:
         wu.append(f"pendientes: {len(f.pendientes)}")
     if w.ultima_instalacion:
-        wu.append(f"última instalación: {fecha_corta(w.ultima_instalacion)}")
+        wu.append(f"última instalación: {fecha_absoluta(w.ultima_instalacion)}")
     lineas.append("Windows Update: " + "; ".join(wu))
     return "\n".join(lineas)
